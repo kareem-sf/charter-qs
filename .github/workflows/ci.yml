@@ -1,0 +1,108 @@
+name: CI & Quality Gates
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux · Python ${{ matrix.python-version }} (LibreOffice + Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install LibreOffice Calc for live formula verification
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libreoffice-calc libreoffice-core
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,browser]"
+          python -m playwright install --with-deps chromium
+
+      - name: Verify vendored skill copies are byte-identical to _shared (fails on drift)
+        run: python scripts/sync_skills.py --verify
+
+      - name: Validate all 24 skills
+        run: python scripts/validate_repo.py
+
+      - name: Routing collision & 25k-node FTS5 scale benchmarks
+        run: python scripts/run_evals_and_benchmarks.py
+
+      - name: E2E CLI, role-pack & headless-Chromium suite
+        run: pytest -v
+
+      - name: Extreme & adversarial edge-case gauntlet
+        run: python evals/artificial_analysis_extreme_evals.py
+
+      - name: Optional real-tender benchmarks skip cleanly without fixtures
+        run: |
+          for f in evals/hard_real_world_benchmark.py evals/live_mega_tender_benchmark.py evals/world_class_omnibus_gauntlet.py; do
+            python "$f" | tee out.json
+            python -c "import json; assert json.load(open('out.json', encoding='utf-8'))['status'] == 'SKIPPED'"
+          done
+
+  windows:
+    name: Windows · Python 3.12 (user-space, no LibreOffice)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Verify vendored skill copies are byte-identical to _shared
+        run: python scripts/sync_skills.py --verify
+
+      - name: Validate all 24 skills
+        run: python scripts/validate_repo.py
+
+      - name: E2E CLI & role-pack suite (static formula fallback, cp1252 console)
+        run: pytest -v
+
+      - name: Extreme & adversarial edge-case gauntlet
+        run: python evals/artificial_analysis_extreme_evals.py
+
+      - name: User-space install into a temporary profile
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP "skills"
+          python scripts/install_local.py --dest $dest
+          python scripts/install_local.py --dest $dest
+          if ((Get-ChildItem $dest -Directory).Count -ne 24) { throw "expected 24 installed skills" }

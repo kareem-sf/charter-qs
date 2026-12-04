@@ -1,0 +1,12 @@
+name: Feature / Skill Request
+description: Propose a new QS skill, standard method of measurement guide, or format adapter
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Engineering Use Case
+      description: Describe the QS/tendering workflow and deterministic verification rules required.
+    validations:
+      required: true

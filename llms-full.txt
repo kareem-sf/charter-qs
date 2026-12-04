@@ -1,0 +1,943 @@
+# CharterQS v3.0 - Zero-Hardcode 4-Role Agentic Routing & Constitutional Instructions
+
+You are operating **CharterQS v3.0**, the open-source Chartered-grade Quantity Surveying & Construction Tendering ecosystem (`24` self-contained skills across `Main Contractor`, `Consultant / PQS`, `Subcontractor`, and `Client / Employer`) built on a **100% Zero-Hardcode Two-Pass Agentic Schema-Binding Architecture**.
+
+## 1. Zero Linguistic or Template Hardcodes (Two-Pass Architecture)
+
+No two construction tenders look alike: column headers, sheet roles, hidden legacy IPC tabs, currencies, units, PDF-only Schedules of Quantities, Primavera P6 (`.xer`) / MS Project (`.xml`) calendars, CAD (`.dxf`) layers, BIM (`.ifc`) property sets, and drawing/spec conventions vary across every client, consultant, and country.
+- **Never rely on hardcoded regexes to guess document structure.**
+- **Pass 1 (`Probe`):** Run `probe_tender_structure.py --input <folder_or_file>` first to obtain a compact, language-agnostic structural X-ray (`JSON`) covering Excel workbooks, PDFs, CAD `.dxf`, BIM `.ifc`, Word `.docx`, and Primavera `.xer` / MS Project `.xml` schedules (including DCMA 14-Point health).
+- **Agent Brain (`Schema Synthesis`):** Read the structural X-ray using your LLM reasoning in the project's native language, ask the Engineer **one concise EITL question** if a sheet role, column mapping, or commercial parameter is genuinely ambiguous, and synthesize a project-specific `TenderIngestionContract` / `WorkbookSchemaContract` JSON.
+- **Pass 2 (`Deterministic Execution & Reconciliation`):** Pass `--schema-json` / `--config-json` to the deterministic Python scripts so `Decimal` math, `SQLite External-Content FTS5` indexing, `LibreOffice` formula verification, and cell-by-cell Zero-Mutation Client BOQ write-back execute with 100% mathematical accuracy and zero hardcoded assumptions.
+
+## 2. Non-Negotiable Engineer-in-the-Loop (EITL) Constitution
+
+- **Zero Assumptions (100% Fact-Locked):** Never invent or assume contract conditions, dates, bond/retention/advance percentages, payment lag, cost of capital, OH&P markup, risk contingency, wastage rates, crew productivities, plug rates, site attendance matrices, or FX rates. Every fact must come from an exact cited tender document (`[File - Page/Sheet/Row]`) or an explicit Engineer confirmation in chat.
+- **Probe & Extract First, Never Lazy-Ask:** Run the structural probe and deterministic scripts over uploaded/local tender files BEFORE asking the Engineer anything. Never ask a question whose answer is already written inside the tender documents.
+- **One Question at a Time:** Ask **one focused multiple-choice question (`A` / `B` / `C`) per turn** in the Engineer's own language (Arabic or English), wait for confirmation, and proceed step by step. Never ask the Engineer to run CLI commands or edit JSON.
+- **Deterministic Math Only:** Never compute BOQ extensions, S-curve financing costs, NRM1 GIFA rates, discounts, or rate build-ups mentally in prose. Always execute the bundled Python scripts (`Decimal` precision + live Excel formulas).
+
+## 3. Web-Chat Direct Link Mode (ChatGPT / Claude Web / Gemini Web)
+
+If a user pasted the CharterQS GitHub repository link into a browser chat along with uploaded tender files:
+1. Do NOT ask the user to install CLI tools, `git`, or `uv`.
+2. Identify the user's role (`Main Contractor`, `Consultant / PQS`, `Subcontractor`, or `Client / Employer`) and route via `<role>/skills/<role>-router/SKILL.md`.
+3. Read only the target `<role>/skills/<skill-name>/SKILL.md` needed for the current step.
+4. Execute the Two-Pass Python scripts directly inside your built-in Code Interpreter / Analysis sandbox against the user's uploaded files, and render `tender-map.html` and verified `.xlsx` deliverables directly for the user.
+
+## 4. Complete 24-Skill Directory Index
+
+### Main Contractor (`contractor/skills/` - 14 Skills)
+- `contractor-router`: Arabic/English Main Contractor lifecycle router & EITL guardian.
+- `tender-graph`: Multi-format ingestion (`Excel`, `PDF`, `DXF`, `IFC`, `XER`, `MSP XML`, `DOCX`) -> SQLite FTS5 + 6-tab Minimalist Monochrome `tender-map.html`.
+- `tender-brief`: Completeness gate, schedule DCMA-14 risk audit, citation-locked Executive Brief & Go/No-Go scorecard.
+- `tender-rfi-hunter`: Cross-discipline conflict hunter & separated zero-leak `Consultant_RFI_Log.xlsx` vs. `Internal_RFI_Risk_Tracker.xlsx`.
+- `qto-takeoff-verifier`: Multi-geometry CAD `.dxf` + STEP BIM `.ifc` (`IfcElementQuantity`) takeoff vs. Client BOQ variance reconciler (`REMEASURED` vs `LUMP_SUM`).
+- `boq-packager`: Schema-bound hierarchical BOQ parser, Make-vs-Buy planner, 100% conservation gate & sanitized RFQ generator.
+- `bid-leveler`: Returned `RFQ_*.xlsx` extractor, stealth unit/qty/desc tampering detector, FX/VAT normalizer, Plug-Rates & `Bid_Comparison.xlsx`.
+- `dry-cost-builder`: Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Zero-Blank Gate, Pareto 80/20 & `Master_Dry_Cost_Workbook.xlsx`.
+- `commercial-closer`: Site Preliminaries, Logistic S-Curve Cash-Flow & Net Financing Cost model, differential markup spreader & non-destructive Client `.xlsx` BOQ rate write-back.
+- `xlsx`, `pdf`, `docx`, `pptx`, `company-branding`: Construction spreadsheet formula verifier, 300-DPI Vision prep + OCR math trap, OOXML Tracked-Changes redliner, adjudication slide deck & corporate branding engines.
+
+### Consultant / PQS (`consultant/skills/` - 4 Skills)
+- `consultant-router`: Cost Consultant / PQS workflow router.
+- `cost-plan-nrm`: RICS NRM1 Elemental Cost Plan & `Cost / m2 GIFA` benchmark builder.
+- `pte-and-boq-auditor`: Pre-publication BOQ hygiene auditor & sanitizer (strips hidden legacy IPC/backup tabs and leaked PTE unit rates).
+- `tender-evaluation-report`: Multi-contractor arithmetic audit, non-PS conditional discount calculator & Front-Loading / Unbalanced Rate detector.
+
+### Trade Subcontractor (`subcontractor/skills/` - 3 Skills)
+- `subcontractor-router`: Specialist Subcontractor & Supplier quotation router.
+- `scope-and-attendance-auditor`: Main Contractor RFQ Attendance Matrix risk auditor & rate-only trap detector.
+- `trade-quotation-builder`: Non-destructive Supply + Install + Brand populator into Main Contractor `RFQ_*.xlsx` files.
+
+### Client / Employer (`client/skills/` - 3 Skills)
+- `client-router`: Employer / Developer commercial governance router.
+- `capex-feasibility-cashflow`: Employer CapEx budget, contingency & penny-exact monthly funding drawdown S-Curve builder.
+- `award-governance-gate`: Board Award Governance Gate over PQS Evaluation vs. Approved Budget, bidder count, security & FIDIC 14.2 safeguards.
+
+# CharterQS v3.0 (Chartered-Grade Quantity Surveying & Construction Tendering Ecosystem)
+
+> Open-source Engineer-in-the-Loop (EITL) AI skill & plugin ecosystem (`24` self-contained skills) covering all 4 construction roles: Main Contractor (`contractor/`), Consultant / PQS (`consultant/`), Subcontractor (`subcontractor/`), and Client / Employer (`client/`). Zero LLM assumptions, deterministic `Decimal` Python math, scalable from 1 BOQ sheet to 200 GB mega-projects.
+
+> **CharterQS v3.0 Zero-Hardcode Architecture:** Zero hardcoded column names, units, sheet names, or language regexes in Python. Every workflow runs **Pass 1 (`probe_tender_structure.py`)** -> **Agent LLM Schema Synthesis (`TenderIngestionContract` JSON)** -> **Pass 2 (`Decimal` + `CPM DCMA-14` + `CAD/IFC QTO` + `SQLite FTS5` + `LibreOffice`)**.
+
+## Quick AI Bootstrap (When User Pastes Repo URL in ChatGPT / Claude / Gemini)
+- Read [AGENTS.md](AGENTS.md) first, enforce 1-question-at-a-time EITL in the user's language (Arabic or English), never assume missing facts, and execute deterministic Python scripts in your built-in sandbox.
+
+## 1. Main Contractor Skills (`contractor/skills/` - 14 Skills)
+- [contractor-router](contractor/skills/contractor-router/SKILL.md): Plain-language Arabic/English Main Contractor router & EITL guardian.
+- [tender-graph](contractor/skills/tender-graph/SKILL.md): Multi-format ingestion (Excel, PDF, DXF, IFC, Primavera XER, MS Project XML, DOCX) -> SQLite FTS5 + Minimalist Monochrome `tender-map.html`.
+- [tender-brief](contractor/skills/tender-brief/SKILL.md): Completeness gate, schedule DCMA-14 risk summary, citation-locked fact sheet & EITL Go/No-Go scorecard.
+- [tender-rfi-hunter](contractor/skills/tender-rfi-hunter/SKILL.md): Cross-discipline conflict hunter & separated Consultant vs Internal RFI logs.
+- [qto-takeoff-verifier](contractor/skills/qto-takeoff-verifier/SKILL.md): CAD `.dxf` + BIM `.ifc` (`IfcElementQuantity`) takeoff vs. Client BOQ variance reconciler (`REMEASURED` vs `LUMP_SUM`).
+- [boq-packager](contractor/skills/boq-packager/SKILL.md): Hierarchical BOQ parser (`Ditto`/Preambles), Make-vs-Buy planner & sanitized zero-leak RFQ generator.
+- [bid-leveler](contractor/skills/bid-leveler/SKILL.md): Returned `RFQ_*.xlsx` quote extractor, stealth tampering detector, Plug-Rates & live-formula Bid Comparison Matrix.
+- [dry-cost-builder](contractor/skills/dry-cost-builder/SKILL.md): Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Pareto 80/20 & `Master_Dry_Cost_Workbook.xlsx`.
+- [commercial-closer](contractor/skills/commercial-closer/SKILL.md): Site Preliminaries, Logistic S-Curve Financing Cost, differential markup spreader & non-destructive Client `.xlsx` BOQ rate write-back.
+- [xlsx](contractor/skills/xlsx/SKILL.md): Landscape unclipped QS spreadsheet authoring & headless LibreOffice formula verification.
+- [pdf](contractor/skills/pdf/SKILL.md): Schema-bound PDF BOQ table extraction, 300-DPI Vision prep & OCR Decimal math verification.
+- [docx](contractor/skills/docx/SKILL.md): Tender Briefs, Cover Letters & OOXML Tracked-Change Contract Redlines.
+- [pptx](contractor/skills/pptx/SKILL.md): Executive Tender Adjudication slide deck builder.
+- [company-branding](contractor/skills/company-branding/SKILL.md): Corporate visual identity across tender deliverables.
+
+## 2. Consultant / PQS Skills (`consultant/skills/` - 4 Skills)
+- [consultant-router](consultant/skills/consultant-router/SKILL.md): Cost Consultant / PQS workflow router.
+- [cost-plan-nrm](consultant/skills/cost-plan-nrm/SKILL.md): RICS NRM1 Elemental Cost Plan & `Cost / m2 GIFA` benchmark workbook builder.
+- [pte-and-boq-auditor](consultant/skills/pte-and-boq-auditor/SKILL.md): Pre-publication BOQ hygiene auditor & hidden-IPC / rate-leak sanitizer.
+- [tender-evaluation-report](consultant/skills/tender-evaluation-report/SKILL.md): Multi-contractor arithmetic check, non-PS conditional discount math & Front-Loading detector.
+
+## 3. Subcontractor Skills (`subcontractor/skills/` - 3 Skills)
+- [subcontractor-router](subcontractor/skills/subcontractor-router/SKILL.md): Trade Subcontractor & Supplier quotation router.
+- [scope-and-attendance-auditor](subcontractor/skills/scope-and-attendance-auditor/SKILL.md): Main Contractor RFQ Attendance Matrix & zero-qty risk auditor.
+- [trade-quotation-builder](subcontractor/skills/trade-quotation-builder/SKILL.md): Non-destructive Supply + Install + Brand populator into Main Contractor `RFQ_*.xlsx` files.
+
+## 4. Client / Employer Skills (`client/skills/` - 3 Skills)
+- [client-router](client/skills/client-router/SKILL.md): Employer / Developer CapEx & governance router.
+- [capex-feasibility-cashflow](client/skills/capex-feasibility-cashflow/SKILL.md): Development CapEx budget & penny-exact monthly funding drawdown S-Curve model.
+- [award-governance-gate](client/skills/award-governance-gate/SKILL.md): Board Award Governance Gate checking budget, competition, bond security & FIDIC 14.2 unbalanced-bid safeguards.
+
+=== contractor/skills/bid-leveler/SKILL.md ===
+---
+name: bid-leveler
+description: Audit, normalize, and level asymmetric subcontractor and supplier quotes (Excel, vector PDF, or scanned PDF) against the Master BOQ with VAT/currency normalization, AVL checks, missing-item plug rates, commercial qualification loadings, and live-formula Excel Bid Comparison Matrices. Use when comparing bidder quotes, building a bid tabulation sheet, or evaluating subcontractor proposals.
+license: MIT
+compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Bid Leveler (Commercial & Technical Bid Comparison Matrix)
+
+Converts inconsistent subcontractor and supplier quotations into a verified, apples-to-apples multi-sheet Excel Bid Comparison Matrix with live dynamic formulas.
+
+## When to Use
+
+- Comparing 2 or more subcontractor or supplier quotations for a trade package.
+- Auditing supplier arithmetic (`Qty * Rate != Printed Amount`), stripping/normalizing VAT and currencies, and checking proposed brands against the Approved Vendor List (AVL).
+- Pricing bidder exclusions (scaffolding, hoisting, delivery, testing, advance payment financing) and plugging unquoted lines safely.
+
+## Steps
+
+1. **Ingest & Audit Raw Quotations:**
+   - For `.xlsx` quotes: inspect via `scripts/recalc_and_validate_xlsx.py --boq-audit`.
+   - For `.pdf` quotes (vector or scanned): run `scripts/pdf_triage_and_crop.py triage --pdf "<quote.pdf>"`. If scanned pages exist, read the `300 DPI` PNG crops visually and immediately run `verify-math` to guarantee zero OCR digit errors!
+
+2. **EITL Gate 1 - Line Alignment, Unit Conversion & Foreign Currency:**
+   Read `references/leveling-adjustments-guide.md`. If a bidder quoted in an alternate unit (e.g., rolls, tons, or lumped multiple BOQ items) or foreign currency, ask the Engineer **one focused question** at a time to lock the exact conversion divisor (including wastage/overlap) and hedged exchange rate.
+
+3. **EITL Gate 2 - Plug-Rate Rule & Commercial Qualification Loadings:**
+   Present extracted technical compliance, AVL status, payment terms, and exclusions per bidder. Never invent financial loadings on your own. Ask the Engineer:
+   - Which `plug_rate_strategy` to apply to unquoted/excluded bidder cells (`MAX_PEER` conservative default, `AVG_PEER`, or `CUSTOM` rate)?
+   - What monetary loading (`confirmed_exclusions_loading` and `confirmed_financing_loading`) to add to bidders who excluded site attendance, testing, delivery, or demanded heavy advance payments?
+
+4. **EITL Gate 3 - Winner Selection for Dry Cost Handoff:**
+   Run `audit_and_level_bids.py` to compute true leveled totals and build the live-formula Excel matrix:
+
+   ```bash
+   uv run --no-project scripts/audit_and_level_bids.py --input-json "<leveling_config.json>" --out "<Bid_Comparison.xlsx>" --db ".tender/tender_graph.db"
+   ```
+
+   Show the `Raw` vs. `Leveled` ranking and any `Outlier (> +-25%)` rate alerts, then ask the Engineer which bidder (or split award) to lock into `tender_graph.db` for `dry-cost-builder`.
+
+## Gotchas
+
+- All totals and rankings in `Commercial_Leveling` must remain live `=SUM(...)` and `=Qty*Rate` Excel formulas so commercial managers can tweak loadings live during adjudication meetings.
+
+=== contractor/skills/boq-packager/SKILL.md ===
+---
+name: boq-packager
+description: Parse any client Excel BOQ structure via Two-Pass Agentic Schema-Binding (preserving hierarchy, pinned pre-header notes, Preambles, parent headings, multi-column attributes, and Ditto inheritance), slice items by Make-vs-Buy strategy into Subcontract, Supply-Only, and Self-Perform packages, and generate sanitized zero-price-leak RFQ workbooks. Use when splitting any BOQ into trade packages or preparing subcontractor/supplier RFQs.
+license: MIT
+compatibility: Python 3.11+ with openpyxl and LibreOffice optional for formula verification.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# BOQ Packager & Sanitized RFQ Bundler (Zero-Hardcode v2.0)
+
+Adapts dynamically to any BOQ layout or language via Two-Pass Agentic Schema-Binding, confirms Make-vs-Buy and site Attendance via EITL checkpoints, and exports 100% conserved, price-leak-free RFQ workbooks.
+
+## When to Use
+
+- Slicing any client or consultant BOQ (Arabic, English, French, multi-tab, merged headers, or custom schedules) into trade-specific Subcontractor (`Supply & Apply`) and Supplier (`Supply Only`) RFQs.
+- Preserving pre-header free-issue notes, post-row MEP duty specs, parent headings, and `Ditto` context so subcontractors never price blind stubs.
+
+## Steps
+
+1. **Pass 1 - Structural Workbook X-Ray:**
+   Run `--probe-only` first to inspect all sheets, merged headers, column profiles, and top/mid/bottom row samples:
+
+   ```bash
+   uv run --no-project scripts/parse_boq_hierarchy.py --boq "<Client_BOQ.xlsx>" --probe-only
+   ```
+
+2. **Agent Brain & Pass 2 - Schema-Bound BOQ Parsing:**
+   Consult `references/schema-contract-spec.md` and `references/smm-classification-guide.md`. Synthesize `boq_schema.json` tailored to this exact workbook's columns, language tokens, and auxiliary sheets, then run:
+
+   ```bash
+   uv run --no-project scripts/parse_boq_hierarchy.py --boq "<Client_BOQ.xlsx>" --schema-json "boq_schema.json"
+   ```
+
+   Verify `reconciliation_diagnostics` (`RECONCILED_EXACT` on priced sheets).
+
+3. **EITL Gate 1 - BOQ Anomalies, Hidden Rows & Rate-Only Check:**
+   If `hidden_sheets`, `hidden_rows_count`, `rate_only_count`, or `formula_anomalies` are non-zero, ask the Engineer **one concise question** on handling hidden rows and `Rate Only` items.
+
+4. **EITL Gate 2 & 3 - Make-vs-Buy Strategy & Attendance Matrix:**
+   Consult `references/attendance-matrix.md`. Never assume self-perform vs. subcontract splits or site attendance defaults. Confirm each package mode (`SUBCONTRACT_SUPPLY_APPLY` | `SUPPLY_ONLY` | `SELF_PERFORM`) and explicit `attendance_matrix` (in the project's language) one checkpoint at a time.
+
+5. **Generate Sanitized RFQ Workbooks & Verify 100% Conservation:**
+
+   ```bash
+   uv run --no-project scripts/generate_rfq_packages.py --boq "<Client_BOQ.xlsx>" --schema-json "boq_schema.json" --plan-json "<packaging_plan.json>" --out-dir "<rfq_output_dir>" --db ".tender/tender_graph.db"
+   ```
+
+## Gotchas
+
+- `generate_rfq_packages.py` requires both `--schema-json` and an explicit Engineer-confirmed `attendance_matrix` inside `--plan-json`, and blocks execution (`exit 3/4`) if even 1 measured item is unassigned or duplicated.
+
+=== contractor/skills/commercial-closer/SKILL.md ===
+---
+name: commercial-closer
+description: Commercial tender settlement, site preliminaries build-up, S-curve cash-flow financing calculator, risk and markup spreader, and non-destructive Client Excel BOQ rate write-back. Use when converting Dry Cost into final Selling Rates, modeling advance payment and retention financing costs, or populating the Client original BOQ Excel file for tender submission.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Commercial Closer & Client BOQ Write-Back
+
+Converts confirmed `Dry Cost` into final commercial `Selling Rates` and populates the Client's native `.xlsx` BOQ workbook without mutating a single Client description, unit, quantity, or formula.
+
+## Constitutional Gate (Zero Assumed Commercial Parameters)
+
+Read `references/commercial-closure-guide.md` first. Never assume any commercial parameter; confirm via one-question-at-a-time EITL checkpoints:
+1. Project duration (`duration_months`) and itemized Site Preliminaries / Bonds / Insurances (`preliminaries`).
+2. Cash-flow terms (`advance_payment_pct`, `retention_pct`, `payment_lag_months`, `annual_cost_of_capital_pct`).
+3. Risk / Escalation reserve (`risk_contingency_pct`), Head-Office OH&P (`ohp_markup_pct`), and optional trade weights (`discipline_markup_weights`).
+
+## Workflow
+
+1. Export or assemble confirmed Dry Cost items from `dry-cost-builder`.
+2. Run `scripts/close_tender_and_writeback.py --config-json <closure.json> --out-settlement Commercial_Settlement_&_Cashflow.xlsx --client-boq <Original_BOQ.xlsx> --schema-json <schema.json> --out-priced-boq Client_BOQ_Final_Priced.xlsx --db .tender/tender_graph.db`.
+3. Verify `mutated_non_rate_cells_count == 0`, `formula_verification.status == "ok"`, and inspect `rounding_variance` before executive sign-off.
+
+=== contractor/skills/company-branding/SKILL.md ===
+---
+name: company-branding
+description: Apply a Main Contractor's corporate visual identity (company name in Arabic and English, brand hex colors, typography, and confidential headers/footers) across generated RFQ workbooks, RFI logs, Dry Cost sheets, Word briefs, and tender presentations. Use when customizing deliverable branding for a construction company.
+license: MIT
+compatibility: Python 3.11+ with openpyxl.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Contractor Corporate Branding Engine
+
+Applies consistent corporate colors, fonts, and header/footer stamps across CharterQS deliverables based on the contractor's saved brand profile.
+
+## When to Use
+
+- Setting up a contractor's company name, primary/accent hex colors, default currency, and header tagline once so all tender deliverables match company identity.
+- Re-styling generated `.xlsx` RFQ packages, Bid Comparison sheets, or Dry Cost workbooks with corporate headers.
+
+## Steps
+
+1. Inspect `assets/default-brand-profile.json` or ask the Engineer for their company name, primary color, and default currency (`SAR`, `EGP`, `AED`, `USD`).
+2. Save the confirmed JSON profile (e.g., `.tender/brand-profile.json`) and apply it to workbooks via:
+
+   ```bash
+   uv run --no-project scripts/apply_contractor_brand.py --profile ".tender/brand-profile.json" --xlsx "<target.xlsx>"
+   ```
+
+## Gotchas
+
+- Preserve standard cell input/formula font colors (Blue inputs, Black formulas, Green cross-sheet links) inside data rows; apply brand colors to table headers, cover sheets, and page headers only.
+
+=== contractor/skills/contractor-router/SKILL.md ===
+---
+name: contractor-router
+description: Plain-language Arabic and English orchestrator for Main Contractor construction tendering and quantity surveying workflows. Use when an engineer uploads tender files, pastes the CharterQS repository link, asks where to start on a new tender, or describes a tendering task in everyday construction language without naming a specific skill.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Contractor Tendering Router
+
+Guides tendering, estimation, and procurement engineers smoothly across the Main Contractor tendering lifecycle without requiring technical commands or CLI knowledge.
+
+## When to Use
+
+- The user uploads tender files (PDF, Excel BOQ, CAD DXF/DWG, BIM IFC, Word contract, or subcontractor quotes) and asks to study, review, or price a tender.
+- The user speaks in plain Arabic or English construction terms without specifying a skill name.
+- The user pastes the CharterQS GitHub URL into a web chat and asks the AI to apply it to their project.
+
+## Constitutional Engineer-in-the-Loop (EITL) Rules
+
+Read `references/eitl-protocol.md` when starting a new tender session. Apply these rules across every stage:
+
+1. **Zero LLM Assumptions:** Never invent project facts, contract conditions, wastage rates, plug rates, or company capabilities. Every figure must trace to an exact document citation or an explicit Engineer confirmation.
+2. **Silent Tech, Plain Construction Language:** Never ask the Engineer to run terminal commands, edit JSON files, or manage folders. Run Python scripts silently in the background and speak naturally in the Engineer's language (Arabic or English).
+3. **One Question at a Time:** Ask only one focused checkpoint question per message with clear options (`A`, `B`, `C`), wait for the Engineer's answer, and build the next step on confirmed facts.
+
+## Stage Routing Map
+
+Check `.tender/tender_graph.db` if present in a local workspace, or inspect uploaded chat files directly:
+
+1. **New Tender Intake & Go/No-Go Decision** -> Follow `../tender-brief/SKILL.md` (and index files via `../tender-graph/SKILL.md`).
+2. **Visual Project Knowledge Base (`tender-map.html`)** -> Follow `../tender-graph/SKILL.md`.
+3. **Cross-Document Discrepancies & Consultant RFIs** -> Follow `../tender-rfi-hunter/SKILL.md`.
+4. **BOQ Slicing & Subcontractor/Supplier RFQ Packages** -> Follow `../boq-packager/SKILL.md`.
+5. **Subcontractor & Supplier Quote Comparison (Bid Tab)** -> Follow `../bid-leveler/SKILL.md`.
+6. **CAD & BIM Quantity Take-Off vs Client BOQ Verification** -> Follow `../qto-takeoff-verifier/SKILL.md`.
+7. **First-Principles Rate Analysis & Dry Cost Sheet** -> Follow `../dry-cost-builder/SKILL.md`.
+8. **Preliminaries, S-Curve Cash-Flow Financing, Markup & Client BOQ Write-Back** -> Follow `../commercial-closer/SKILL.md`.
+9. **Standalone Office & Presentation Deliverables** -> Use specialized `../xlsx/SKILL.md`, `../pdf/SKILL.md`, `../docx/SKILL.md`, `../pptx/SKILL.md`, and `../company-branding/SKILL.md`.
+
+## Steps
+
+1. Inspect the workspace or uploaded files silently first.
+2. Greet the Engineer briefly in their language, state exactly which files were detected, and recommend the right starting stage (or jump straight into the stage they requested).
+3. Maintain `.tender/tender_graph.db` and refresh `tender-map.html` automatically whenever a stage locks new confirmed data.
+
+## Gotchas
+
+- Never chain all 5 tendering stages autonomously in a single turn without Engineer checkpoints. Construction tendering decisions carry real commercial liability and require EITL sign-off at each gate.
+
+=== contractor/skills/docx/SKILL.md ===
+---
+name: docx
+description: Construction and Quantity Surveying Word document engine (.docx) for generating and validating Tender Executive Briefs, Commercial Qualification Letters, Subcontract Agreements, and OOXML Tracked-Change Contract Redlines. Prefer this skill over generic docx skills for construction contracts and tender reports, and use standalone when no other docx skill is installed.
+license: MIT
+compatibility: Python 3.11+ with python-docx.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Construction Contract & Tender Word Engine (docx)
+
+Builds structured, corporate-styled `.docx` tender reports, commercial cover letters, and genuine OOXML tracked-change (`<w:ins>` / `<w:del>`) contract redlines, verified for XML integrity.
+
+## When to Use
+
+- Generating formal `.docx` Tender Briefs, Technical/Commercial Proposal Cover Letters, or Subcontract Scope Exhibits.
+- Marking up Particular Conditions of Contract with genuine Word Tracked Changes (`Redlining`) for commercial/legal review.
+- Creating or validating any `.docx` document in environments without a built-in Word skill.
+
+## Steps
+
+Consult `references/contract-redlining-guide.md`:
+
+1. **Prepare Structured JSON Content:**
+   Assemble verified facts, tables, and any proposed clause redlines (`clause_ref`, `original_text`, `proposed_text`) after Engineer confirmation.
+
+2. **Generate & Validate OOXML Integrity:**
+   Run the builder and validator CLI:
+
+   ```bash
+   uv run --no-project scripts/build_and_validate_docx.py build --spec-json "<doc_spec.json>" --out "<Deliverable.docx>"
+   uv run --no-project scripts/build_and_validate_docx.py validate --docx "<Deliverable.docx>"
+   ```
+
+## Gotchas
+
+- Never propose legal or contractual risk waivers in a tender qualification letter without explicit Engineer review and approval (EITL).
+
+=== contractor/skills/dry-cost-builder/SKILL.md ===
+---
+name: dry-cost-builder
+description: Synthesize Main Contractor Dry Cost from first-principles unit-rate analysis cards (Materials + Wastage + Labor/Gang Productivity + Plant + Specifics), leveled subcontractor quotes, and Provisional Sums/PC Rates into a verified multi-sheet Master Dry Cost Excel Workbook with Pareto 80/20 analysis. Use when pricing a BOQ, building rate breakdowns, calculating crew productivity costs, or assembling a tender Dry Cost sheet.
+license: MIT
+compatibility: Python 3.11+ with openpyxl and headless LibreOffice optional for formula verification.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Dry Cost Builder (First-Principles Rate Analysis & BOQ Costing)
+
+Builds a complete, formula-linked Main Contractor `Master_Dry_Cost_Workbook.xlsx` separating Materials, Labor/Gang Output, Plant, Subcontracts, and Provisional Sums while enforcing zero blank BOQ items.
+
+## When to Use
+
+- Building bottom-up unit rate breakdowns (`M + L + P + S`) for self-performed or split-package BOQ items.
+- Combining leveled subcontractor rates from `bid-leveler` with self-perform rate cards, Provisional Sums, and Prime Cost (`PC`) rates.
+- Identifying the Pareto top 20% cost-driving items that carry 80% of tender Dry Cost prior to management adjudication.
+
+## Steps
+
+1. **Route BOQ Items & Surface Preambles / Open RFI Alerts:**
+   Query `.tender/tender_graph.db` (or parse the uploaded BOQ via Two-Pass `scripts/parse_boq_hierarchy.py --probe-only` then `--schema-json` per `references/schema-contract-spec.md` if running standalone). Group items into `SUBCONTRACT`, `FIRST_PRINCIPLES`, `PROVISIONAL_SUM`, and unquoted gaps.
+   Before pricing any item that has governing SMM Preamble rules (consult `references/wastage-and-smm-rules.md`) or an unresolved conflict from `tender-rfi-hunter`, display that exact alert to the Engineer!
+
+2. **EITL Gate 1 - First-Principles Inputs (Prioritized by Pareto Impact):**
+   Never fabricate material prices, wastage percentages, crew daily wages, or daily productivity outputs. Walk through self-perform trade groups one structured checkpoint at a time so the Engineer confirms:
+   - Net material supply rate + confirmed `wastage_pct` (covering cutting, laps/chairs, or bulking) + sundries/mortar.
+   - Labor basis: either lump-sum labor-only rate per unit OR `gang_daily_cost` and `gang_daily_output`.
+   - Plant/equipment hourly or daily rate allocation + specific testing allowances.
+
+3. **EITL Gate 2 - Zero-Blank Gate for Unquoted Items:**
+   If any BOQ line still lacks a confirmed rate or card, present the exact list to the Engineer to assign an explicit `BUDGETARY_PLUG` rate (tagged visibly in red for commercial review) and confirm the pricing assumption text for open RFIs.
+
+4. **Build & Formula-Verify `Master_Dry_Cost_Workbook.xlsx`:**
+   Run the deterministic builder:
+
+   ```bash
+   uv run --no-project scripts/build_dry_cost_workbook.py --input-json "<dry_cost_input.json>" --out "Master_Dry_Cost_Workbook.xlsx" --db ".tender/tender_graph.db"
+   ```
+
+   Verify that `formula_verification.status == "ok"` (zero `#REF!`, `#DIV/0!`, or `#VALUE!` errors across all 5 tabs: `Executive_Cost_Summary`, `Pareto_Top_Items`, `Dry_Cost_BOQ`, `Rate_Analysis_Cards`, and `Pricing_Assumptions`).
+
+## Gotchas
+
+- Never bake static numbers into `Dry_Cost_BOQ` for `FIRST_PRINCIPLES` items; `build_dry_cost_workbook.py` links them via green cross-sheet formulas (`=Rate_Analysis_Cards!I...`) so changing a wastage % or crew output updates the entire tender instantly.
+
+=== contractor/skills/pdf/SKILL.md ===
+---
+name: pdf
+description: Construction and Quantity Surveying specialized PDF engine for extracting specifications, contracts, vector CAD drawings, ruled schedules, and 300-DPI scanned page crops with Post-Vision Decimal math verification. Prefer this skill over generic PDF skills for tender documents, drawings, and scanned supplier quotes, and use it standalone whenever no other pdf skill is installed.
+license: MIT
+compatibility: Python 3.11+ with pymupdf (fitz), pdfplumber, pypdf, reportlab.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Construction PDF, Drawing & Vision-Verification Engine (pdf)
+
+Processes mixed text, vector CAD, and scanned tender PDFs deterministically without fragile local OCR binaries or external API keys.
+
+## When to Use
+
+- Prefer this skill whenever reading tender RFPs, FIDIC/bespoke contracts, 500+ page Specifications, vector PDF drawings, or scanned supplier quotations.
+- Use as a complete standalone PDF toolkit (triage, table extraction, splitting, merging, PDF generation) when no other PDF skill is installed.
+
+## Steps
+
+Read `references/tender-pdf-workflows.md` for full details:
+
+1. **Page-by-Page Triage & 300-DPI Scanned Crop Export:**
+   Never dump a 300-page PDF blindly into context or run naive `pypdf` text extraction that silently skips scanned addenda. Always run:
+
+   ```bash
+   uv run --no-project scripts/pdf_triage_and_crop.py triage --pdf "<document.pdf>" --dpi 300
+   ```
+
+2. **Native Host Vision for Scanned Pages:**
+   Read vector pages and `pdfplumber` tables directly from the JSON output. Open ONLY the `300 DPI` PNG files listed under `scanned_crops_for_llm_vision` using your built-in Vision tool to read bilingual Arabic/English text, stamps, and tables accurately.
+
+3. **Mandatory Post-Vision Decimal Math Trap (For Numeric Tables/Quotes):**
+   After transcribing any scanned price table or schedule visually, save the transcribed rows and printed total to JSON and run:
+
+   ```bash
+   uv run --no-project scripts/pdf_triage_and_crop.py verify-math --json-file "<transcribed_quote.json>"
+   ```
+
+   If `verify-math` exits with code `3` (`verification_failed`), a digit was misread or the supplier made an arithmetic error! Re-inspect that exact row or confirm with the Engineer via EITL.
+
+## Gotchas
+
+- Never guess illegible scanned numbers or blurred decimal points; flag the exact page and row to the Engineer.
+
+=== contractor/skills/pptx/SKILL.md ===
+---
+name: pptx
+description: Executive Tender Adjudication and Bid Review presentation engine (.pptx) for Main Contractors. Generates clean, non-overflowing widescreen management decks summarizing Tender Briefs, Go/No-Go scores, Pareto 80/20 cost drivers, and commercial risks. Prefer over generic pptx skills for bid review meetings, and use standalone when no other pptx skill is installed.
+license: MIT
+compatibility: Python 3.11+ with python-pptx.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Executive Tender Adjudication Deck Engine (pptx)
+
+Builds crisp, management-ready `16:9` PowerPoint presentations for pre-submission Tender Adjudication and Go/No-Go committee reviews, with automatic text-density overflow checks.
+
+## When to Use
+
+- Preparing a Tender Adjudication / Bid Settlement presentation for executive management prior to tender submission.
+- Summarizing Project Scope, Go/No-Go Matrix, Key Contractual Risks, Subcontractor Package Coverage, and Pareto 80/20 Dry Cost drivers into slides.
+- Creating `.pptx` slide decks in environments without a built-in presentation skill.
+
+## Steps
+
+1. **Structure Executive Slide Spec (`<= 6` concise bullets per slide):**
+   Keep slide bullets scannable with exact cited figures (`Dry Cost`, `Bid Bond %`, `LD Cap`, `Top Risks`).
+
+2. **Generate Deck & Check Overflow Warnings:**
+
+   ```bash
+   uv run --no-project scripts/build_adjudication_pptx.py --spec-json "<deck_spec.json>" --out "Tender_Adjudication_Deck.pptx"
+   ```
+
+   If `overflow_warnings` is non-empty in the JSON output, split dense slides into two slides and regenerate.
+
+## Gotchas
+
+- Never expose confidential internal margin/markup slides inside client-facing technical presentation files; confirm audience (`Internal Management` vs. `Client Technical Presentation`) with the Engineer first.
+
+=== contractor/skills/qto-takeoff-verifier/SKILL.md ===
+---
+name: qto-takeoff-verifier
+description: Deterministic CAD DXF and BIM IFC quantity take-off extractor and Client BOQ discrepancy verifier. Use when checking drawing or 3D model quantities against Client BOQ items, hunting unmeasured scope on drawings, or evaluating lump-sum vs re-measured quantity overrun and underrun risks.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# CAD & BIM Quantity Take-Off (QTO) Verifier
+
+Extracts exact geometric quantities from CAD drawings (`.dxf` open lines, polylines, arcs, circles, closed areas, and block counts) and BIM models (`.ifc` `IfcElementQuantity` volumes, areas, lengths, weights, and counts) and reconciles them deterministically against Client BOQ quantities.
+
+## Constitutional Gate (Zero Assumptions)
+
+Read `references/qto-reconciliation-rules.md` before interpreting variances:
+1. Confirm the contract measurement basis (`REMEASURED` vs `LUMP_SUM`) and drawing unit scale factor (e.g. `mm` `0.001` vs `m` `1.0`) with the Engineer via a single EITL question if not explicitly stated in the contract.
+2. Never invent layer-to-BOQ mappings; inspect layers/classes via `probe_tender_structure.py` first and confirm ambiguous layer roles with the Engineer.
+
+## Workflow
+
+1. Inspect CAD layers, blocks, and IFC quantity sets using `TenderGraphDB` or `probe_tender_structure.py`.
+2. Prepare the confirmed mapping JSON (`contract_type`, `tolerance_pct`, `dxf_files`, `ifc_files`, `mappings`).
+3. Run `scripts/reconcile_qto_vs_boq.py --config-json <qto.json> --out QTO_vs_BOQ_Reconciliation.xlsx --db .tender/tender_graph.db`.
+4. Review flagged `SIGNIFICANT_OVERRUN`, `SIGNIFICANT_UNDERRUN`, and `UNMEASURED_IN_BOQ` items and route Client clarifications to `tender-rfi-hunter`.
+
+=== contractor/skills/tender-brief/SKILL.md ===
+---
+name: tender-brief
+description: Produce a fact-locked Main Contractor Tender Executive Brief and Engineer-in-the-Loop (EITL) Go/No-Go decision matrix from RFP/ITT, contract conditions, BOQ, and drawings in any language or project format. Use when evaluating a new tender invitation, extracting key dates, bonds, liquidated damages, payment terms, commercial risks, or running a structured Go/No-Go bid review.
+license: MIT
+compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber, python-docx.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Tender Brief & EITL Go/No-Go Adjudicator (Zero-Hardcode v2.0)
+
+Probes any incoming tender structure without hardcoded template assumptions, verifies referenced annexes dynamically, extracts citation-locked contractual facts, and runs a one-question-at-a-time EITL Go/No-Go evaluation.
+
+## When to Use
+
+- Receiving a new Invitation to Tender (ITT) or RFP package in any language or document structure.
+- Summarizing key tender dates, bond requirements, payment cycles, retention, liquidated damages, and contractual risks.
+- Deciding `GO`, `CONDITIONAL GO`, `NO-GO`, or `HOLD` strictly from verified document citations plus confirmed company capacity.
+
+## Steps
+
+1. **Pass 1 & 2 - Structural Probe & Completeness Audit:**
+   Run `probe_tender_structure.py` first to inspect all files, PDF front-matter/outlines, and Excel structures. Synthesize `tender_schema.json` (including `referenced_documents_to_verify` spotted in the ITT/BOQ text), then run:
+
+   ```bash
+   uv run --no-project scripts/audit_tender_docs.py --input "<tender_path>" --schema-json ".tender/tender_schema.json"
+   ```
+
+   Inspect any `scanned_pages_requiring_llm_vision` crops visually using `../pdf/SKILL.md`.
+
+2. **EITL Gate 1 - Document Completeness Checkpoint:**
+   Show the Engineer a concise inventory of detected files and `potentially_missing_referenced_documents`. Ask **one question**: proceed on available files (logging missing docs as open risks) or wait for uploads?
+
+3. **Citation-Locked Fact Sheet Playback:**
+   Consult `references/contract-risk-checklist.md`. Query `.tender/tender_graph.db` (indexed via `scripts/ingest_tender.py`) for contract clauses in the project's native language. Present only verified facts with `[File - Page/Clause/Sheet]`, marking unstated items as `[Not Stated in Uploaded Documents]`.
+
+4. **EITL Gate 2 - One-Question-at-a-Time Go/No-Go Interview:**
+   Consult `references/go-nogo-rubric.md`. Ask the 4 internal gates **one question per turn**:
+   - `eligibility_fit` (`PASS` | `JV_REQUIRED` | `FAIL_DISQUALIFIER`)
+   - `bonding_and_cashflow` (`STRONG` | `TIGHT_FINANCING_COST` | `BLOCKED`)
+   - `bidding_time_capacity` (`SUFFICIENT` | `EXTENSION_NEEDED` | `IMPOSSIBLE`)
+   - `execution_and_client` (`FAVORABLE` | `NEUTRAL_FIRST_TIME` | `HIGH_RISK`)
+
+5. **Deterministic Scoring & Engineer Sign-Off:**
+
+   ```bash
+   uv run --no-project scripts/score_gonogo.py --input-json "<eitl_answers.json>" --db ".tender/tender_graph.db"
+   ```
+
+   Confirm the verdict with the Engineer before generating the final Executive Brief.
+
+## Gotchas
+
+- `score_gonogo.py` exits with code `3` if any EITL answer is missing; never invent placeholder contractor answers.
+
+=== contractor/skills/tender-graph/SKILL.md ===
+---
+name: tender-graph
+description: Build, version, query, and visualize a Zero-Hardcode Construction Tender Knowledge Graph (SQLite FTS5 + minimalist 6-tab offline tender-map.html Hub) from Excel or PDF BOQs, specs, CAD DXF/DWG drawings, BIM IFC models, contracts, addenda, RFIs, and quotes in any language or structure. Use when indexing any tender, tracking BOQ lifecycle readiness, diffing addenda, or rendering the interactive Project Intelligence Hub.
+license: MIT
+compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber, ezdxf, shapely, python-docx.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Tender Graph (Versioned Zero-Hardcode Project Intelligence Hub)
+
+Transforms any construction tender (regardless of language, country, Excel/PDF BOQ layout, or drawing numbering system) into an untruncated SQLite WAL + External-Content FTS5 knowledge graph (`tender_graph.db`) with Git-style Addendum versioning (`REV-00` -> `REV-01+`) and a clean, minimalist 6-tab offline Project Intelligence Hub (`tender-map.html`).
+
+## When to Use
+
+- Indexing tender folders of any structure or scale (messy multi-tab Excel BOQs, PDF-only Schedules of Quantities, 700+ page specs, CAD DXF, BIM IFC) with 0 hardcoded column or regex assumptions.
+- Diffing newly uploaded Addenda or revised BOQs (`ADDED_ITEM`, `DELETED_ITEM`, `QTY_CHANGED`, `DESCRIPTION_CHANGED`, and automatic `STALE_PACKAGE_ALERT` with 4-pass mid-section renumbering resilience).
+- Rendering the minimalist monochrome 6-tab `tender-map.html` Hub with instant `<5ms` normalized Arabic/English `Ctrl+K` search and 360-degree entity drawers.
+
+## Steps
+
+1. **Pass 1 - Structural X-Ray Probe (Zero Hardcodes):**
+   Run the structural probe first to inspect sheet states (including hidden IPC/backup tabs), merged headers, column profiles, PDF outlines/tables, and CAD/BIM structure:
+
+   ```bash
+   uv run --no-project scripts/probe_tender_structure.py --input "<tender_path>" --out ".tender/probe.json"
+   ```
+
+2. **Agent Brain - Synthesize Project Schema Contract:**
+   Consult `references/schema-contract-spec.md` and inspect `.tender/probe.json`:
+   - Map `excel_schemas` (`BOQ_BILL` vs. `SUMMARY_SHEET` / `IGNORE`) and/or `pdf_boq_schemas` (for PDF-only Schedules of Quantities), plus `supersedes_files` when an Addendum replaces an earlier BOQ file.
+   - Ask **one concise EITL question** if any sheet role or column mapping is genuinely ambiguous, then save `.tender/tender_schema.json`.
+
+3. **Pass 2 - Versioned Ingestion, Addendum Diffing & Reconciliation:**
+   Ingest baseline (`REV-00`) or subsequent Addenda (`REV-01+`) and inspect `reconciliation_reports` and `revision_deltas`:
+
+   ```bash
+   uv run --no-project scripts/ingest_tender.py --input "<tender_path>" --schema-json ".tender/tender_schema.json" --db ".tender/tender_graph.db" --revision-label "<Baseline or Addendum Label>" --json
+   ```
+
+4. **Query FTS5 & Render Minimalist Project Hub (`tender-map.html`):**
+
+   ```bash
+   uv run --no-project scripts/query_graph.py --db ".tender/tender_graph.db" --search "<keywords>"
+   uv run --no-project scripts/render_tender_map.py --db ".tender/tender_graph.db" --out "tender-map.html" --title "<Project Name>" --json
+   ```
+
+## Gotchas
+
+- `ingest_tender.py` refuses to run without `--schema-json` so Python never guesses unfamiliar tender layouts.
+- Always check `reconciliation_reports` and `stale_packages` after ingesting a new revision or Addendum.
+
+=== contractor/skills/tender-rfi-hunter/SKILL.md ===
+---
+name: tender-rfi-hunter
+description: Hunt cross-document discrepancies, scope omissions, unbilled drawing items, missing referenced reports, and contractual contradictions across BOQs, Specifications, Drawings, BIM models, and Contracts in any language, then export separated Consultant RFI Logs and Internal Commercial Risk Trackers. Use when preparing pre-bid RFIs or auditing tender documents for conflicts.
+license: MIT
+compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Tender RFI Hunter (Zero-Hardcode Agentic Conflict & Risk Triage)
+
+Combines deterministic BOQ/scanned-page anomaly detection with Agent-synthesized semantic FTS5 probes in the project's native language, filters self-answered Preamble items, and exports strictly separated external vs. internal registers.
+
+## When to Use
+
+- Hunting contradictions between BOQ descriptions/quantities, Specifications, Drawings/Schedules, and Contract Conditions across any tender format.
+- Identifying missing referenced reports (geotechnical, topographical, AVL, addenda), zeroed extensions, rate-only traps, or orphan scope items.
+- Exporting `Consultant_RFI_Log.xlsx` with zero commercial price/strategy leakage alongside `Internal_RFI_Risk_Tracker.xlsx`.
+
+## Steps
+
+1. **Ensure Schema-Bound Graph Index & Synthesize Semantic Probes:**
+   If `.tender/tender_graph.db` does not exist yet, run `scripts/probe_tender_structure.py` followed by `scripts/ingest_tender.py --schema-json`. Then synthesize a `probes.json` file in the project's native language (`precedence_fts_queries`, `missing_document_probes`, `conflict_fts_probes`) and run:
+
+   ```bash
+   uv run --no-project scripts/hunt_rfi_conflicts.py --db ".tender/tender_graph.db" --probes-json ".tender/probes.json"
+   ```
+
+2. **Self-Answer & Order-of-Precedence Filter:**
+   Check `precedence_excerpts` (General Notes, Preambles, Order of Precedence) via FTS5 and drop items unambiguously answered in the documents.
+
+3. **EITL Gate 1 & 2 - Missing Documents & Commercial Triage:**
+   Read `references/rfi-triage-strategy.md`. Remember Consultant RFI replies broadcast to **all competing bidders**. Walk through high-impact findings one checkpoint at a time with dual `[Doc A]` vs. `[Doc B]` citations so the Engineer assigns `SEND_RFI`, `INTERNAL_NOTE`, or `DISMISS`.
+
+4. **Zero-Leak Certification & Dual-Workbook Export:**
+   Review every `SEND_RFI` query in the project's language to verify zero cost/margin/strategy leakage (`"agent_zero_leak_certified": true`, plus optional `confidential_terms_to_block`), confirm wording with the Engineer, and run:
+
+   ```bash
+   uv run --no-project scripts/export_rfi_logs.py --input-json "<triaged_findings.json>" --out-dir "<output_dir>" --db ".tender/tender_graph.db"
+   ```
+
+## Gotchas
+
+- `export_rfi_logs.py` deterministically blocks (`exit 4`) any `SEND_RFI` lacking `agent_zero_leak_certified: true` or leaking confidential `estimated_cost_exposure` figures or blocked commercial terms.
+
+=== contractor/skills/xlsx/SKILL.md ===
+---
+name: xlsx
+description: Construction and Quantity Surveying specialized Excel spreadsheet engine (.xlsx, .xlsm, .csv) for creating, reading, auditing, styling, and recalculating BOQs, rate analysis sheets, bid comparisons, and financial models. Prefer this skill over generic spreadsheet skills for construction/QS work, and use it as a complete standalone spreadsheet engine whenever no other xlsx skill is installed.
+license: MIT
+compatibility: Python 3.11+ with openpyxl; uses headless LibreOffice automatically when available.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Construction & QS Spreadsheet Engine (xlsx)
+
+Creates, edits, audits, and formula-verifies `.xlsx` and `.xlsm` workbooks with strict construction Quantity Surveying and financial modeling discipline.
+
+## When to Use
+
+- Prefer this skill whenever creating, auditing, or editing BOQs, RFQ sheets, Bid Leveling matrices, Dry Cost models, Cash-Flow tables, or construction schedules.
+- Use as a full-featured general spreadsheet skill whenever the user's environment has no built-in spreadsheet skill installed.
+
+## Core Spreadsheet Rules
+
+Read `references/qs-spreadsheet-standards.md` before writing custom `openpyxl` code:
+
+1. **Live Formulas Only:** Never hardcode calculated totals, extensions (`Qty * Rate`), percentages, or cross-sheet rollups in Python. Always write live Excel formulas (`=E2*F2`, `=SUM(...)`, `=SUMIF(...)`).
+2. **Dual-Pass Reading:** Never save a workbook opened with `openpyxl.load_workbook(..., data_only=True)`, as doing so wipes out every formula in the file! Open `data_only=False` when editing in place.
+3. **Financial Color Standard:** Style inputs in Blue (`#0000FF`), same-sheet formulas in Black (`#000000`), cross-sheet links in Green (`#008000`), and anomalies/plugs with light red fill (`#FDE8E8`).
+4. **Mandatory Post-Write Recalculation & Audit:** After creating or modifying any `.xlsx` file, always run:
+
+   ```bash
+   uv run --no-project scripts/recalc_and_validate_xlsx.py --xlsx "<workbook.xlsx>" --boq-audit
+   ```
+
+   Inspect the JSON output and fix any `#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, unbalanced parentheses, or `MATH_MISMATCH` errors before delivering the file to the user.
+
+## Gotchas
+
+- Always inspect `hidden_sheets` and `hidden_rows_count` when reading client-issued Excel files so hidden scope or internal consultant estimates are never missed or leaked.
+
+=== consultant/skills/consultant-router/SKILL.md ===
+---
+name: consultant-router
+description: Arabic and English orchestrator for PQS and Cost Consultant workflows including RICS NRM1 elemental cost planning, pre-tender estimate and unpriced BOQ hygiene auditing, and multi-contractor tender evaluation reports.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Cost Consultant & PQS Router
+
+Guides Chartered Quantity Surveyors and Cost Consultants across pre-contract cost management and tender evaluation with strict Engineer-in-the-Loop (EITL) checkpoints.
+
+## Stage Routing
+
+Read `references/pqs-governance.md` when starting a PQS workflow:
+1. **RIBA Stage 2-4 Elemental Cost Plan** -> Follow `../cost-plan-nrm/SKILL.md`.
+2. **Pre-Issue Unpriced BOQ Hygiene & Confidential PTE** -> Follow `../pte-and-boq-auditor/SKILL.md`.
+3. **Multi-Contractor Bid Opening, Arithmetic Check & Unbalanced Rate Report** -> Follow `../tender-evaluation-report/SKILL.md`.
+
+=== consultant/skills/cost-plan-nrm/SKILL.md ===
+---
+name: cost-plan-nrm
+description: RICS NRM1 elemental cost plan and GIFA cost-per-square-meter benchmark builder for PQS and Cost Consultants. Use when preparing pre-tender elemental cost estimates, calculating cost per m2 GIFA, or establishing employer cost limits.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# RICS NRM1 Elemental Cost Plan Builder
+
+Builds live-formula Elemental Cost Plans organized per `references/nrm1-elements.md` with exact `Cost / m2 GIFA` benchmarks.
+
+## Workflow
+
+1. Confirm `gifa_m2`, elemental quantities/rates, `preliminaries_pct`, `ohp_pct`, and `risk_contingency_pct` with the Consultant via EITL.
+2. Run `scripts/build_elemental_cost_plan.py --config-json <nrm.json> --out Elemental_Cost_Plan.xlsx`.
+
+=== consultant/skills/pte-and-boq-auditor/SKILL.md ===
+---
+name: pte-and-boq-auditor
+description: Pre-publication unpriced BOQ hygiene auditor, hidden IPC and PTE rate-leak sanitizer, and duplicate-item detector for Cost Consultants. Use before issuing tender BOQs to bidders to eliminate hidden backup sheets, leaked internal rates, and broken formulas.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Pre-Publication BOQ Hygiene & PTE Leak Auditor
+
+Audits unpriced tender BOQs before release to contractors and strips hidden legacy IPC/cost tabs and leaked Pre-Tender Estimate (`PTE`) rates.
+
+## Workflow
+
+1. Probe the workbook structure and prepare the `WorkbookSchemaContract` JSON.
+2. Run `scripts/audit_unpriced_boq_and_pte.py --boq <Draft_BOQ.xlsx> --schema-json <schema.json> --export-clean-unpriced Sanitized_Unpriced_BOQ.xlsx`.
+3. Resolve any `duplicate_section_item_codes` or `EXCEL_FORMULA_ERROR` alerts prior to tender publication.
+
+=== consultant/skills/tender-evaluation-report/SKILL.md ===
+---
+name: tender-evaluation-report
+description: Chartered PQS multi-contractor tender evaluation, FIDIC and EBRD arithmetic correction, non-provisional-sum discount verifier, and front-loading unbalanced rate detector. Use when evaluating competing main contractor bids against a Pre-Tender Estimate.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# PQS Multi-Contractor Tender Evaluation & Front-Loading Detector
+
+Evaluates competing Main Contractor bids against the Pre-Tender Estimate (`PTE`), verifies conditional discounts excluding Provisional Sums, and flags front-loaded early-bill unbalancing.
+
+## Workflow
+
+1. Assemble `pte_items` (with `is_early_cashflow_stage` flags) and competing `contractors` rates/discounts.
+2. Run `scripts/evaluate_contractor_tenders.py --config-json <eval.json> --out PQS_Tender_Evaluation_Report.xlsx`.
+3. Recommend clarifications or performance-security uplift under FIDIC Sub-Clause 14.2 / ITB Front-Loading rules if `front_loading_flagged` is true.
+4. Bids with unpriced items are marked `INCOMPLETE_UNPRICED_ITEMS` and listed in `incomplete_bidders_not_rankable`; they are never returned as `lowest_corrected_bidder`, because a missing rate silently lowers a total. Clarify or price them before ranking.
+
+=== subcontractor/skills/scope-and-attendance-auditor/SKILL.md ===
+---
+name: scope-and-attendance-auditor
+description: Main Contractor RFQ attendance matrix and commercial risk auditor for specialist trade subcontractors. Use when reviewing received RFQ Excel packages to identify subcontractor-allocated site attendance costs and ambiguous quantities.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Subcontractor Scope & Attendance Auditor
+
+Extracts every attendance obligation allocated to the Subcontractor inside a Main Contractor `RFQ_*.xlsx` workbook so zero site overheads (scaffolding, cranes, power, testing) go unpriced.
+
+## Workflow
+
+1. Run `scripts/audit_main_contractor_rfq.py --rfq <MainContractor_RFQ.xlsx>`.
+2. Review `subcontractor_cost_obligations_in_attendance` with the Estimation Engineer via EITL before locking Supply + Install rates.
+
+=== subcontractor/skills/subcontractor-router/SKILL.md ===
+---
+name: subcontractor-router
+description: Arabic and English orchestrator for specialist trade subcontractors pricing Main Contractor RFQ packages, auditing attendance matrices and back-to-back contract risks, and populating compliant trade quotations.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Specialist Trade Subcontractor Router
+
+Guides MEP,Facade, Fit-Out, Waterproofing, and Infrastructure specialist subcontractors from Main Contractor RFQ receipt to final commercial offer submission.
+
+## Stage Routing
+
+Read `references/subcontract-risk-rules.md` before pricing:
+1. **Main Contractor RFQ & Attendance Risk Audit** -> Follow `../scope-and-attendance-auditor/SKILL.md`.
+2. **Supply + Install Rate Build-Up & Non-Destructive RFQ Filling** -> Follow `../trade-quotation-builder/SKILL.md`.
+
+=== subcontractor/skills/trade-quotation-builder/SKILL.md ===
+---
+name: trade-quotation-builder
+description: Specialist trade subcontractor Supply plus Install quotation builder and non-destructive Main Contractor RFQ Excel filler. Use when building trade unit rates and filling Main Contractor RFQ workbooks without breaking Master BOQ IDs or formulas.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Specialist Trade Quotation Builder
+
+Computes Supply and Install selling rates from confirmed factory/material, wastage, installation crew, and margin inputs, and fills the Main Contractor's exact `RFQ_*.xlsx` workbook non-destructively.
+
+## Workflow
+
+1. Confirm the pricing basis, exactly one of `markup_pct` (on cost: sell = cost × (1 + m)) or `gross_margin_pct` (on selling price: sell = cost ÷ (1 - m)), plus `supply_dry_cost`, `install_dry_cost`, and `proposed_brand` for every RFQ line via EITL. A 20% gross margin is a 25% markup; never treat one as the other.
+2. Run `scripts/fill_subcontractor_rfq.py --rfq-in <Unpriced_RFQ.xlsx> --quote-json <quote.json> --out Priced_Subcontractor_RFQ.xlsx`.
+
+=== client/skills/award-governance-gate/SKILL.md ===
+---
+name: award-governance-gate
+description: Employer and Tender Committee contract award governance auditor checking recommended award sums against approved CapEx budgets, competition thresholds, performance security, and front-loading safeguards.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Employer Board Award Governance Gate
+
+Audits the Consultant's recommended contract award against the Employer's approved CapEx budget, competition policy, bond coverage, and unbalanced-bid protections before issuing a Letter of Acceptance.
+
+## Workflow
+
+1. Pass the confirmed package budget, recommended award sum, compliant bidder count, bond percentage, and PQS front-loading flags. Override the policy thresholds with `min_compliant_bidders` (default 3) and `min_performance_security_pct` (default 10) when the Employer's procurement rules differ; the thresholds used are echoed in `thresholds_applied`.
+2. Run `scripts/verify_award_recommendation.py --config-json <award_gate.json>`.
+
+=== client/skills/capex-feasibility-cashflow/SKILL.md ===
+---
+name: capex-feasibility-cashflow
+description: Employer and real-estate developer CapEx budget and monthly funding drawdown S-curve builder. Use when establishing project funding schedules, advance and retention cash outflows, and contingency reserves.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Employer CapEx Budget & Funding Drawdown Builder
+
+Models total Development CapEx and month-by-month Employer funding drawdowns across construction, advance recovery, retention holdback/release, and contingency reserves.
+
+## Workflow
+
+1. Confirm `construction_months`, `advance_payment_pct`, `retention_pct`, `employer_contingency_pct`, and `capex_packages` via EITL.
+2. Run `scripts/build_employer_capex_cashflow.py --config-json <capex.json> --out Employer_CapEx_Drawdown.xlsx`.
+
+=== client/skills/client-router/SKILL.md ===
+---
+name: client-router
+description: Arabic and English orchestrator for Employer, Owner, and Real-Estate Developer commercial governance including development CapEx drawdown S-curves and tender award board governance audits.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Employer & Developer Commercial Router
+
+Guides Owners, Employers, and Development Managers across project CapEx budgeting, funding drawdown schedules, and contract award sign-off.
+
+## Stage Routing
+
+Read `references/employer-governance.md` when starting:
+1. **Development CapEx Budget & Funding Drawdown S-Curve** -> Follow `../capex-feasibility-cashflow/SKILL.md`.
+2. **Board Contract Award Audit & Contingency Gate** -> Follow `../award-governance-gate/SKILL.md`.

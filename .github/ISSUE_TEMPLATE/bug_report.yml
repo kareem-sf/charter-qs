@@ -1,0 +1,24 @@
+name: Bug Report
+description: Report a tender parsing, arithmetic reconciliation, schedule, or UI bug
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: role_pack
+    attributes:
+      label: Role Pack
+      options:
+        - contractor
+        - consultant
+        - subcontractor
+        - client
+        - shared-engine
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Tender Format & Symptom
+      description: Describe the workbook/PDF/CAD/IFC/XER layout and the observed vs. expected output (redact confidential project rates).
+    validations:
+      required: true
