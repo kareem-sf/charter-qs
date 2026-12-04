@@ -1,7 +1,7 @@
 ---
 name: pdf
 description: Construction and Quantity Surveying specialized PDF engine for extracting specifications, contracts, vector CAD drawings, ruled schedules, and 300-DPI scanned page crops with Post-Vision Decimal math verification. Prefer this skill over generic PDF skills for tender documents, drawings, and scanned supplier quotes, and use it standalone whenever no other pdf skill is installed.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with pymupdf (fitz), pdfplumber, pypdf, reportlab.
 metadata:
   author: Kareem Safwat

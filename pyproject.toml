@@ -7,7 +7,7 @@ name = "charter-qs"
 version = "0.0.1"
 description = "Chartered-grade Quantity Surveying & Construction Tendering Skills & Plugins"
 readme = "README.md"
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [

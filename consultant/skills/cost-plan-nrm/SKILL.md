@@ -1,7 +1,7 @@
 ---
 name: cost-plan-nrm
 description: RICS NRM1 elemental cost plan and GIFA cost-per-square-meter benchmark builder for PQS and Cost Consultants. Use when preparing pre-tender elemental cost estimates, calculating cost per m2 GIFA, or establishing employer cost limits.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

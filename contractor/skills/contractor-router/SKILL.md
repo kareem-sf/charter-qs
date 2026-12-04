@@ -1,7 +1,7 @@
 ---
 name: contractor-router
 description: Plain-language Arabic and English orchestrator for Main Contractor construction tendering and quantity surveying workflows. Use when an engineer uploads tender files, pastes the CharterQS repository link, asks where to start on a new tender, or describes a tendering task in everyday construction language without naming a specific skill.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

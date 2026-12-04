@@ -1,7 +1,7 @@
 ---
 name: qto-takeoff-verifier
 description: Deterministic CAD DXF and BIM IFC quantity take-off extractor and Client BOQ discrepancy verifier. Use when checking drawing or 3D model quantities against Client BOQ items, hunting unmeasured scope on drawings, or evaluating lump-sum vs re-measured quantity overrun and underrun risks.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

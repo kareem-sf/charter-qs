@@ -1,7 +1,7 @@
 ---
 name: tender-evaluation-report
 description: Chartered PQS multi-contractor tender evaluation, FIDIC and EBRD arithmetic correction, non-provisional-sum discount verifier, and front-loading unbalanced rate detector. Use when evaluating competing main contractor bids against a Pre-Tender Estimate.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

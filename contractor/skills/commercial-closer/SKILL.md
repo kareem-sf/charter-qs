@@ -1,7 +1,7 @@
 ---
 name: commercial-closer
 description: Commercial tender settlement, site preliminaries build-up, S-curve cash-flow financing calculator, risk and markup spreader, and non-destructive Client Excel BOQ rate write-back. Use when converting Dry Cost into final Selling Rates, modeling advance payment and retention financing costs, or populating the Client original BOQ Excel file for tender submission.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

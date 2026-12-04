@@ -1,7 +1,7 @@
 ---
 name: pte-and-boq-auditor
 description: Pre-publication unpriced BOQ hygiene auditor, hidden IPC and PTE rate-leak sanitizer, and duplicate-item detector for Cost Consultants. Use before issuing tender BOQs to bidders to eliminate hidden backup sheets, leaked internal rates, and broken formulas.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

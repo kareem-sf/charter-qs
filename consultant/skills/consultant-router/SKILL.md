@@ -1,7 +1,7 @@
 ---
 name: consultant-router
 description: Arabic and English orchestrator for PQS and Cost Consultant workflows including RICS NRM1 elemental cost planning, pre-tender estimate and unpriced BOQ hygiene auditing, and multi-contractor tender evaluation reports.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

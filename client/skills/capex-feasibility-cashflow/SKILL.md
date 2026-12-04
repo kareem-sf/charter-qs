@@ -1,7 +1,7 @@
 ---
 name: capex-feasibility-cashflow
 description: Employer and real-estate developer CapEx budget and monthly funding drawdown S-curve builder. Use when establishing project funding schedules, advance and retention cash outflows, and contingency reserves.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

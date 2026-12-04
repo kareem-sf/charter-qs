@@ -1,7 +1,7 @@
 ---
 name: dry-cost-builder
 description: Synthesize Main Contractor Dry Cost from first-principles unit-rate analysis cards (Materials + Wastage + Labor/Gang Productivity + Plant + Specifics), leveled subcontractor quotes, and Provisional Sums/PC Rates into a verified multi-sheet Master Dry Cost Excel Workbook with Pareto 80/20 analysis. Use when pricing a BOQ, building rate breakdowns, calculating crew productivity costs, or assembling a tender Dry Cost sheet.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl and headless LibreOffice optional for formula verification.
 metadata:
   author: Kareem Safwat

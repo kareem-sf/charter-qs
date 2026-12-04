@@ -1,7 +1,7 @@
 ---
 name: company-branding
 description: Apply a Main Contractor's corporate visual identity (company name in Arabic and English, brand hex colors, typography, and confidential headers/footers) across generated RFQ workbooks, RFI logs, Dry Cost sheets, Word briefs, and tender presentations. Use when customizing deliverable branding for a construction company.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl.
 metadata:
   author: Kareem Safwat

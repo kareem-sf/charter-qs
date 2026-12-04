@@ -1,7 +1,7 @@
 ---
 name: scope-and-attendance-auditor
 description: Main Contractor RFQ attendance matrix and commercial risk auditor for specialist trade subcontractors. Use when reviewing received RFQ Excel packages to identify subcontractor-allocated site attendance costs and ambiguous quantities.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

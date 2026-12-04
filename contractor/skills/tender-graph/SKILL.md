@@ -1,7 +1,7 @@
 ---
 name: tender-graph
 description: Build, version, query, and visualize a Zero-Hardcode Construction Tender Knowledge Graph (SQLite FTS5 + minimalist 6-tab offline tender-map.html Hub) from Excel or PDF BOQs, specs, CAD DXF/DWG drawings, BIM IFC models, contracts, addenda, RFIs, and quotes in any language or structure. Use when indexing any tender, tracking BOQ lifecycle readiness, diffing addenda, or rendering the interactive Project Intelligence Hub.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber, ezdxf, shapely, python-docx.
 metadata:
   author: Kareem Safwat

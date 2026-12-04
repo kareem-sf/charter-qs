@@ -1,7 +1,7 @@
 ---
 name: tender-rfi-hunter
 description: Hunt cross-document discrepancies, scope omissions, unbilled drawing items, missing referenced reports, and contractual contradictions across BOQs, Specifications, Drawings, BIM models, and Contracts in any language, then export separated Consultant RFI Logs and Internal Commercial Risk Trackers. Use when preparing pre-bid RFIs or auditing tender documents for conflicts.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber.
 metadata:
   author: Kareem Safwat

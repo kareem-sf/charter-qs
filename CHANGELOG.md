@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- **License**: relicensed from MIT to the PolyForm Noncommercial License 1.0.0. Personal, educational and non-commercial use stays free; commercial use by companies requires a paid commercial license. Version 0.0.1 remains under MIT.
+
 ## [0.0.1] - 2026-12-04
 
 First public release.

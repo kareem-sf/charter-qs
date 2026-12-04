@@ -1,7 +1,7 @@
 ---
 name: subcontractor-router
 description: Arabic and English orchestrator for specialist trade subcontractors pricing Main Contractor RFQ packages, auditing attendance matrices and back-to-back contract risks, and populating compliant trade quotations.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

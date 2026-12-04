@@ -1,7 +1,7 @@
 ---
 name: client-router
 description: Arabic and English orchestrator for Employer, Owner, and Real-Estate Developer commercial governance including development CapEx drawdown S-curves and tender award board governance audits.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

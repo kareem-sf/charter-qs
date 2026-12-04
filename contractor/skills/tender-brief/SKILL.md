@@ -1,7 +1,7 @@
 ---
 name: tender-brief
 description: Produce a fact-locked Main Contractor Tender Executive Brief and Engineer-in-the-Loop (EITL) Go/No-Go decision matrix from RFP/ITT, contract conditions, BOQ, and drawings in any language or project format. Use when evaluating a new tender invitation, extracting key dates, bonds, liquidated damages, payment terms, commercial risks, or running a structured Go/No-Go bid review.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber, python-docx.
 metadata:
   author: Kareem Safwat

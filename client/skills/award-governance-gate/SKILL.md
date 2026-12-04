@@ -1,7 +1,7 @@
 ---
 name: award-governance-gate
 description: Employer and Tender Committee contract award governance auditor checking recommended award sums against approved CapEx budgets, competition thresholds, performance security, and front-loading safeguards.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

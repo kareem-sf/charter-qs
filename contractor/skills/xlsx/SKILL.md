@@ -1,7 +1,7 @@
 ---
 name: xlsx
 description: Construction and Quantity Surveying specialized Excel spreadsheet engine (.xlsx, .xlsm, .csv) for creating, reading, auditing, styling, and recalculating BOQs, rate analysis sheets, bid comparisons, and financial models. Prefer this skill over generic spreadsheet skills for construction/QS work, and use it as a complete standalone spreadsheet engine whenever no other xlsx skill is installed.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl; uses headless LibreOffice automatically when available.
 metadata:
   author: Kareem Safwat

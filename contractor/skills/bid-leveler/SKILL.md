@@ -1,7 +1,7 @@
 ---
 name: bid-leveler
 description: Audit, normalize, and level asymmetric subcontractor and supplier quotes (Excel, vector PDF, or scanned PDF) against the Master BOQ with VAT/currency normalization, AVL checks, missing-item plug rates, commercial qualification loadings, and live-formula Excel Bid Comparison Matrices. Use when comparing bidder quotes, building a bid tabulation sheet, or evaluating subcontractor proposals.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber.
 metadata:
   author: Kareem Safwat

@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/kareem-sf/charter-qs/actions/workflows/ci.yml/badge.svg)](https://github.com/kareem-sf/charter-qs/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-0.0.1-18181b.svg)](./CHANGELOG.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-15803d.svg)](./LICENSE)
+[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm_Noncommercial_1.0.0-b45309.svg)](./LICENSE)
 [![Skills](https://img.shields.io/badge/skills-24_self--contained_(4_roles)-18181b.svg)](#4-role-construction-ecosystem-24-self-contained-skills)
 [![Zero Hardcode](https://img.shields.io/badge/architecture-Zero--Hardcode_Two--Pass-09090b.svg)](./AGENTS.md)
 [![Verified Benchmarks](https://img.shields.io/badge/evals_%26_benchmarks-90%2F90_passed_(100%25)-15803d.svg)](#verified-benchmarks--hand-graded-evals-1000-pass-rate)
@@ -163,4 +163,16 @@ LibreOffice is optional: it is found on `PATH`, in the standard Windows/macOS in
 
 ## License
 
-Released under the [MIT License](./LICENSE).
+CharterQS is **source-available** under the [PolyForm Noncommercial License 1.0.0](./LICENSE).
+
+- **Free** for individual engineers and students for personal study, learning, research and non-commercial projects, and for charities, educational institutions and government bodies.
+- **Companies need a paid commercial license.** Any use by or for a company, firm or other for-profit organization, including an employee using it for their employer's work, requires a commercial license. Contact [kareemsafwat.com](https://kareemsafwat.com).
+- Version `0.0.1` was published under the MIT License and stays under it; these terms apply to later versions.
+
+### الترخيص
+
+CharterQS متاح بترخيص [PolyForm Noncommercial 1.0.0](./LICENSE):
+
+- **مجاني** للمهندسين والطلاب للاستخدام الشخصي والتعلم والبحث والمشاريع غير التجارية، وللجهات الخيرية والتعليمية والحكومية.
+- **الشركات لازم تشتري ترخيص تجاري.** أي استخدام من شركة أو لصالحها، حتى لو موظف بيستخدمه في شغل الشركة، محتاج ترخيص مدفوع. للتواصل: [kareemsafwat.com](https://kareemsafwat.com).
+- الإصدار `0.0.1` اتنشر بترخيص MIT وهيفضل كده، والشروط دي على الإصدارات اللي بعده.

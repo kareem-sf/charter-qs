@@ -1,7 +1,7 @@
 ---
 name: trade-quotation-builder
 description: Specialist trade subcontractor Supply plus Install quotation builder and non-destructive Main Contractor RFQ Excel filler. Use when building trade unit rates and filling Main Contractor RFQ workbooks without breaking Master BOQ IDs or formulas.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat

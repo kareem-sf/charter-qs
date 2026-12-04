@@ -100,7 +100,7 @@ If a user pasted the CharterQS GitHub repository link into a browser chat along 
 ---
 name: bid-leveler
 description: Audit, normalize, and level asymmetric subcontractor and supplier quotes (Excel, vector PDF, or scanned PDF) against the Master BOQ with VAT/currency normalization, AVL checks, missing-item plug rates, commercial qualification loadings, and live-formula Excel Bid Comparison Matrices. Use when comparing bidder quotes, building a bid tabulation sheet, or evaluating subcontractor proposals.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber.
 metadata:
   author: Kareem Safwat
@@ -149,7 +149,7 @@ Converts inconsistent subcontractor and supplier quotations into a verified, app
 ---
 name: boq-packager
 description: Parse any client Excel BOQ structure via Two-Pass Agentic Schema-Binding (preserving hierarchy, pinned pre-header notes, Preambles, parent headings, multi-column attributes, and Ditto inheritance), slice items by Make-vs-Buy strategy into Subcontract, Supply-Only, and Self-Perform packages, and generate sanitized zero-price-leak RFQ workbooks. Use when splitting any BOQ into trade packages or preparing subcontractor/supplier RFQs.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl and LibreOffice optional for formula verification.
 metadata:
   author: Kareem Safwat
@@ -204,7 +204,7 @@ Adapts dynamically to any BOQ layout or language via Two-Pass Agentic Schema-Bin
 ---
 name: commercial-closer
 description: Commercial tender settlement, site preliminaries build-up, S-curve cash-flow financing calculator, risk and markup spreader, and non-destructive Client Excel BOQ rate write-back. Use when converting Dry Cost into final Selling Rates, modeling advance payment and retention financing costs, or populating the Client original BOQ Excel file for tender submission.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
@@ -233,7 +233,7 @@ Read `references/commercial-closure-guide.md` first. Never assume any commercial
 ---
 name: company-branding
 description: Apply a Main Contractor's corporate visual identity (company name in Arabic and English, brand hex colors, typography, and confidential headers/footers) across generated RFQ workbooks, RFI logs, Dry Cost sheets, Word briefs, and tender presentations. Use when customizing deliverable branding for a construction company.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl.
 metadata:
   author: Kareem Safwat
@@ -267,7 +267,7 @@ Applies consistent corporate colors, fonts, and header/footer stamps across Char
 ---
 name: contractor-router
 description: Plain-language Arabic and English orchestrator for Main Contractor construction tendering and quantity surveying workflows. Use when an engineer uploads tender files, pastes the CharterQS repository link, asks where to start on a new tender, or describes a tendering task in everyday construction language without naming a specific skill.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
@@ -321,7 +321,7 @@ Check `.tender/tender_graph.db` if present in a local workspace, or inspect uplo
 ---
 name: docx
 description: Construction and Quantity Surveying Word document engine (.docx) for generating and validating Tender Executive Briefs, Commercial Qualification Letters, Subcontract Agreements, and OOXML Tracked-Change Contract Redlines. Prefer this skill over generic docx skills for construction contracts and tender reports, and use standalone when no other docx skill is installed.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with python-docx.
 metadata:
   author: Kareem Safwat
@@ -362,7 +362,7 @@ Consult `references/contract-redlining-guide.md`:
 ---
 name: dry-cost-builder
 description: Synthesize Main Contractor Dry Cost from first-principles unit-rate analysis cards (Materials + Wastage + Labor/Gang Productivity + Plant + Specifics), leveled subcontractor quotes, and Provisional Sums/PC Rates into a verified multi-sheet Master Dry Cost Excel Workbook with Pareto 80/20 analysis. Use when pricing a BOQ, building rate breakdowns, calculating crew productivity costs, or assembling a tender Dry Cost sheet.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl and headless LibreOffice optional for formula verification.
 metadata:
   author: Kareem Safwat
@@ -412,7 +412,7 @@ Builds a complete, formula-linked Main Contractor `Master_Dry_Cost_Workbook.xlsx
 ---
 name: pdf
 description: Construction and Quantity Surveying specialized PDF engine for extracting specifications, contracts, vector CAD drawings, ruled schedules, and 300-DPI scanned page crops with Post-Vision Decimal math verification. Prefer this skill over generic PDF skills for tender documents, drawings, and scanned supplier quotes, and use it standalone whenever no other pdf skill is installed.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with pymupdf (fitz), pdfplumber, pypdf, reportlab.
 metadata:
   author: Kareem Safwat
@@ -460,7 +460,7 @@ Read `references/tender-pdf-workflows.md` for full details:
 ---
 name: pptx
 description: Executive Tender Adjudication and Bid Review presentation engine (.pptx) for Main Contractors. Generates clean, non-overflowing widescreen management decks summarizing Tender Briefs, Go/No-Go scores, Pareto 80/20 cost drivers, and commercial risks. Prefer over generic pptx skills for bid review meetings, and use standalone when no other pptx skill is installed.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with python-pptx.
 metadata:
   author: Kareem Safwat
@@ -499,7 +499,7 @@ Builds crisp, management-ready `16:9` PowerPoint presentations for pre-submissio
 ---
 name: qto-takeoff-verifier
 description: Deterministic CAD DXF and BIM IFC quantity take-off extractor and Client BOQ discrepancy verifier. Use when checking drawing or 3D model quantities against Client BOQ items, hunting unmeasured scope on drawings, or evaluating lump-sum vs re-measured quantity overrun and underrun risks.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
@@ -528,7 +528,7 @@ Read `references/qto-reconciliation-rules.md` before interpreting variances:
 ---
 name: tender-brief
 description: Produce a fact-locked Main Contractor Tender Executive Brief and Engineer-in-the-Loop (EITL) Go/No-Go decision matrix from RFP/ITT, contract conditions, BOQ, and drawings in any language or project format. Use when evaluating a new tender invitation, extracting key dates, bonds, liquidated damages, payment terms, commercial risks, or running a structured Go/No-Go bid review.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber, python-docx.
 metadata:
   author: Kareem Safwat
@@ -586,7 +586,7 @@ Probes any incoming tender structure without hardcoded template assumptions, ver
 ---
 name: tender-graph
 description: Build, version, query, and visualize a Zero-Hardcode Construction Tender Knowledge Graph (SQLite FTS5 + minimalist 6-tab offline tender-map.html Hub) from Excel or PDF BOQs, specs, CAD DXF/DWG drawings, BIM IFC models, contracts, addenda, RFIs, and quotes in any language or structure. Use when indexing any tender, tracking BOQ lifecycle readiness, diffing addenda, or rendering the interactive Project Intelligence Hub.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber, ezdxf, shapely, python-docx.
 metadata:
   author: Kareem Safwat
@@ -641,7 +641,7 @@ Transforms any construction tender (regardless of language, country, Excel/PDF B
 ---
 name: tender-rfi-hunter
 description: Hunt cross-document discrepancies, scope omissions, unbilled drawing items, missing referenced reports, and contractual contradictions across BOQs, Specifications, Drawings, BIM models, and Contracts in any language, then export separated Consultant RFI Logs and Internal Commercial Risk Trackers. Use when preparing pre-bid RFIs or auditing tender documents for conflicts.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber.
 metadata:
   author: Kareem Safwat
@@ -689,7 +689,7 @@ Combines deterministic BOQ/scanned-page anomaly detection with Agent-synthesized
 ---
 name: xlsx
 description: Construction and Quantity Surveying specialized Excel spreadsheet engine (.xlsx, .xlsm, .csv) for creating, reading, auditing, styling, and recalculating BOQs, rate analysis sheets, bid comparisons, and financial models. Prefer this skill over generic spreadsheet skills for construction/QS work, and use it as a complete standalone spreadsheet engine whenever no other xlsx skill is installed.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl; uses headless LibreOffice automatically when available.
 metadata:
   author: Kareem Safwat
@@ -729,7 +729,7 @@ Read `references/qs-spreadsheet-standards.md` before writing custom `openpyxl` c
 ---
 name: consultant-router
 description: Arabic and English orchestrator for PQS and Cost Consultant workflows including RICS NRM1 elemental cost planning, pre-tender estimate and unpriced BOQ hygiene auditing, and multi-contractor tender evaluation reports.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
@@ -752,7 +752,7 @@ Read `references/pqs-governance.md` when starting a PQS workflow:
 ---
 name: cost-plan-nrm
 description: RICS NRM1 elemental cost plan and GIFA cost-per-square-meter benchmark builder for PQS and Cost Consultants. Use when preparing pre-tender elemental cost estimates, calculating cost per m2 GIFA, or establishing employer cost limits.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
@@ -773,7 +773,7 @@ Builds live-formula Elemental Cost Plans organized per `references/nrm1-elements
 ---
 name: pte-and-boq-auditor
 description: Pre-publication unpriced BOQ hygiene auditor, hidden IPC and PTE rate-leak sanitizer, and duplicate-item detector for Cost Consultants. Use before issuing tender BOQs to bidders to eliminate hidden backup sheets, leaked internal rates, and broken formulas.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
@@ -795,7 +795,7 @@ Audits unpriced tender BOQs before release to contractors and strips hidden lega
 ---
 name: tender-evaluation-report
 description: Chartered PQS multi-contractor tender evaluation, FIDIC and EBRD arithmetic correction, non-provisional-sum discount verifier, and front-loading unbalanced rate detector. Use when evaluating competing main contractor bids against a Pre-Tender Estimate.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
@@ -818,7 +818,7 @@ Evaluates competing Main Contractor bids against the Pre-Tender Estimate (`PTE`)
 ---
 name: scope-and-attendance-auditor
 description: Main Contractor RFQ attendance matrix and commercial risk auditor for specialist trade subcontractors. Use when reviewing received RFQ Excel packages to identify subcontractor-allocated site attendance costs and ambiguous quantities.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
@@ -839,7 +839,7 @@ Extracts every attendance obligation allocated to the Subcontractor inside a Mai
 ---
 name: subcontractor-router
 description: Arabic and English orchestrator for specialist trade subcontractors pricing Main Contractor RFQ packages, auditing attendance matrices and back-to-back contract risks, and populating compliant trade quotations.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
@@ -861,7 +861,7 @@ Read `references/subcontract-risk-rules.md` before pricing:
 ---
 name: trade-quotation-builder
 description: Specialist trade subcontractor Supply plus Install quotation builder and non-destructive Main Contractor RFQ Excel filler. Use when building trade unit rates and filling Main Contractor RFQ workbooks without breaking Master BOQ IDs or formulas.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
@@ -882,7 +882,7 @@ Computes Supply and Install selling rates from confirmed factory/material, wasta
 ---
 name: award-governance-gate
 description: Employer and Tender Committee contract award governance auditor checking recommended award sums against approved CapEx budgets, competition thresholds, performance security, and front-loading safeguards.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
@@ -903,7 +903,7 @@ Audits the Consultant's recommended contract award against the Employer's approv
 ---
 name: capex-feasibility-cashflow
 description: Employer and real-estate developer CapEx budget and monthly funding drawdown S-curve builder. Use when establishing project funding schedules, advance and retention cash outflows, and contingency reserves.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
@@ -924,7 +924,7 @@ Models total Development CapEx and month-by-month Employer funding drawdowns acr
 ---
 name: client-router
 description: Arabic and English orchestrator for Employer, Owner, and Real-Estate Developer commercial governance including development CapEx drawdown S-curves and tender award board governance audits.
-license: MIT
+license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
