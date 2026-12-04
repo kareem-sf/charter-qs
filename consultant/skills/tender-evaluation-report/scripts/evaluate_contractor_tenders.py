@@ -54,7 +54,17 @@ def evaluate_tenders(cfg_path: Path, out_xlsx: Path) -> dict[str, Any]:
     evaluations: list[dict[str, Any]] = []
     for c in contractors:
         cname = c["name"]
-        disc_pct = to_decimal(c.get("discount_pct", "0")) or Decimal("0")
+        if "discount_pct" in c:
+            disc_pct = to_decimal(c["discount_pct"])
+            if disc_pct is None or disc_pct < Decimal("0") or disc_pct >= Decimal("100"):
+                print(
+                    f"[FAIL] Invalid discount_pct for contractor '{cname}': {c['discount_pct']!r} "
+                    f"(must be >= 0 and < 100).",
+                    file=sys.stderr,
+                )
+                sys.exit(3)
+        else:
+            disc_pct = Decimal("0")
         apply_disc_to_ps = bool(c.get("discount_applies_to_provisional_sum", False))
         rates_map = {str(k): to_decimal(v) for k, v in (c.get("submitted_rates") or {}).items()}
         stated_readout_total = to_decimal(c.get("opening_readout_total"))
@@ -131,10 +141,15 @@ def evaluate_tenders(cfg_path: Path, out_xlsx: Path) -> dict[str, Any]:
         ws.cell(1, cc).font = FONT_HEADER
         ws.cell(1, cc).fill = FILL_NAVY
 
-    for rk, ev in enumerate(evaluations, start=1):
-        rr = rk + 1
+    complete_rank = 0
+    for rr, ev in enumerate(evaluations, start=2):
+        if ev["priced_completeness"] == "COMPLETE":
+            complete_rank += 1
+            rank_val: int | str = complete_rank
+        else:
+            rank_val = "UNRANKED"
         ws.append([
-            rk, ev["contractor"], float(Decimal(ev["raw_measured_sum"])), float(Decimal(ev["discount_pct"])),
+            rank_val, ev["contractor"], float(Decimal(ev["raw_measured_sum"])), float(Decimal(ev["discount_pct"])),
             float(provisional_sum), float(Decimal(ev["corrected_net_total"])),
             float(Decimal(ev["variance_vs_pte_pct"])) / 100.0,
             float(Decimal(ev["early_works_share_pct"])) / 100.0,

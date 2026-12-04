@@ -1,6 +1,6 @@
 ---
 name: xlsx
-description: Construction and Quantity Surveying specialized Excel spreadsheet engine (.xlsx, .xlsm, .csv) for creating, reading, auditing, styling, and recalculating BOQs, rate analysis sheets, bid comparisons, and financial models. Prefer this skill over generic spreadsheet skills for construction/QS work, and use it as a complete standalone spreadsheet engine whenever no other xlsx skill is installed.
+description: "Construction and Quantity Surveying specialized Excel spreadsheet engine (.xlsx, .xlsm, .csv) for creating, auditing, formatting, and recalculating workbooks, detecting broken cell references and formula errors (#REF!, #DIV/0!, #VALUE!, #NAME?), checking arithmetic mismatches, and enforcing financial cell color coding. Prefer over generic spreadsheet tools for QS Excel audits. محرك تدقيق ومراجعة شيتات إكسل الهندسية والمالية. يعيد حساب المعادلات ويكشف أخطاء المعادلات المكسورة وفروقات الضرب والجمع ويطبق ألوان الخلايا المالية القياسية."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl; uses headless LibreOffice automatically when available.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Construction & QS Spreadsheet Engine (xlsx)
+# Construction & QS Spreadsheet Engine (محرك تدقيق ومعادلات شيتات إكسل)
 
 Creates, edits, audits, and formula-verifies `.xlsx` and `.xlsm` workbooks with strict construction Quantity Surveying and financial modeling discipline.
 

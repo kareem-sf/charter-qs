@@ -15,12 +15,31 @@ Zero external dependencies, zero hardcoded activity-name assumptions:
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
 
 from qs_graph_db import GraphEdge, GraphNode
+
+_NON_ASCII_RUN_RE = re.compile(rb"[\x80-\xff]+")
+# Core Arabic letters in Windows-1256 (0xC1-0xDA, 0xDB, 0xDD-0xDF, 0xE1, 0xE3-0xE6, 0xEC-0xED; excluding 0xD7 '×' & 0xDC tatweel)
+_CP1256_ARABIC_LETTERS = (
+    frozenset(range(0xC1, 0xD7))
+    | frozenset(range(0xD8, 0xDC))
+    | frozenset(range(0xDD, 0xE0))
+    | frozenset({0xE1, 0xE3, 0xE4, 0xE5, 0xE6, 0xEC, 0xED})
+)
+# High-frequency Arabic letter bigrams in Windows-1256 (ال, لا, ية, ات, وا, ان, من, في, عل, را, ما, تا, با, نا, سا, دا, لم)
+_CP1256_ARABIC_BIGRAMS = frozenset({
+    b"\xc7\xe1", b"\xe1\xc7", b"\xed\xc9", b"\xc7\xca", b"\xe6\xc7",
+    b"\xc7\xe4", b"\xe3\xe4", b"\xdd\xed", b"\xda\xe1", b"\xd1\xc7",
+    b"\xe3\xc7", b"\xca\xc7", b"\xc8\xc7", b"\xe4\xc7", b"\xd3\xc7",
+    b"\xcf\xc7", b"\xe1\xe3",
+})
+# Lowercase Western European accented letters that are Latin in BOTH cp1252 and cp1256 (never Arabic letters)
+_CP1252_STRONG_LATIN = frozenset({0xE0, 0xE2, 0xE7, 0xE8, 0xE9, 0xEA, 0xEB, 0xEE, 0xEF, 0xF4, 0xF9, 0xFB, 0xFC})
 
 
 def _dec_div(num: Any, den: Decimal = Decimal("8")) -> Decimal:
@@ -32,11 +51,61 @@ def _dec_div(num: Any, den: Decimal = Decimal("8")) -> Decimal:
         return Decimal("0")
 
 
-def _decode_xer(raw: bytes, encoding: str | None) -> tuple[str, str]:
-    """Decode XER bytes. P6 exports are frequently Windows code pages rather than UTF-8.
+def _is_ascii_alpha(b: int) -> bool:
+    return (0x41 <= b <= 0x5A) or (0x61 <= b <= 0x7A)
 
-    With ``encoding=None`` strict UTF-8 is tried first, then cp1252 (P6's default Western export);
-    pass e.g. ``encoding="cp1256"`` for Arabic Windows exports. Never silently replaces characters.
+
+def _score_cp1256_vs_cp1252(raw: bytes) -> tuple[int, int]:
+    """Deterministic zero-dependency Arabic (cp1256) vs Western (cp1252) byte scorer."""
+    n = len(raw)
+    ar_score = 0
+    eu_score = 0
+    for m in _NON_ASCII_RUN_RE.finditer(raw):
+        chunk = m.group(0)
+        base = m.start()
+        clen = len(chunk)
+        i = 0
+        while i < clen:
+            b = chunk[i]
+            if b in _CP1256_ARABIC_LETTERS:
+                start = i
+                while i < clen and chunk[i] in _CP1256_ARABIC_LETTERS:
+                    i += 1
+                run_len = i - start
+                abs_start = base + start
+                abs_end = base + i
+                touches_ascii = (abs_start > 0 and _is_ascii_alpha(raw[abs_start - 1])) or (
+                    abs_end < n and _is_ascii_alpha(raw[abs_end])
+                )
+                if run_len >= 2:
+                    if not touches_ascii:
+                        ar_score += run_len * 3
+                    elif run_len >= 3:
+                        ar_score += run_len * 2
+                    else:
+                        ar_score += 1
+                    for j in range(start, i - 1):
+                        bg = chunk[j : j + 2]
+                        if bg == b"\xc7\xe1":  # "ال" definite article
+                            ar_score += 6
+                        elif bg in _CP1256_ARABIC_BIGRAMS:
+                            ar_score += 4
+                elif touches_ascii:
+                    # Isolated high byte inside an ASCII word (e.g., Élévation, Büro, Straße, Cimentación)
+                    eu_score += 4
+            else:
+                if b in _CP1252_STRONG_LATIN:
+                    eu_score += 3
+                i += 1
+    return ar_score, eu_score
+
+
+def _decode_xer(raw: bytes, encoding: str | None) -> tuple[str, str]:
+    """Decode XER bytes. P6 exports are frequently Windows code pages (cp1252 or Arabic cp1256) rather than UTF-8.
+
+    With ``encoding=None`` strict UTF-8 is tried first; on failure, deterministic byte-distribution
+    and bigram scoring distinguishes Arabic ``cp1256`` from Western ``cp1252`` before falling back
+    to ``latin-1``. Explicit ``encoding=...`` always overrides auto-detection.
     """
     if encoding:
         return raw.decode(encoding), encoding
@@ -44,11 +113,109 @@ def _decode_xer(raw: bytes, encoding: str | None) -> tuple[str, str]:
         return raw.decode("utf-8-sig"), "utf-8"
     except UnicodeDecodeError:
         pass
+    ar_score, eu_score = _score_cp1256_vs_cp1252(raw)
+    if ar_score >= 6 and ar_score > eu_score:
+        return raw.decode("cp1256"), "cp1256"
     try:
         return raw.decode("cp1252"), "cp1252"
     except UnicodeDecodeError:
+        if ar_score > 0:
+            return raw.decode("cp1256"), "cp1256"
         # latin-1 maps every byte, so the parse never fails; the caller sees which codec was used.
         return raw.decode("latin-1"), "latin-1"
+
+
+def _detect_schedule_cycles(
+    valid_task_ids: set[str],
+    valid_edges: list[tuple[str, str]],
+    code_by_id: dict[str, str],
+) -> tuple[int, list[str]]:
+    """Detect circular dependencies via Kahn topological sort + iterative Tarjan SCC.
+
+    Returns ``(cycle_count, sorted_cyclic_activity_codes)``. Zero recursion — safe for 100k+ tasks.
+    """
+    if not valid_task_ids or not valid_edges:
+        return 0, []
+
+    adj: dict[str, list[str]] = {tid: [] for tid in valid_task_ids}
+    in_deg: dict[str, int] = {tid: 0 for tid in valid_task_ids}
+    self_loops: set[str] = set()
+
+    for src, dst in valid_edges:
+        if src in adj and dst in adj:
+            adj[src].append(dst)
+            in_deg[dst] += 1
+            if src == dst:
+                self_loops.add(src)
+
+    # Phase 1: Kahn's topological sort O(V + E)
+    queue = [tid for tid, deg in in_deg.items() if deg == 0]
+    head = 0
+    while head < len(queue):
+        u = queue[head]
+        head += 1
+        for v in adj[u]:
+            in_deg[v] -= 1
+            if in_deg[v] == 0:
+                queue.append(v)
+
+    if head == len(valid_task_ids):
+        return 0, []
+
+    # Phase 2: Iterative Tarjan SCC on remaining nodes to isolate genuine cyclic components
+    remaining = {tid for tid, deg in in_deg.items() if deg > 0}
+    index_counter = 0
+    indices: dict[str, int] = {}
+    lowlink: dict[str, int] = {}
+    on_stack: set[str] = set()
+    tarjan_stack: list[str] = []
+    cyclic_sccs: list[list[str]] = []
+
+    for start in sorted(remaining):
+        if start in indices:
+            continue
+        call_stack: list[tuple[str, int]] = [(start, 0)]
+        indices[start] = lowlink[start] = index_counter
+        index_counter += 1
+        tarjan_stack.append(start)
+        on_stack.add(start)
+
+        while call_stack:
+            v, ni = call_stack[-1]
+            nbrs = adj[v]
+            if ni < len(nbrs):
+                call_stack[-1] = (v, ni + 1)
+                w = nbrs[ni]
+                if w not in remaining:
+                    continue
+                if w not in indices:
+                    indices[w] = lowlink[w] = index_counter
+                    index_counter += 1
+                    tarjan_stack.append(w)
+                    on_stack.add(w)
+                    call_stack.append((w, 0))
+                elif w in on_stack:
+                    if indices[w] < lowlink[v]:
+                        lowlink[v] = indices[w]
+            else:
+                call_stack.pop()
+                if call_stack:
+                    parent = call_stack[-1][0]
+                    if lowlink[v] < lowlink[parent]:
+                        lowlink[parent] = lowlink[v]
+                if lowlink[v] == indices[v]:
+                    scc: list[str] = []
+                    while True:
+                        w = tarjan_stack.pop()
+                        on_stack.remove(w)
+                        scc.append(w)
+                        if w == v:
+                            break
+                    if len(scc) > 1 or (len(scc) == 1 and scc[0] in self_loops):
+                        cyclic_sccs.append(scc)
+
+    cyclic_codes = sorted({code_by_id.get(tid, tid) for scc in cyclic_sccs for tid in scc})
+    return len(cyclic_sccs), cyclic_codes
 
 
 def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any]:
@@ -109,23 +276,33 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
             cur = w.get("parent_wbs_id", "")
         return " > ".join(reversed(chain))
 
+    valid_task_ids: set[str] = {t.get("task_id", "") for t in tasks if t.get("task_id")}
     pred_by_task: dict[str, list[dict[str, str]]] = {}
     succ_by_task: dict[str, list[dict[str, str]]] = {}
+    valid_edges: list[tuple[str, str]] = []
+    broken_links: list[dict[str, str]] = []
     for pr in preds:
         succ_id = pr.get("task_id", "")
         pred_id = pr.get("pred_task_id", "")
-        if succ_id and pred_id:
-            pred_by_task.setdefault(succ_id, []).append(pr)
-            succ_by_task.setdefault(pred_id, []).append(pr)
+        ptype = (pr.get("pred_type") or "PR_FS").strip().upper()
+        if not succ_id or not pred_id or succ_id not in valid_task_ids or pred_id not in valid_task_ids:
+            broken_links.append({"pred": pred_id, "succ": succ_id, "type": ptype})
+            continue
+        pred_by_task.setdefault(succ_id, []).append(pr)
+        succ_by_task.setdefault(pred_id, []).append(pr)
+        valid_edges.append((pred_id, succ_id))
 
     activities: list[dict[str, Any]] = []
     normal_tasks: list[dict[str, Any]] = []
     milestones: list[dict[str, Any]] = []
     hours_per_day_by_task: dict[str, Decimal] = {}
+    code_by_id: dict[str, str] = {}
 
     for t in tasks:
         tid = t.get("task_id", "")
         tcode = t.get("task_code") or tid
+        if tid:
+            code_by_id[tid] = tcode
         tname = t.get("task_name") or tcode
         ttype = (t.get("task_type") or "TT_Task").strip()
         cal_id = t.get("clndr_id", "")
@@ -171,17 +348,14 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
 
     # Compute DCMA 14-Point Schedule Quality Assessment
     eval_pool = normal_tasks + milestones
+    empty_schedule = len(eval_pool) == 0
     n_eval = max(1, len(eval_pool))
+    cycle_count, cyclic_activity_ids = _detect_schedule_cycles(valid_task_ids, valid_edges, code_by_id)
 
-    # Open ends: exclude project first start milestone & final finish milestone if exactly 1 start and 1 finish exist
-    # Exempt the single project Start milestone/activity and single project Finish milestone/activity
+    # Open ends: exempt the single project Start milestone/activity and single project Finish milestone/activity
     open_start = sorted(
         [a for a in eval_pool if a["predecessors_count"] == 0],
         key=lambda a: (0 if a["is_milestone"] else 1, a["start_date"] or "9999-99-99"),
-    )
-    open_finish = sorted(
-        [a for a in eval_pool if a["successors_count"] == 0],
-        key=lambda a: (0 if a["is_milestone"] else 1, "" if not a["finish_date"] else chr(126)),
     )
     # Sort open_finish so latest-finishing milestone comes first
     open_finish = sorted(
@@ -222,6 +396,7 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
     n_links = max(1, len(preds))
     dcma_health = {
         "evaluated_activities": len(eval_pool),
+        "empty_schedule": empty_schedule,
         "total_relationships": len(preds),
         "missing_logic_count": len(true_missing_logic_ids),
         "missing_logic_pct": round(100.0 * len(true_missing_logic_ids) / n_eval, 2),
@@ -235,8 +410,14 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         "high_float_gt_44d_count": len(high_float_acts),
         "negative_float_count": len(neg_float_acts),
         "high_duration_gt_44d_count": len(high_dur_acts),
+        "cycle_count": cycle_count,
+        "cyclic_activity_ids": cyclic_activity_ids[:25],
+        "broken_links_count": len(broken_links),
         "dcma_compliant": (
-            len(neg_lag_links) == 0
+            not empty_schedule
+            and cycle_count == 0
+            and len(broken_links) == 0
+            and len(neg_lag_links) == 0
             and len(neg_float_acts) == 0
             and (100.0 * len(true_missing_logic_ids) / n_eval) <= 5.0
             and (100.0 * len(hard_cstr_acts) / n_eval) <= 5.0
@@ -261,6 +442,8 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         "negative_float_activities": [a["activity_code"] for a in neg_float_acts],
         "missing_logic_activities": [a["activity_code"] for a in eval_pool if a["internal_id"] in true_missing_logic_ids],
         "hard_constraint_activities": [a["activity_code"] for a in hard_cstr_acts],
+        "cyclic_activities": cyclic_activity_ids,
+        "broken_links": broken_links,
         "dcma_14_health": dcma_health,
     }
 
@@ -286,7 +469,6 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
 
     def _parse_iso_dur_days(dur_s: str) -> Decimal:
         # ISO-8601 work duration, e.g. PT80H0M0S or PT7H30M0S -> hours / working hours per day.
-        import re
         m_t = re.fullmatch(r"\s*-?P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?\s*", dur_s or "")
         if not m_t or not any(m_t.groups()):
             return Decimal("0")
@@ -335,8 +517,6 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
                     "task_id": uid, "pred_task_id": p_uid, "pred_type": ptype_map.get(ltype, "PR_FS"),
                     "lag_hr_cnt": lag_hr, "lag_days": str(_dec_div(lag_hr, hours_per_day)),
                 })
-                pred_cnt[uid] = pred_cnt.get(uid, 0) + 1
-                succ_cnt[p_uid] = succ_cnt.get(p_uid, 0) + 1
 
             activities.append({
                 "internal_id": uid,
@@ -357,12 +537,29 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
                 "successors_count": 0,
             })
 
+    valid_task_ids: set[str] = {a["internal_id"] for a in activities if a["internal_id"]}
+    code_by_id: dict[str, str] = {a["internal_id"]: a["activity_code"] for a in activities if a["internal_id"]}
+    valid_edges: list[tuple[str, str]] = []
+    broken_links: list[dict[str, str]] = []
+    for pr in preds:
+        succ_id = pr.get("task_id", "")
+        pred_id = pr.get("pred_task_id", "")
+        ptype = pr.get("pred_type", "PR_FS")
+        if not succ_id or not pred_id or succ_id not in valid_task_ids or pred_id not in valid_task_ids:
+            broken_links.append({"pred": pred_id, "succ": succ_id, "type": ptype})
+            continue
+        pred_cnt[succ_id] = pred_cnt.get(succ_id, 0) + 1
+        succ_cnt[pred_id] = succ_cnt.get(pred_id, 0) + 1
+        valid_edges.append((pred_id, succ_id))
+
     for a in activities:
         a["predecessors_count"] = pred_cnt.get(a["internal_id"], 0)
         a["successors_count"] = succ_cnt.get(a["internal_id"], 0)
 
     eval_pool = [a for a in activities if not a["is_loe_or_summary"]]
+    empty_schedule = len(eval_pool) == 0
     n_eval = max(1, len(eval_pool))
+    cycle_count, cyclic_activity_ids = _detect_schedule_cycles(valid_task_ids, valid_edges, code_by_id)
     open_s = sorted(
         [a for a in eval_pool if a["predecessors_count"] == 0],
         key=lambda a: (0 if a["is_milestone"] else 1, a["start_date"] or "9999-99-99"),
@@ -394,14 +591,28 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
         "negative_float_activities": [],
         "missing_logic_activities": [a["activity_code"] for a in eval_pool if a["internal_id"] in miss_ids],
         "hard_constraint_activities": [a["activity_code"] for a in hard_c],
+        "cyclic_activities": cyclic_activity_ids,
+        "broken_links": broken_links,
         "dcma_14_health": {
             "evaluated_activities": len(eval_pool),
+            "empty_schedule": empty_schedule,
             "total_relationships": len(preds),
             "missing_logic_count": len(miss_ids),
             "missing_logic_pct": round(100.0 * len(miss_ids) / n_eval, 2),
             "leads_negative_lag_count": len(neg_lags),
             "hard_constraints_count": len(hard_c),
-            "dcma_compliant": len(neg_lags) == 0 and (100.0 * len(miss_ids) / n_eval) <= 5.0,
+            "hard_constraints_pct": round(100.0 * len(hard_c) / n_eval, 2),
+            "cycle_count": cycle_count,
+            "cyclic_activity_ids": cyclic_activity_ids[:25],
+            "broken_links_count": len(broken_links),
+            "dcma_compliant": (
+                not empty_schedule
+                and cycle_count == 0
+                and len(broken_links) == 0
+                and len(neg_lags) == 0
+                and (100.0 * len(miss_ids) / n_eval) <= 5.0
+                and (100.0 * len(hard_c) / n_eval) <= 5.0
+            ),
         },
     }
 
@@ -432,7 +643,12 @@ def schedule_to_graph_entities(
     edges: list[GraphEdge] = []
     id_map: dict[str, str] = {}
 
-    bad_codes = set(parsed["negative_float_activities"]) | set(parsed["missing_logic_activities"]) | set(parsed["hard_constraint_activities"])
+    bad_codes = (
+        set(parsed["negative_float_activities"])
+        | set(parsed["missing_logic_activities"])
+        | set(parsed["hard_constraint_activities"])
+        | set(parsed.get("cyclic_activities", []))
+    )
 
     for act in parsed["activities"]:
         if act["is_loe_or_summary"]:

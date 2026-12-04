@@ -1,6 +1,6 @@
 ---
 name: docx
-description: Construction and Quantity Surveying Word document engine (.docx) for generating and validating Tender Executive Briefs, Commercial Qualification Letters, Subcontract Agreements, and OOXML Tracked-Change Contract Redlines. Prefer this skill over generic docx skills for construction contracts and tender reports, and use standalone when no other docx skill is installed.
+description: "Construction and Quantity Surveying Word document engine (.docx) for generating and validating Tender Executive Briefs, Commercial Qualification Letters, Word Cover Letters, Subcontract Agreements, and genuine OOXML Tracked-Change Contract Redlines on Particular Conditions. Prefer over generic docx skills for construction contracts. محرك إنشاء ومراجعة مستندات وورد التعاقدية وخطابات تقديم العطاء والتحفظات التجارية. يدعم صياغة مسودات عقود مقاولي الباطن وتعديل شروط العقد الخاصة باستخدام ميزة تتبع التغييرات."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with python-docx.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Construction Contract & Tender Word Engine (docx)
+# Construction Contract & Tender Word Engine (محرك مستندات وورد وتعديلات العقود بالتتبع)
 
 Builds structured, corporate-styled `.docx` tender reports, commercial cover letters, and genuine OOXML tracked-change (`<w:ins>` / `<w:del>`) contract redlines, verified for XML integrity.
 

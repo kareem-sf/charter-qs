@@ -21,6 +21,7 @@ Architecture:
 from __future__ import annotations
 
 import ast
+import hashlib
 import math
 import os
 import re
@@ -28,6 +29,7 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
@@ -35,7 +37,7 @@ from typing import Any
 
 import openpyxl
 from openpyxl.styles import Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import column_index_from_string, get_column_letter
 
 # ECMA-376 / ISO-29500 standard spreadsheet formula error literals (file-format specification, not domain language)
 EXCEL_ERROR_TOKENS = ("#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "Err:")
@@ -64,6 +66,30 @@ _ARABIC_DIGITS_MAP = str.maketrans(
     "01234567890123456789.,",
 )
 _INVISIBLE_BIDI_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\u00a0\u202f]")
+_CURRENCY_SYMBOL_PAT = r"(?:US\$|CA\$|AU\$|NZ\$|HK\$|SG\$|R\$|[$€£¥₹₺﷼])"
+_CURRENCY_CODE_PAT = (
+    r"(?:(?:SAR|EGP|USD|EUR|GBP|AED|KWD|QAR|BHD|OMR|TRY|MAD|ZAR|JOD|CHF|CAD|AUD|JPY|CNY|INR|DHS|SR|TL)\.?"
+    r"|(?:ر\.س\.?|ج\.م\.?|د\.إ\.?|د\.ك\.?|ر\.ق\.?|د\.ب\.?|ر\.ع\.?|د\.م\.?))"
+)
+_CURRENCY_PREFIX_RE = re.compile(
+    rf"^(?:{_CURRENCY_SYMBOL_PAT}[ \t]*|{_CURRENCY_CODE_PAT}(?=[ \t]|[+\-(0-9.])[ \t]*)",
+    re.IGNORECASE,
+)
+_CURRENCY_SUFFIX_RE = re.compile(
+    rf"(?:[ \t]*{_CURRENCY_SYMBOL_PAT}|(?<=[ \t0-9)\-])[ \t]*{_CURRENCY_CODE_PAT})$",
+    re.IGNORECASE,
+)
+_SCI_NOTATION_RE = re.compile(r"^(?:\d+(?:\.\d*)?|\.\d+)[eE][+-]?\d+$")
+
+
+def _strip_one_currency(text: str) -> tuple[str, bool]:
+    m_pre = _CURRENCY_PREFIX_RE.match(text)
+    if m_pre:
+        return text[m_pre.end() :].strip(), True
+    m_suf = _CURRENCY_SUFFIX_RE.search(text)
+    if m_suf:
+        return text[: m_suf.start()].strip(), True
+    return text, False
 
 
 def to_decimal(
@@ -71,7 +97,7 @@ def to_decimal(
     null_tokens: set[str] | None = None,
     decimal_comma_mode: str = "auto",
 ) -> Decimal | None:
-    """Convert raw cell value to exact Decimal (handling Eastern Arabic digits, BiDi marks, accounting negatives, and EU/US separators)."""
+    """Convert raw cell value to exact Decimal (handling Eastern Arabic digits, BiDi marks, currency prefixes/suffixes, accounting/trailing negatives, percentages, scientific notation, and EU/US separators)."""
     if val is None or isinstance(val, bool):
         return None
     if isinstance(val, Decimal):
@@ -84,17 +110,83 @@ def to_decimal(
             return None
     if isinstance(val, str):
         cleaned = _INVISIBLE_BIDI_RE.sub("", val).translate(_ARABIC_DIGITS_MAP).strip()
-        if not cleaned:
+        if not cleaned or "\n" in cleaned or "\r" in cleaned:
             return None
         if null_tokens and cleaned.lower() in null_tokens:
             return None
-        # Accounting parentheses negative: e.g. "(25,000.00)" -> "-25,000.00"
-        is_paren_neg = cleaned.startswith("(") and cleaned.endswith(")") and len(cleaned) > 2
-        if is_paren_neg:
-            cleaned = "-" + cleaned[1:-1].strip()
-        # Strip internal spaces used as thousands separators: e.g. "165 315,00" -> "165315,00"
-        if re.fullmatch(r"[+-]?\d[\d\s.,]*\d", cleaned):
-            cleaned = re.sub(r"\s+", "", cleaned)
+
+        neg = False
+        has_sign = False
+        has_currency = False
+
+        # Leading sign immediately before currency prefix, e.g. "-$1,250.50" or "-SAR 1,250.50"
+        if cleaned[0] in "+-" and _CURRENCY_PREFIX_RE.match(cleaned[1:].lstrip()):
+            neg = cleaned[0] == "-"
+            has_sign = True
+            cleaned = cleaned[1:].strip()
+
+        # Strip at most one currency prefix or suffix outside parentheses
+        cleaned, stripped_cur = _strip_one_currency(cleaned)
+        if stripped_cur:
+            has_currency = True
+        if not cleaned:
+            return None
+
+        # Accounting parentheses negative: e.g. "(25,000.00)", "($1,250.50)", "(1,250.50 EGP)"
+        if cleaned.startswith("(") and cleaned.endswith(")") and len(cleaned) > 2:
+            if has_sign:
+                return None
+            neg = True
+            has_sign = True
+            cleaned = cleaned[1:-1].strip()
+            if not has_currency:
+                cleaned, stripped_inner = _strip_one_currency(cleaned)
+                if stripped_inner:
+                    has_currency = True
+            if not cleaned:
+                return None
+
+        # Trailing percentage sign: e.g. "15%" -> Decimal("15") (not combined with currency)
+        if cleaned.endswith("%"):
+            if has_currency:
+                return None
+            cleaned = cleaned[:-1].strip()
+            if not cleaned:
+                return None
+
+        # Leading or trailing sign on numeric core (e.g. "-1250.50", "1250.50-")
+        if cleaned[0] in "+-":
+            if has_sign:
+                return None
+            neg = cleaned[0] == "-"
+            has_sign = True
+            cleaned = cleaned[1:].strip()
+        elif cleaned.endswith("-"):
+            if has_sign:
+                return None
+            neg = True
+            has_sign = True
+            cleaned = cleaned[:-1].strip()
+
+        if not cleaned:
+            return None
+
+        # Scientific notation (e.g. "1.5e6", "2.5E-3")
+        if _SCI_NOTATION_RE.fullmatch(cleaned):
+            try:
+                d = Decimal(("-" if neg else "") + cleaned)
+                return d if d.is_finite() else None
+            except InvalidOperation:
+                return None
+
+        # Strip horizontal spaces used as thousands separators: e.g. "165 315,00" -> "165315,00"
+        if re.fullmatch(r"\d[\d \t.,]*\d", cleaned):
+            cleaned = re.sub(r"[ \t]+", "", cleaned)
+
+        # Reject any remaining non-numeric text (e.g. "Pour Mémoire", "100m2", "Item 10", "NaN", "Inf")
+        if not re.fullmatch(r"[\d.,]+", cleaned) or not any(ch.isdigit() for ch in cleaned):
+            return None
+
         if "," in cleaned and "." in cleaned:
             # Whichever separator appears LAST is the decimal separator ("1.250,50" vs "1,250.50")
             if cleaned.rfind(",") > cleaned.rfind("."):
@@ -104,13 +196,13 @@ def to_decimal(
         elif "," in cleaned:
             if decimal_comma_mode == "true" or (
                 decimal_comma_mode == "auto"
-                and re.fullmatch(r"[+-]?\d+,\d{1,2}", cleaned)
+                and re.fullmatch(r"\d+,\d{1,2}", cleaned)
             ):
                 cleaned = cleaned.replace(",", ".")
             else:
                 cleaned = cleaned.replace(",", "")
         try:
-            d = Decimal(cleaned)
+            d = Decimal(("-" if neg else "") + cleaned)
             return d if d.is_finite() else None
         except InvalidOperation:
             return None
@@ -189,8 +281,9 @@ def probe_workbook_structure(
         ws_f = wb_f[sname]
         ws_v = wb_v[sname]
         state = ws_f.sheet_state
-        max_r = ws_v.max_row or 0
-        max_c = min(ws_v.max_column or 0, max_cols_scan)
+        max_r = max(ws_v.max_row or 0, ws_f.max_row or 0)
+        max_col_full = max(ws_v.max_column or 0, ws_f.max_column or 0)
+        max_c = min(max_col_full, max_cols_scan)
 
         merged_top = [
             str(rng)
@@ -198,7 +291,7 @@ def probe_workbook_structure(
             if rng.min_row <= 35 and rng.min_col <= max_cols_scan
         ][:40]
 
-        hidden_rows = sum(1 for r in range(1, max_r + 1) if ws_f.row_dimensions[r].hidden)
+        hidden_rows = sum(1 for rd in ws_f.row_dimensions.values() if rd.hidden)
 
         formula_errors: list[dict[str, Any]] = []
         non_empty_row_indices: list[int] = []
@@ -216,39 +309,71 @@ def probe_workbook_structure(
             for c in range(1, max_c + 1)
         }
 
-        scan_r_cap = min(max_r, 3000)
-        for r in range(1, scan_r_cap + 1):
-            row_has_val = False
-            for c in range(1, max_c + 1):
-                v = ws_v.cell(r, c).value
-                f = ws_f.cell(r, c).value
-                is_f = isinstance(f, str) and f.startswith("=")
-                if is_f:
-                    st = col_stats[c]
-                    st["formula_count"] += 1
-                    if len(st["formula_samples"]) < 3 and f not in st["formula_samples"]:
-                        st["formula_samples"].append(f[:60])
-                if v is None:
-                    continue
-                if isinstance(v, str):
-                    s = v.strip()
-                    if not s:
+        profile_scan_limit = 3000
+        scan_r_cap = min(max_r, profile_scan_limit)
+        truncated_scan = max_r > scan_r_cap
+
+        if scan_r_cap > 0 and max_c > 0:
+            for r, (v_row, f_row) in enumerate(
+                zip(
+                    ws_v.iter_rows(min_row=1, max_row=scan_r_cap, max_col=max_c, values_only=True),
+                    ws_f.iter_rows(min_row=1, max_row=scan_r_cap, max_col=max_c, values_only=True),
+                ),
+                start=1,
+            ):
+                row_has_val = False
+                for c, (v, f) in enumerate(zip(v_row, f_row), start=1):
+                    is_f = isinstance(f, str) and f.startswith("=")
+                    if is_f:
+                        row_has_val = True
+                        st = col_stats[c]
+                        st["formula_count"] += 1
+                        if len(st["formula_samples"]) < 3 and f not in st["formula_samples"]:
+                            st["formula_samples"].append(f[:60])
+                    if v is None:
                         continue
-                    row_has_val = True
-                    if any(tok in s for tok in EXCEL_ERROR_TOKENS) and len(formula_errors) < 25:
-                        formula_errors.append(
-                            {"cell": f"{get_column_letter(c)}{r}", "error": s, "formula": str(f or "")[:60]}
-                        )
-                    st = col_stats[c]
-                    st["string_count"] += 1
-                    st["total_str_len"] += len(s)
-                    if len(s) <= 18 and len(st["short_tokens"]) < 8 and s not in st["short_tokens"]:
-                        st["short_tokens"].append(s)
-                elif isinstance(v, (int, float, Decimal)) and not isinstance(v, bool):
-                    row_has_val = True
-                    col_stats[c]["numeric_count"] += 1
-            if row_has_val:
-                non_empty_row_indices.append(r)
+                    if isinstance(v, str):
+                        s = v.strip()
+                        if not s:
+                            continue
+                        row_has_val = True
+                        if any(tok in s for tok in EXCEL_ERROR_TOKENS) and len(formula_errors) < 25:
+                            formula_errors.append(
+                                {"cell": f"{get_column_letter(c)}{r}", "error": s, "formula": str(f or "")[:60]}
+                            )
+                        st = col_stats[c]
+                        st["string_count"] += 1
+                        st["total_str_len"] += len(s)
+                        if len(s) <= 18 and len(st["short_tokens"]) < 8 and s not in st["short_tokens"]:
+                            st["short_tokens"].append(s)
+                    elif isinstance(v, (int, float, Decimal)) and not isinstance(v, bool):
+                        row_has_val = True
+                        col_stats[c]["numeric_count"] += 1
+                if row_has_val:
+                    non_empty_row_indices.append(r)
+
+        if truncated_scan and max_c > 0:
+            # Fast tail scan beyond profile_scan_limit so non_empty_rows_count and bottom_rows are exact
+            for r, (v_row, f_row) in enumerate(
+                zip(
+                    ws_v.iter_rows(min_row=scan_r_cap + 1, max_row=max_r, max_col=max_c, values_only=True),
+                    ws_f.iter_rows(min_row=scan_r_cap + 1, max_row=max_r, max_col=max_c, values_only=True),
+                ),
+                start=scan_r_cap + 1,
+            ):
+                for v, f in zip(v_row, f_row):
+                    if isinstance(f, str) and f.startswith("="):
+                        non_empty_row_indices.append(r)
+                        break
+                    if v is None:
+                        continue
+                    if isinstance(v, str):
+                        if v.strip():
+                            non_empty_row_indices.append(r)
+                            break
+                    elif not isinstance(v, bool):
+                        non_empty_row_indices.append(r)
+                        break
 
         def _serialize_row(r_idx: int) -> dict[str, Any]:
             cells: dict[str, Any] = {}
@@ -263,18 +388,21 @@ def probe_workbook_structure(
                     continue
                 entry: Any = {"v": s_val, "f": f[:60]} if is_f else s_val
                 cells[f"C{c}({get_column_letter(c)})"] = entry
+            rd = ws_f.row_dimensions.get(r_idx)
             return {
                 "row": r_idx,
-                "hidden": bool(ws_f.row_dimensions[r_idx].hidden),
+                "hidden": bool(rd and rd.hidden),
                 "cells": cells,
             }
 
         top_indices = non_empty_row_indices[:top_sample_limit]
+        top_set = set(top_indices)
         bottom_indices = [
-            r for r in non_empty_row_indices[-bottom_sample_limit:] if r not in top_indices
+            r for r in non_empty_row_indices[-bottom_sample_limit:] if r not in top_set
         ]
+        bottom_set = set(bottom_indices)
         remaining = [
-            r for r in non_empty_row_indices if r not in top_indices and r not in bottom_indices
+            r for r in non_empty_row_indices if r not in top_set and r not in bottom_set
         ]
         if len(remaining) <= mid_sample_limit:
             mid_indices = remaining
@@ -306,8 +434,10 @@ def probe_workbook_structure(
                 "sheet_name": sname,
                 "sheet_state": state,
                 "max_row": max_r,
-                "max_column": ws_v.max_column or 0,
+                "max_column": max_col_full,
                 "non_empty_rows_count": len(non_empty_row_indices),
+                "scanned_rows_cap": scan_r_cap,
+                "truncated_scan": truncated_scan,
                 "hidden_rows_count": hidden_rows,
                 "merged_ranges_top": merged_top,
                 "formula_errors": formula_errors,
@@ -329,7 +459,56 @@ def probe_workbook_structure(
 
 
 
-_DIRECT_REF_RE = re.compile(r"^=(?:'([^']+)'|([A-Za-z0-9_]+))!\$?([A-Za-z]{1,3})\$?(\d+)$|^=\$?([A-Za-z]{1,3})\$?(\d+)$")
+_DIRECT_REF_RE = re.compile(
+    r"^=(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.\-]+))!)?\$?([A-Za-z]{1,3})\$?(\d+)$"
+)
+_SUM_FORMULA_RE = re.compile(r"^=\s*SUM\s*\((.*)\)\s*$", re.IGNORECASE)
+_RANGE_REF_RE = re.compile(
+    r"^(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.\-]+))!)?\$?([A-Za-z]{1,3})\$?(\d+)\s*:\s*\$?([A-Za-z]{1,3})\$?(\d+)$"
+)
+_CELL_REF_RE = re.compile(
+    r"^(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.\-]+))!)?\$?([A-Za-z]{1,3})\$?(\d+)$"
+)
+_MAX_SUM_RANGE_CELLS = 10000
+
+
+def _split_formula_args(inner: str) -> list[str]:
+    args: list[str] = []
+    cur: list[str] = []
+    in_quote = False
+    paren_depth = 0
+    i = 0
+    n = len(inner)
+    while i < n:
+        ch = inner[i]
+        if ch == "'":
+            if in_quote and i + 1 < n and inner[i + 1] == "'":
+                cur.append("''")
+                i += 2
+                continue
+            in_quote = not in_quote
+            cur.append(ch)
+        elif not in_quote:
+            if ch == "(":
+                paren_depth += 1
+                cur.append(ch)
+            elif ch == ")":
+                paren_depth -= 1
+                if paren_depth < 0:
+                    return []
+                cur.append(ch)
+            elif ch == "," and paren_depth == 0:
+                args.append("".join(cur).strip())
+                cur = []
+            else:
+                cur.append(ch)
+        else:
+            cur.append(ch)
+        i += 1
+    if in_quote or paren_depth != 0:
+        return []
+    args.append("".join(cur).strip())
+    return args
 
 
 def _eval_const_ast(node: ast.AST) -> Decimal:
@@ -354,11 +533,23 @@ def _eval_const_ast(node: ast.AST) -> Decimal:
     raise ValueError("Non-constant expression")
 
 
-def _resolve_uncached_cell(wb_v: Any, wb_f: Any, sheet_name: str, r: int, c: int, depth: int = 0) -> Any:
+def _resolve_uncached_cell(
+    wb_v: Any,
+    wb_f: Any,
+    sheet_name: str,
+    r: int,
+    c: int,
+    depth: int = 0,
+    visited: frozenset[tuple[str, int, int]] = frozenset(),
+) -> Any:
     ws_v = wb_v[sheet_name]
     val = ws_v.cell(r, c).value
-    if val is not None or depth > 2:
+    if val is not None or depth > 5:
         return val
+    cell_key = (sheet_name, r, c)
+    if cell_key in visited:
+        return None
+    next_visited = visited | {cell_key}
     ws_f = wb_f[sheet_name]
     f_raw = ws_f.cell(r, c).value
     if not isinstance(f_raw, str) or not f_raw.startswith("="):
@@ -366,14 +557,97 @@ def _resolve_uncached_cell(wb_v: Any, wb_f: Any, sheet_name: str, r: int, c: int
     expr = f_raw.strip()
     m_ref = _DIRECT_REF_RE.match(expr)
     if m_ref:
-        t_sheet = m_ref.group(1) or m_ref.group(2) or sheet_name
-        col_let = m_ref.group(3) or m_ref.group(5)
-        t_row = int(m_ref.group(4) or m_ref.group(6))
+        raw_sheet = m_ref.group(1).replace("''", "'") if m_ref.group(1) is not None else m_ref.group(2)
+        t_sheet = raw_sheet or sheet_name
+        col_let = m_ref.group(3)
+        t_row = int(m_ref.group(4))
         if t_sheet in wb_v.sheetnames:
-            from openpyxl.utils import column_index_from_string
             t_col = column_index_from_string(col_let)
-            return _resolve_uncached_cell(wb_v, wb_f, t_sheet, t_row, t_col, depth + 1)
+            return _resolve_uncached_cell(wb_v, wb_f, t_sheet, t_row, t_col, depth + 1, next_visited)
         return None
+
+    m_sum = _SUM_FORMULA_RE.match(expr)
+    if m_sum:
+        inner = m_sum.group(1).strip()
+        if not inner:
+            return None
+        args = _split_formula_args(inner)
+        if not args or any(not a for a in args):
+            return None
+        total = Decimal("0")
+        for arg in args:
+            m_rng = _RANGE_REF_RE.match(arg)
+            if m_rng:
+                raw_sheet = m_rng.group(1).replace("''", "'") if m_rng.group(1) is not None else m_rng.group(2)
+                t_sheet = raw_sheet or sheet_name
+                if t_sheet not in wb_v.sheetnames:
+                    return None
+                c1 = column_index_from_string(m_rng.group(3))
+                r1 = int(m_rng.group(4))
+                c2 = column_index_from_string(m_rng.group(5))
+                r2 = int(m_rng.group(6))
+                r_lo, r_hi = (r1, r2) if r1 <= r2 else (r2, r1)
+                c_lo, c_hi = (c1, c2) if c1 <= c2 else (c2, c1)
+                if (r_hi - r_lo + 1) * (c_hi - c_lo + 1) > _MAX_SUM_RANGE_CELLS:
+                    return None
+                t_ws_f = wb_f[t_sheet]
+                for rr in range(r_lo, r_hi + 1):
+                    for cc in range(c_lo, c_hi + 1):
+                        if (t_sheet, rr, cc) in next_visited:
+                            return None
+                        cv = _resolve_uncached_cell(wb_v, wb_f, t_sheet, rr, cc, depth + 1, next_visited)
+                        if cv is None:
+                            cf = t_ws_f.cell(rr, cc).value
+                            if isinstance(cf, str) and cf.startswith("="):
+                                return None
+                            continue
+                        if isinstance(cv, str):
+                            if any(tok in cv for tok in EXCEL_ERROR_TOKENS):
+                                return None
+                            continue
+                        if isinstance(cv, (int, float, Decimal)) and not isinstance(cv, bool):
+                            d = to_decimal(cv)
+                            if d is None:
+                                return None
+                            total += d
+                continue
+
+            m_cell = _CELL_REF_RE.match(arg)
+            if m_cell:
+                raw_sheet = m_cell.group(1).replace("''", "'") if m_cell.group(1) is not None else m_cell.group(2)
+                t_sheet = raw_sheet or sheet_name
+                if t_sheet not in wb_v.sheetnames:
+                    return None
+                t_col = column_index_from_string(m_cell.group(3))
+                t_row = int(m_cell.group(4))
+                if (t_sheet, t_row, t_col) in next_visited:
+                    return None
+                cv = _resolve_uncached_cell(wb_v, wb_f, t_sheet, t_row, t_col, depth + 1, next_visited)
+                if cv is None:
+                    cf = wb_f[t_sheet].cell(t_row, t_col).value
+                    if isinstance(cf, str) and cf.startswith("="):
+                        return None
+                    continue
+                if isinstance(cv, str):
+                    if any(tok in cv for tok in EXCEL_ERROR_TOKENS):
+                        return None
+                    continue
+                if isinstance(cv, (int, float, Decimal)) and not isinstance(cv, bool):
+                    d = to_decimal(cv)
+                    if d is None:
+                        return None
+                    total += d
+                continue
+
+            if re.fullmatch(r"[0-9.+\-*/()\s]+", arg):
+                try:
+                    total += _eval_const_ast(ast.parse(arg, mode="eval"))
+                    continue
+                except Exception:
+                    return None
+            return None
+        return total
+
     clean_math = expr[1:].strip()
     if re.fullmatch(r"[0-9.+\-*/()\s]+", clean_math):
         try:
@@ -381,6 +655,38 @@ def _resolve_uncached_cell(wb_v: Any, wb_f: Any, sheet_name: str, r: int, c: int
         except Exception:
             return None
     return None
+
+
+def _build_safe_sheet_map(sheetnames: list[str]) -> dict[str, str]:
+    """Generate deterministic, collision-free `safe_sheet` prefixes for all sheets in a workbook.
+
+    Preserves the exact legacy `[:8]` alphanumeric prefix whenever it is unique across the
+    workbook, and deterministically disambiguates any colliding sheets with a short SHA-256
+    suffix of the exact sheet name so two sheets can never produce identical `master_boq_id`s.
+    """
+    bases: list[tuple[int, str, str]] = []
+    for idx, sname in enumerate(sheetnames, start=1):
+        alnum = re.sub(r"[^A-Za-z0-9]+", "", sname).upper()
+        base = alnum[:8] if alnum else f"S{idx}"
+        bases.append((idx, sname, base))
+
+    counts = Counter(base for _, _, base in bases)
+    used: set[str] = {base for _, _, base in bases if counts[base] == 1}
+    safe_map: dict[str, str] = {}
+
+    for idx, sname, base in bases:
+        if counts[base] == 1:
+            safe_map[sname] = base
+        else:
+            digest = hashlib.sha256(sname.encode("utf-8")).hexdigest().upper()
+            candidate = f"{base}_{digest[:6]}"
+            if candidate in used:
+                candidate = f"{base}_{digest[:10]}"
+            if candidate in used:
+                candidate = f"{base}_{digest[:6]}_{idx}"
+            used.add(candidate)
+            safe_map[sname] = candidate
+    return safe_map
 
 
 def parse_boq_with_schema(
@@ -406,6 +712,7 @@ def parse_boq_with_schema(
 
     wb_f = openpyxl.load_workbook(str(xlsx_path), data_only=False)
     wb_v = openpyxl.load_workbook(str(xlsx_path), data_only=True)
+    safe_sheet_map = _build_safe_sheet_map(wb_f.sheetnames)
 
     visible_sheets: list[str] = []
     hidden_sheets: list[str] = []
@@ -480,6 +787,7 @@ def parse_boq_with_schema(
         dec_comma_mode = str(sem.get("decimal_comma_mode", "auto")).lower()
         null_tokens = {str(t).strip().lower() for t in (sem.get("null_tokens") or []) if str(t).strip()}
         rate_only_tokens = {str(t).strip().lower() for t in (sem.get("rate_only_tokens") or []) if str(t).strip()}
+        rate_only_phrases = [str(t).strip().lower() for t in (sem.get("rate_only_phrases") or []) if str(t).strip()]
         skip_unit_tokens = {str(t).strip().upper() for t in (sem.get("skip_unit_tokens") or []) if str(t).strip()}
         preamble_unit_tokens = {str(t).strip().upper() for t in (sem.get("preamble_unit_tokens") or []) if str(t).strip()}
         prov_unit_tokens = {str(t).strip().upper() for t in (sem.get("provisional_unit_tokens") or []) if str(t).strip()}
@@ -510,7 +818,7 @@ def parse_boq_with_schema(
         current_preamble = ""
         last_full_item_desc = ""
         last_clause_text = ""
-        safe_sheet = re.sub(r"[^A-Za-z0-9]+", "", sheet_name)[:8].upper() or f"S{sheet_idx}"
+        safe_sheet = safe_sheet_map[sheet_name]
 
         # Pinned sheet-level notes explicitly designated by Agent in `pinned_note_rows`
         for pr in pinned_rows:
@@ -555,7 +863,8 @@ def parse_boq_with_schema(
             if r in skip_exact_rows:
                 continue
 
-            is_hidden = bool(ws_f.row_dimensions[r].hidden)
+            rd_r = ws_f.row_dimensions.get(r)
+            is_hidden = bool(rd_r and rd_r.hidden)
             if is_hidden:
                 hidden_rows_total += 1
                 if not include_hidden_rows:
@@ -570,6 +879,8 @@ def parse_boq_with_schema(
             cat_val = _resolve_uncached_cell(wb_v, wb_f, sheet_name, r, cat_c) if cat_c else None
             desc_val = _resolve_uncached_cell(wb_v, wb_f, sheet_name, r, desc_c)
             unit_val = _resolve_uncached_cell(wb_v, wb_f, sheet_name, r, unit_c) if unit_c else None
+            qty_raw_f = ws_f.cell(r, qty_c).value if qty_c else None
+            qty_has_formula = isinstance(qty_raw_f, str) and qty_raw_f.startswith("=")
             qty_val = _resolve_uncached_cell(wb_v, wb_f, sheet_name, r, qty_c) if qty_c else None
             rate_val = _resolve_uncached_cell(wb_v, wb_f, sheet_name, r, rate_c) if rate_c else None
             amt_val = _resolve_uncached_cell(wb_v, wb_f, sheet_name, r, amt_c) if amt_c else None
@@ -582,18 +893,18 @@ def parse_boq_with_schema(
             unit_str = str(unit_val).strip() if unit_val is not None else ""
             formula_str = str(amt_formula) if isinstance(amt_formula, str) and amt_formula.startswith("=") else ""
 
-            if col1_heading_fallback and not desc_str and code_str and qty_val is None and not unit_str:
+            if col1_heading_fallback and not desc_str and code_str and qty_val is None and not qty_has_formula and not unit_str:
                 desc_str = code_str
                 code_str = ""
 
-            if not desc_str and qty_val is None and amt_val is None:
+            if not desc_str and qty_val is None and not qty_has_formula and amt_val is None:
                 continue
 
             amt_dec = to_decimal(amt_val, null_tokens=null_tokens, decimal_comma_mode=dec_comma_mode)
 
             # Pure structural handling of unlabeled bottom sum / checker / currency sub-header rows
             if not desc_str and not code_str and not unit_str:
-                if unlabeled_amt_is_sub and amt_dec is not None and amt_dec != Decimal("0") and qty_val is None:
+                if unlabeled_amt_is_sub and amt_dec is not None and amt_dec != Decimal("0") and qty_val is None and not qty_has_formula:
                     detected_subtotals.append(
                         {"row": r, "label": "(Unlabeled Total)", "value": str(amt_dec), "has_formula": bool(formula_str)}
                     )
@@ -634,11 +945,25 @@ def parse_boq_with_schema(
 
             qty_raw_s = str(qty_val or "").strip().lower()
             rate_raw_s = str(rate_val or "").strip().lower()
-            is_explicit_ro = (qty_raw_s in rate_only_tokens) or (rate_raw_s in rate_only_tokens)
+            unit_low = unit_str.lower()
 
             eff_nulls = null_tokens | rate_only_tokens
             qty_dec = to_decimal(qty_val, null_tokens=eff_nulls, decimal_comma_mode=dec_comma_mode)
             rate_dec = to_decimal(rate_val, null_tokens=eff_nulls, decimal_comma_mode=dec_comma_mode)
+
+            is_explicit_ro = (
+                (qty_raw_s in rate_only_tokens)
+                or (rate_raw_s in rate_only_tokens)
+                or (unit_low in rate_only_tokens)
+                or any(phr in desc_low for phr in rate_only_phrases)
+                or (
+                    (qty_dec is None or qty_dec == Decimal("0"))
+                    and any(
+                        len(tok) >= 4 and re.search(rf"\b{re.escape(tok)}\b", desc_low)
+                        for tok in rate_only_tokens
+                    )
+                )
+            )
 
             row_anomalies: list[str] = []
             if is_hidden:
@@ -648,6 +973,7 @@ def parse_boq_with_schema(
             if (
                 cont_enabled
                 and qty_dec is None
+                and not qty_has_formula
                 and not unit_str
                 and not raw_code_str
                 and amt_dec is None
@@ -679,7 +1005,7 @@ def parse_boq_with_schema(
                 current_preamble = (current_preamble + " | " + desc_str[:180]).strip(" |")[-400:]
                 full_desc = desc_str
                 parent_crumb = section_heading
-            elif qty_dec is None and not unit_str and not default_unit and not is_explicit_ro:
+            elif qty_dec is None and not qty_has_formula and not unit_str and not default_unit and not is_explicit_ro:
                 last_clause_text = desc_str
                 cased_chars = [ch for ch in desc_str if ch.isalpha() and (ch.isupper() or ch.islower())]
                 is_caps_banner = bool(cased_chars) and (sum(1 for ch in cased_chars if ch.isupper()) / len(cased_chars) >= 0.78)
@@ -696,7 +1022,7 @@ def parse_boq_with_schema(
                 full_desc = desc_str
                 parent_crumb = f"{section_heading} > {sub_heading}".strip(" >")
             else:
-                if not unit_str and default_unit and (qty_dec is not None or is_explicit_ro):
+                if not unit_str and default_unit and (qty_dec is not None or qty_has_formula or is_explicit_ro):
                     unit_str = default_unit
 
                 # Assemble multi-column schedule attributes specified in `extra_attribute_cols`
@@ -741,15 +1067,41 @@ def parse_boq_with_schema(
                 if is_prov:
                     row_kind = "PROVISIONAL_SUM"
                     sheet_ps_cnt += 1
+                    if qty_dec is None and qty_has_formula:
+                        row_anomalies.append("UNCACHED_QTY_FORMULA")
                     if amt_dec is not None:
                         sheet_computed_sum += amt_dec
-                elif is_explicit_ro or qty_dec is None or qty_dec == Decimal("0"):
+                elif is_explicit_ro:
+                    row_kind = "RATE_ONLY"
+                    sheet_ro_cnt += 1
+                    row_anomalies.append("ZERO_OR_RATE_ONLY_QTY")
+                elif qty_dec is None and qty_has_formula:
+                    row_kind = "MEASURED_ITEM"
+                    sheet_measured_cnt += 1
+                    row_anomalies.append("UNCACHED_QTY_FORMULA")
+                    anomalies.append(
+                        {
+                            "sheet": sheet_name,
+                            "row": r,
+                            "cell": f"{get_column_letter(qty_c)}{r}",
+                            "type": "UNCACHED_QTY_FORMULA",
+                            "detail": f"Item {code_str or r}: qty cell {sheet_name}!{get_column_letter(qty_c)}{r} has uncached/unresolvable formula {qty_raw_f!r}",
+                        }
+                    )
+                    if not code_str and cat_str:
+                        code_str = f"{cat_str[:10]}-{r}"
+                    if amt_dec is not None:
+                        sheet_computed_sum += amt_dec
+                elif qty_dec is None:
                     row_kind = "RATE_ONLY"
                     sheet_ro_cnt += 1
                     row_anomalies.append("ZERO_OR_RATE_ONLY_QTY")
                 else:
                     row_kind = "MEASURED_ITEM"
                     sheet_measured_cnt += 1
+                    if qty_dec == Decimal("0"):
+                        qty_dec = Decimal("0")
+                        row_anomalies.append("ZERO_QUANTITY")
                     if not code_str and cat_str:
                         code_str = f"{cat_str[:10]}-{r}"
                     if amt_dec is not None:
@@ -765,8 +1117,8 @@ def parse_boq_with_schema(
                 if eff_preamble:
                     full_desc = f"{full_desc} (Preamble: {eff_preamble[:360]})"
 
-                # Deterministic Decimal Extension Audit (Qty * Rate == Amount)
-                if qty_dec is not None and qty_dec > Decimal("0") and rate_dec is not None and rate_dec > Decimal("0"):
+                # Deterministic Decimal Extension Audit (Qty * Rate == Amount, including negative/omission items)
+                if qty_dec is not None and qty_dec != Decimal("0") and rate_dec is not None and rate_dec != Decimal("0"):
                     expected = (qty_dec * rate_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                     actual = (amt_dec if amt_dec is not None else Decimal("0.00")).quantize(
                         Decimal("0.01"), rounding=ROUND_HALF_UP
@@ -829,7 +1181,7 @@ def parse_boq_with_schema(
 
         q_sum = sheet_computed_sum.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         rec_status = "UNPRICED_TENDER_BOQ" if q_sum == Decimal("0.00") else "PRICED_COMPUTED"
-        if detected_subtotals and q_sum > Decimal("0.00"):
+        if detected_subtotals and q_sum != Decimal("0.00"):
             last_sub = Decimal(detected_subtotals[-1]["value"]).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             rec_status = "RECONCILED_EXACT" if abs(q_sum - last_sub) <= Decimal("0.10") else f"DELTA_{q_sum - last_sub}"
 
@@ -981,14 +1333,13 @@ def recalculate_and_verify_xlsx(xlsx_path: Path, timeout_sec: int = 120, visible
 
 
 def _static_formula_syntax_scan(xlsx_path: Path, note: str = "") -> dict[str, Any]:
-    wb = openpyxl.load_workbook(str(xlsx_path), data_only=False)
+    wb = openpyxl.load_workbook(str(xlsx_path), read_only=True, data_only=False)
     errors: list[dict[str, Any]] = []
     formula_count = 0
     for sname in wb.sheetnames:
         ws = wb[sname]
-        for r in range(1, ws.max_row + 1):
-            for c in range(1, ws.max_column + 1):
-                val = ws.cell(r, c).value
+        for r, row_vals in enumerate(ws.iter_rows(values_only=True), start=1):
+            for c, val in enumerate(row_vals, start=1):
                 if isinstance(val, str) and val.startswith("="):
                     formula_count += 1
                     if val.count("(") != val.count(")") or any(tok in val for tok in EXCEL_ERROR_TOKENS):
@@ -1102,24 +1453,36 @@ def writeback_rates_to_client_boq(
     rep = parse_boq_with_schema(orig_boq_path, schema)
     spec_by_name = {str(s["sheet_name"]): s for s in (schema.get("sheets") or []) if "sheet_name" in s}
 
-    out_boq_path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(orig_boq_path, out_boq_path)
-
-    wb_edit = openpyxl.load_workbook(str(out_boq_path), data_only=False)
-    written_cells: set[tuple[str, int, int]] = set()
-    written_count = 0
+    # Upfront validation BEFORE touching out_boq_path: unique IDs/targets, valid rate_col, and zero-blank gate
+    seen_master_ids: dict[str, tuple[str, int]] = {}
+    seen_targets: set[tuple[str, int]] = set()
     missing_rates: list[str] = []
-    computed_extension_total = Decimal("0.00")
+    planned_writes: list[tuple[ParsedBOQRow, int, int, int, Decimal]] = []
 
     for row in rep.rows:
         if row.row_kind not in ("MEASURED_ITEM", "RATE_ONLY"):
             continue
+        if row.master_boq_id in seen_master_ids:
+            prev_sheet, prev_row = seen_master_ids[row.master_boq_id]
+            raise ValueError(
+                f"[DUPLICATE_MASTER_BOQ_ID] Duplicate master_boq_id '{row.master_boq_id}' "
+                f"targeting both {prev_sheet}!R{prev_row} and {row.sheet_name}!R{row.row_number}."
+            )
+        seen_master_ids[row.master_boq_id] = (row.sheet_name, row.row_number)
+        target = (row.sheet_name, row.row_number)
+        if target in seen_targets:
+            raise ValueError(
+                f"[DUPLICATE_WRITEBACK_TARGET] Multiple BOQ rows target the same cell {row.sheet_name}!R{row.row_number}."
+            )
+        seen_targets.add(target)
+
         s_spec = spec_by_name.get(row.sheet_name) or spec_by_name.get(row.sheet_name.strip())
         if not s_spec:
             continue
         cols = s_spec.get("columns") or {}
         rate_c = int(cols.get("rate_col") or 0)
         amt_c = int(cols.get("amount_col") or 0)
+        qty_c = int(cols.get("qty_col") or 0)
         if rate_c <= 0:
             raise ValueError(f"Sheet '{row.sheet_name}' schema lacks `rate_col` required for Client BOQ write-back.")
 
@@ -1134,51 +1497,79 @@ def writeback_rates_to_client_boq(
             missing_rates.append(row.master_boq_id)
             continue
         r_q = r_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-        ws = wb_edit[row.sheet_name]
-        ws.cell(row.row_number, rate_c).value = float(r_q)
-        written_cells.add((row.sheet_name, row.row_number, rate_c))
-        written_count += 1
-
-        if row.row_kind == "MEASURED_ITEM" and row.quantity:
-            q_dec = to_decimal(row.quantity) or Decimal("0")
-            ext = (q_dec * r_q).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            computed_extension_total += ext
-            if amt_c > 0:
-                existing_f = ws.cell(row.row_number, amt_c).value
-                if not (isinstance(existing_f, str) and existing_f.startswith("=")):
-                    ws.cell(row.row_number, amt_c).value = f"=ROUND({get_column_letter(int(cols['qty_col']))}{row.row_number}*{get_column_letter(rate_c)}{row.row_number},2)"
-                    written_cells.add((row.sheet_name, row.row_number, amt_c))
+        planned_writes.append((row, rate_c, amt_c, qty_c, r_q))
 
     if missing_rates:
         raise ValueError(
             f"[ZERO_BLANK_WRITEBACK_GATE] Refusing incomplete Client BOQ write-back; missing rates for {len(missing_rates)} measured items: {missing_rates[:10]}"
         )
 
-    wb_edit.save(str(out_boq_path))
+    # Stage edits & integrity audit in an isolated temporary directory; commit out_boq_path only after all checks pass
+    with tempfile.TemporaryDirectory() as stage_dir:
+        staged_path = Path(stage_dir) / out_boq_path.name
+        shutil.copy2(orig_boq_path, staged_path)
 
-    # Zero-Mutation Integrity Audit across ALL visible sheets (every non-written cell formula/literal must match 100%!)
-    wb_orig_f = openpyxl.load_workbook(str(orig_boq_path), read_only=True, data_only=False)
-    mutated_client_cells: list[str] = []
-    for sname in wb_orig_f.sheetnames:
-        ws_o = wb_orig_f[sname]
-        ws_n = wb_edit[sname]
-        if ws_o.sheet_state != "visible":
-            continue
-        for rr, orig_row in enumerate(ws_o.iter_rows(values_only=True), start=1):
-            for cc, vo in enumerate(orig_row, start=1):
-                if (sname, rr, cc) in written_cells:
-                    continue
-                vn = ws_n.cell(rr, cc).value
-                if vo != vn:
-                    mutated_client_cells.append(f"{sname}!{get_column_letter(cc)}{rr}: {vo!r} -> {vn!r}")
-    wb_orig_f.close()
-    wb_edit.close()
+        wb_edit = openpyxl.load_workbook(str(staged_path), data_only=False)
+        written_cells: set[tuple[str, int, int]] = set()
+        written_count = 0
+        computed_extension_total = Decimal("0.00")
 
-    if mutated_client_cells:
-        raise RuntimeError(f"[CLIENT_BOQ_MUTATION_ERROR] Non-rate cells modified: {mutated_client_cells[:5]}")
+        try:
+            for row, rate_c, amt_c, qty_c, r_q in planned_writes:
+                ws = wb_edit[row.sheet_name]
+                ws.cell(row.row_number, rate_c).value = float(r_q)
+                written_cells.add((row.sheet_name, row.row_number, rate_c))
+                written_count += 1
 
-    recalc = recalculate_and_verify_xlsx(out_boq_path, visible_only=True)
+                if row.row_kind == "MEASURED_ITEM" and row.quantity:
+                    q_dec = to_decimal(row.quantity) or Decimal("0")
+                    ext = (q_dec * r_q).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    computed_extension_total += ext
+                    if amt_c > 0 and qty_c > 0:
+                        existing_f = ws.cell(row.row_number, amt_c).value
+                        if not (isinstance(existing_f, str) and existing_f.startswith("=")):
+                            ws.cell(row.row_number, amt_c).value = f"=ROUND({get_column_letter(qty_c)}{row.row_number}*{get_column_letter(rate_c)}{row.row_number},2)"
+                            written_cells.add((row.sheet_name, row.row_number, amt_c))
+
+            wb_edit.save(str(staged_path))
+
+            # Zero-Mutation Integrity Audit across ALL visible sheets (every non-written cell formula/literal must match 100%!)
+            wb_orig_f = openpyxl.load_workbook(str(orig_boq_path), read_only=True, data_only=False)
+            mutated_client_cells: list[str] = []
+            try:
+                for sname in wb_orig_f.sheetnames:
+                    ws_o = wb_orig_f[sname]
+                    ws_n = wb_edit[sname]
+                    if ws_o.sheet_state != "visible":
+                        continue
+                    for rr, orig_row in enumerate(ws_o.iter_rows(values_only=True), start=1):
+                        for cc, vo in enumerate(orig_row, start=1):
+                            if (sname, rr, cc) in written_cells:
+                                continue
+                            vn = ws_n.cell(rr, cc).value
+                            if vo != vn:
+                                mutated_client_cells.append(f"{sname}!{get_column_letter(cc)}{rr}: {vo!r} -> {vn!r}")
+            finally:
+                wb_orig_f.close()
+        finally:
+            wb_edit.close()
+
+        if mutated_client_cells:
+            raise RuntimeError(f"[CLIENT_BOQ_MUTATION_ERROR] Non-rate cells modified: {mutated_client_cells[:5]}")
+
+        recalc = recalculate_and_verify_xlsx(staged_path, visible_only=True)
+
+        # Atomic commit to destination path only after all gates and audits pass
+        out_boq_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_commit = out_boq_path.parent / f".{out_boq_path.name}.{os.getpid()}.tmp"
+        try:
+            shutil.copy2(staged_path, tmp_commit)
+            os.replace(tmp_commit, out_boq_path)
+        except Exception:
+            if tmp_commit.exists():
+                tmp_commit.unlink(missing_ok=True)
+            raise
+
     return {
         "status": "ok",
         "priced_client_boq": str(out_boq_path),

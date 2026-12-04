@@ -1,6 +1,6 @@
 ---
 name: tender-brief
-description: Produce a fact-locked Main Contractor Tender Executive Brief and Engineer-in-the-Loop (EITL) Go/No-Go decision matrix from RFP/ITT, contract conditions, BOQ, and drawings in any language or project format. Use when evaluating a new tender invitation, extracting key dates, bonds, liquidated damages, payment terms, commercial risks, or running a structured Go/No-Go bid review.
+description: "Produce a fact-locked Main Contractor Tender Executive Brief, synopsis, and Go/No-Go bid decision matrix from RFP, ITT, FIDIC or bespoke contract conditions, BOQ, and drawings. Use when deciding whether to pursue or decline a bid, or summarizing submission deadlines, bid bond, performance guarantee, advance payment, retention, liquidated damages, delay penalties, and contract risks. إعداد ملخص تنفيذي لدراسة كراسة الشروط والمواصفات واتخاذ قرار دخول المناقصة أو الاعتذار عنها. يستخرج شروط التعاقد وموعد تقديم العطاء والضمان البنكي الابتدائي والنهائي والدفعة المقدمة وشروط الدفع وغرامات التأخير والمخاطر التعاقدية."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber, python-docx.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Tender Brief & EITL Go/No-Go Adjudicator (Zero-Hardcode v2.0)
+# Tender Brief & EITL Go/No-Go Adjudicator (ملخص كراسة الشروط وقرار دخول المناقصة)
 
 Probes any incoming tender structure without hardcoded template assumptions, verifies referenced annexes dynamically, extracts citation-locked contractual facts, and runs a one-question-at-a-time EITL Go/No-Go evaluation.
 

@@ -1,6 +1,6 @@
 ---
 name: tender-rfi-hunter
-description: Hunt cross-document discrepancies, scope omissions, unbilled drawing items, missing referenced reports, and contractual contradictions across BOQs, Specifications, Drawings, BIM models, and Contracts in any language, then export separated Consultant RFI Logs and Internal Commercial Risk Trackers. Use when preparing pre-bid RFIs or auditing tender documents for conflicts.
+description: "Hunt cross-document discrepancies, clashes, technical contradictions, scope omissions, unbilled drawing items, missing geotechnical or reference reports, and ambiguities across BOQs, Specifications, Drawings, BIM models, and Contracts, then export separated Consultant RFI / Technical Query (TQ) Logs and Internal Risk Trackers. Use when drafting pre-bid consultant questions or auditing tender clashes. استخراج التعارضات والتناقضات بين المقايسة واللوحات والمواصفات والعقد وكشف نواقص المستندات والتقارير المفقودة مثل تقرير التربة. تُستخدم لإعداد سجل استفسارات الاستشاري وصياغة الأسئلة الفنية قبل تقديم العطاء دون تسريب الأسعار."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Tender RFI Hunter (Zero-Hardcode Agentic Conflict & Risk Triage)
+# Tender RFI Hunter (استفسارات الاستشاري وكشف التعارضات)
 
 Combines deterministic BOQ/scanned-page anomaly detection with Agent-synthesized semantic FTS5 probes in the project's native language, filters self-answered Preamble items, and exports strictly separated external vs. internal registers.
 

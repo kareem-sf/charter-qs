@@ -1,6 +1,6 @@
 ---
 name: boq-packager
-description: Parse any client Excel BOQ structure via Two-Pass Agentic Schema-Binding (preserving hierarchy, pinned pre-header notes, Preambles, parent headings, multi-column attributes, and Ditto inheritance), slice items by Make-vs-Buy strategy into Subcontract, Supply-Only, and Self-Perform packages, and generate sanitized zero-price-leak RFQ workbooks. Use when splitting any BOQ into trade packages or preparing subcontractor/supplier RFQs.
+description: "Parse any client Excel bill of quantities (BOQ) via Two-Pass Schema-Binding (preserving hierarchy, pre-header notes, Preambles, parent headings, and Ditto inheritance), split or break down items by Make-vs-Buy into separate trade tender packs (MEP, civil, finishes) for Subcontract Supply-and-Apply, Supply-Only, and Self-Perform, and export sanitized unpriced RFQ inquiry sheets with no internal rates. تقسيم وتجزئة المقايسة وجدول الكميات إلى باقات مقاولي الباطن وحزم الأعمال حسب التخصص لفصل بنود التوريد فقط عن التوريد والتركيب والتنفيذ الذاتي. تُستخدم لتجهيز شيتات طلبات عروض الأسعار بدون أسعار لمنع التسريب مع فك بنود مماثل وكما سبق."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl and LibreOffice optional for formula verification.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# BOQ Packager & Sanitized RFQ Bundler (Zero-Hardcode v2.0)
+# BOQ Packager & Sanitized RFQ Bundler (تقسيم المقايسة وتجهيز باقات مقاولي الباطن)
 
 Adapts dynamically to any BOQ layout or language via Two-Pass Agentic Schema-Binding, confirms Make-vs-Buy and site Attendance via EITL checkpoints, and exports 100% conserved, price-leak-free RFQ workbooks.
 

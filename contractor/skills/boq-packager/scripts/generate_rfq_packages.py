@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
+import tempfile
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -76,10 +78,9 @@ def generate_packages(
     ]
     row_by_id = {r.master_boq_id: r for r in actionable_rows}
 
+    # Pass 1: Validate ALL package assignments & 100% conservation gate BEFORE touching out_dir!
     assigned_ids: set[str] = set()
-    generated_files: list[dict[str, Any]] = []
-    out_dir.mkdir(parents=True, exist_ok=True)
-
+    validated_packages: list[tuple[str, str, str, list[str], list[str]]] = []
     for pkg in packages_cfg:
         pkg_code = pkg["package_code"]
         pkg_name = pkg["package_name"]
@@ -96,26 +97,7 @@ def generate_packages(
                 sys.exit(3)
             assigned_ids.add(iid)
 
-        if mode in ("SUBCONTRACT_SUPPLY_APPLY", "SUPPLY_ONLY"):
-            rfq_file = out_dir / f"RFQ_{pkg_code}_{pkg_name.replace(' ', '_')}.xlsx"
-            _write_sanitized_rfq_workbook(
-                rfq_file,
-                pkg_code=pkg_code,
-                pkg_name=pkg_name,
-                mode=mode,
-                rows=[row_by_id[i] for i in item_ids if row_by_id[i].row_kind != "PROVISIONAL_SUM"],
-                approved_vendors=approved_vendors,
-                attendance=attendance,
-                ui_labels=ui_labels,
-            )
-            generated_files.append(
-                {
-                    "package_code": pkg_code,
-                    "mode": mode,
-                    "rfq_xlsx": str(rfq_file),
-                    "items_count": len(item_ids),
-                }
-            )
+        validated_packages.append((pkg_code, pkg_name, mode, item_ids, approved_vendors))
 
     unassigned_measured = [
         r.master_boq_id
@@ -129,9 +111,46 @@ def generate_packages(
         )
         sys.exit(4)
 
+    # Pass 2: Build all workbooks in an isolated staging directory, verify, then commit atomically to out_dir.
+    generated_files: list[dict[str, Any]] = []
     master_sched = out_dir / "Master_Procurement_Schedule.xlsx"
-    _write_master_schedule(master_sched, packages_cfg)
-    recalc = recalculate_and_verify_xlsx(master_sched)
+    with tempfile.TemporaryDirectory() as staging_tmp:
+        stage_dir = Path(staging_tmp)
+        staged_moves: list[tuple[Path, Path]] = []
+
+        for pkg_code, pkg_name, mode, item_ids, approved_vendors in validated_packages:
+            if mode in ("SUBCONTRACT_SUPPLY_APPLY", "SUPPLY_ONLY"):
+                fname = f"RFQ_{pkg_code}_{pkg_name.replace(' ', '_')}.xlsx"
+                staged_rfq = stage_dir / fname
+                final_rfq = out_dir / fname
+                _write_sanitized_rfq_workbook(
+                    staged_rfq,
+                    pkg_code=pkg_code,
+                    pkg_name=pkg_name,
+                    mode=mode,
+                    rows=[row_by_id[i] for i in item_ids if row_by_id[i].row_kind != "PROVISIONAL_SUM"],
+                    approved_vendors=approved_vendors,
+                    attendance=attendance,
+                    ui_labels=ui_labels,
+                )
+                staged_moves.append((staged_rfq, final_rfq))
+                generated_files.append(
+                    {
+                        "package_code": pkg_code,
+                        "mode": mode,
+                        "rfq_xlsx": str(final_rfq),
+                        "items_count": len(item_ids),
+                    }
+                )
+
+        staged_master = stage_dir / "Master_Procurement_Schedule.xlsx"
+        _write_master_schedule(staged_master, packages_cfg)
+        recalc = recalculate_and_verify_xlsx(staged_master)
+        staged_moves.append((staged_master, master_sched))
+
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for src_p, dst_p in staged_moves:
+            shutil.move(str(src_p), str(dst_p))
 
     if db_path and db_path.exists():
         db = TenderGraphDB(db_path)

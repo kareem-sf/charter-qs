@@ -1,6 +1,6 @@
 ---
 name: pdf
-description: Construction and Quantity Surveying specialized PDF engine for extracting specifications, contracts, vector CAD drawings, ruled schedules, and 300-DPI scanned page crops with Post-Vision Decimal math verification. Prefer this skill over generic PDF skills for tender documents, drawings, and scanned supplier quotes, and use it standalone whenever no other pdf skill is installed.
+description: "Construction and Quantity Surveying specialized PDF engine for triaging large multi-hundred-page tender PDFs, extracting ruled schedules and tables, splitting or merging specs and contracts, exporting 300-DPI scanned image PDF page PNG crops for Vision reading, and running Post-Vision Decimal OCR math verification on transcribed supplier quote tables. محرك فحص وقراءة ملفات بي دي إف الضخمة واستخراج الجداول وفرز الصفحات الممسوحة ضوئياً. يصدّر صوراً عالية الدقة للقراءة البصرية ويتحقق حسابياً من أرقام عروض الأسعار المصورة بعد التفريغ."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with pymupdf (fitz), pdfplumber, pypdf, reportlab.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Construction PDF, Drawing & Vision-Verification Engine (pdf)
+# Construction PDF, Drawing & Vision-Verification Engine (محرك فحص ملفات بي دي إف والصفحات المصورة)
 
 Processes mixed text, vector CAD, and scanned tender PDFs deterministically without fragile local OCR binaries or external API keys.
 

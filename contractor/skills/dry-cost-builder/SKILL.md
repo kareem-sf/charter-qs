@@ -1,6 +1,6 @@
 ---
 name: dry-cost-builder
-description: Synthesize Main Contractor Dry Cost from first-principles unit-rate analysis cards (Materials + Wastage + Labor/Gang Productivity + Plant + Specifics), leveled subcontractor quotes, and Provisional Sums/PC Rates into a verified multi-sheet Master Dry Cost Excel Workbook with Pareto 80/20 analysis. Use when pricing a BOQ, building rate breakdowns, calculating crew productivity costs, or assembling a tender Dry Cost sheet.
+description: "Synthesize Main Contractor direct Dry Cost from first-principles bottom-up unit-rate analysis cards (Materials, Wastage allowance, Labor Crew Gang Productivity daily output, and Plant equipment), leveled subcontractor quotes, and Provisional Sums or Prime Cost (PC) Rates into a verified Master Dry Cost Excel Workbook with Pareto 80/20 cost driver analysis. التسعير المباشر وبناء التكلفة المباشرة والجافة للمقاول عبر كروت تحليل أسعار البنود. تحسب تكلفة الخامات ونسب الهالك وإنتاجية أطقم العمالة والمصنعيات والمعدات وتجمع شيت التكلفة المباشرة مع تحليل باريتو والمبالغ الاحتياطية."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl and headless LibreOffice optional for formula verification.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Dry Cost Builder (First-Principles Rate Analysis & BOQ Costing)
+# Dry Cost Builder (التسعير المباشر وتحليل أسعار البنود)
 
 Builds a complete, formula-linked Main Contractor `Master_Dry_Cost_Workbook.xlsx` separating Materials, Labor/Gang Output, Plant, Subcontracts, and Provisional Sums while enforcing zero blank BOQ items.
 

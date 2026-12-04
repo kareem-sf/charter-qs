@@ -1,6 +1,6 @@
 ---
 name: award-governance-gate
-description: Employer and Tender Committee contract award governance auditor checking recommended award sums against approved CapEx budgets, competition thresholds, performance security, and front-loading safeguards.
+description: "Employer Board and Tender Committee contract award governance auditor before signing or issuing a Letter of Acceptance (LOA). Checks consultant award recommendation sum against approved CapEx budget headroom, minimum compliant bidder competition rules, performance security bond adequacy, and front-loading safeguards. حوكمة الترسية ومراجعة توصية الترسية أمام مجلس الإدارة ولجنة المناقصات قبل إصدار خطاب الترسية والإسناد، مع مقارنة قيمة الترسية بالميزانية المعتمدة وفحص عدد المتنافسين وتغطية ضمان حسن التنفيذ وضوابط التحميل الأمامي."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Employer Board Award Governance Gate
+# Employer Board Award Governance Gate (حوكمة الترسية واعتماد لجنة المناقصات)
 
 Audits the Consultant's recommended contract award against the Employer's approved CapEx budget, competition policy, bond coverage, and unbalanced-bid protections before issuing a Letter of Acceptance.
 

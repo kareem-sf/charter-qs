@@ -1,6 +1,6 @@
 ---
 name: subcontractor-router
-description: Arabic and English orchestrator for specialist trade subcontractors pricing Main Contractor RFQ packages, auditing attendance matrices and back-to-back contract risks, and populating compliant trade quotations.
+description: "Arabic and English entry point and workflow orchestrator for specialist trade subcontractors (MEP, HVAC, Facade, Fit-Out, Waterproofing, Infrastructure) who received an inquiry from a general or main contractor and need step-by-step guidance on reviewing subcontract risks and preparing a compliant offer. مرشد وموجه مقاول الباطن التخصصي في أعمال الكهروميكانيك والتكييف والواجهات والتشطيبات والعزل. يحدد دليل خطوات العمل عند استلام طلب تسعير أو عرض سعر من المقاول العام أو المقاول الرئيسي."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Specialist Trade Subcontractor Router
+# Specialist Trade Subcontractor Router (مرشد مقاول الباطن التخصصي)
 
 Guides MEP,Facade, Fit-Out, Waterproofing, and Infrastructure specialist subcontractors from Main Contractor RFQ receipt to final commercial offer submission.
 

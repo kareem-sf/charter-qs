@@ -1,6 +1,6 @@
 ---
 name: tender-evaluation-report
-description: Chartered PQS multi-contractor tender evaluation, FIDIC and EBRD arithmetic correction, non-provisional-sum discount verifier, and front-loading unbalanced rate detector. Use when evaluating competing main contractor bids against a Pre-Tender Estimate.
+description: "Chartered PQS multi-contractor tender evaluation report (TER), FIDIC and EBRD arithmetic math mistake correction, conditional discount rule verifier excluding Provisional Sums, incomplete unpriced bid flagging, and front-loading unbalanced early-bill rate detector. Use when opening, ranking, and evaluating competing contractor tenders against an engineer Pre-Tender Estimate. إعداد تقرير تقييم عطاءات المقاولين بعد فتح المظاريف المالية ومقارنتها بالتقدير التخميني للاستشاري. يصحح الأخطاء الحسابية ويراجع الخصم المشروط مع استبعاد المبالغ الاحتياطية ويكشف التحميل الأمامي والأسعار غير المتوازنة والبنود غير المسعرة."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# PQS Multi-Contractor Tender Evaluation & Front-Loading Detector
+# PQS Multi-Contractor Tender Evaluation & Front-Loading Detector (تقييم عطاءات المقاولين وكشف التحميل الأمامي)
 
 Evaluates competing Main Contractor bids against the Pre-Tender Estimate (`PTE`), verifies conditional discounts excluding Provisional Sums, and flags front-loaded early-bill unbalancing.
 

@@ -84,17 +84,65 @@ def level_bids(
     arithmetic_discrepancies: list[dict[str, Any]] = []
     plugged_cells_log: list[dict[str, Any]] = []
 
+    # Validate all custom_plug_rates entries upfront: never silently turn invalid or negative values into 0
+    raw_custom_plugs = cfg.get("custom_plug_rates")
+    custom_plugs: dict[str, Decimal] = {}
+    if raw_custom_plugs is not None:
+        if not isinstance(raw_custom_plugs, dict):
+            print(
+                "[FAIL] Invalid 'custom_plug_rates': must be a JSON object mapping master_boq_id to non-negative numeric rate.",
+                file=sys.stderr,
+            )
+            sys.exit(3)
+        for k, raw_v in raw_custom_plugs.items():
+            dv = to_decimal(raw_v)
+            if dv is None or dv < Decimal("0"):
+                print(
+                    f"[FAIL] Invalid custom_plug_rates entry for '{k}': {raw_v!r} (must be a non-negative number).",
+                    file=sys.stderr,
+                )
+                sys.exit(3)
+            custom_plugs[str(k)] = dv.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    base_currency = str(cfg.get("base_currency") or "").strip().upper()
+
     # Pre-normalize bidder net rates (excl VAT, in base currency, unit conversion factor applied)
     quantity_tampering_alerts: list[dict[str, Any]] = []
     normalized_rates: dict[str, dict[str, Decimal | None]] = {b["name"]: {} for b in bidders}
     for b in bidders:
-        fx = to_decimal(b.get("fx_to_base", 1))
-        if fx is None or fx <= Decimal("0"):
-            print(f"[FAIL] Invalid or zero/negative FX rate for bidder {b['name']}: {b.get('fx_to_base')}", file=sys.stderr)
-            sys.exit(3)
+        bidder_currency = str(b.get("currency") or "").strip().upper()
+        if "fx_to_base" in b:
+            fx = to_decimal(b["fx_to_base"])
+            if fx is None or fx <= Decimal("0"):
+                print(f"[FAIL] Invalid or zero/negative FX rate for bidder {b['name']}: {b.get('fx_to_base')!r}", file=sys.stderr)
+                sys.exit(3)
+        elif bidder_currency:
+            if base_currency and bidder_currency == base_currency:
+                fx = Decimal("1")
+            else:
+                print(
+                    f"[FAIL] Zero-Assumption Gate: bidder '{b['name']}' specifies currency '{bidder_currency}' "
+                    f"without confirmed positive fx_to_base.",
+                    file=sys.stderr,
+                )
+                sys.exit(3)
+        else:
+            fx = Decimal("1")
+
         vat_inc = bool(b.get("prices_include_vat", False))
-        vat_pct = to_decimal(b.get("vat_rate_pct", 15)) or Decimal("0")
-        vat_div = (Decimal("1") + vat_pct / Decimal("100")) if vat_inc else Decimal("1")
+        if vat_inc:
+            raw_vat = b.get("vat_rate_pct")
+            vat_pct = to_decimal(raw_vat)
+            if vat_pct is None or vat_pct < Decimal("0") or vat_pct > Decimal("100"):
+                print(
+                    f"[FAIL] Zero-Assumption Gate: bidder '{b['name']}' has prices_include_vat=True "
+                    f"but missing or invalid vat_rate_pct ({raw_vat!r}); must be in [0, 100].",
+                    file=sys.stderr,
+                )
+                sys.exit(3)
+            vat_div = Decimal("1") + vat_pct / Decimal("100")
+        else:
+            vat_div = Decimal("1")
 
         quote_map = {q["master_boq_id"]: q for q in (b.get("quoted_items") or [])}
         for line in boq_lines:
@@ -104,7 +152,14 @@ def level_bids(
                 normalized_rates[b["name"]][mid] = None
                 continue
             raw_r = to_decimal(qentry["raw_rate"])
-            unit_factor = to_decimal(qentry.get("unit_conversion_divisor", 1)) or Decimal("1")
+            raw_uf = qentry.get("unit_conversion_divisor", 1)
+            unit_factor = to_decimal(raw_uf)
+            if unit_factor is None or unit_factor <= Decimal("0"):
+                print(
+                    f"[FAIL] Invalid unit_conversion_divisor for bidder '{b['name']}' item {mid}: {raw_uf!r}",
+                    file=sys.stderr,
+                )
+                sys.exit(3)
             if raw_r is None:
                 normalized_rates[b["name"]][mid] = None
                 continue
@@ -139,10 +194,11 @@ def level_bids(
             normalized_rates[b["name"]][mid] = net_rate
 
     # Populate line rows + Plug missing items
-    custom_plugs: dict[str, Any] = cfg.get("custom_plug_rates") or {}
+    resolved_rates: dict[str, dict[str, Decimal]] = {b["name"]: {} for b in bidders}
     for r_idx, line in enumerate(boq_lines, start=2):
         mid = line["master_boq_id"]
-        qty_dec = to_decimal(line["quantity"]) or Decimal("0")
+        qty_raw = to_decimal(line["quantity"])
+        qty_dec = qty_raw if qty_raw is not None else Decimal("0")
         peer_vals = [
             normalized_rates[b["name"]][mid]
             for b in bidders
@@ -172,7 +228,7 @@ def level_bids(
                         Decimal("0.01"), rounding=ROUND_HALF_UP
                     )
                 elif str(mid) in custom_plugs:
-                    val = to_decimal(custom_plugs[str(mid)]) or Decimal("0")
+                    val = custom_plugs[str(mid)]
                 else:
                     print(
                         f"[FAIL] Item {mid} unquoted by {bname} and no peer/custom plug rate available!",
@@ -183,6 +239,7 @@ def level_bids(
                     {"bidder": bname, "master_boq_id": mid, "plugged_rate": str(val), "basis": plug_strategy}
                 )
 
+            resolved_rates[bname][mid] = val
             rate_col_let = get_column_letter(col_cursor)
             amt_col_let = get_column_letter(col_cursor + 1)
             rcell = ws.cell(r_idx, col_cursor, float(val))
@@ -192,7 +249,7 @@ def level_bids(
             rcell.font = FONT_INPUT
             acell.font = FONT_FORMULA
 
-            if is_plugged or (med_peer and med_peer > 0 and abs(val - med_peer) / med_peer > Decimal("0.25")):
+            if is_plugged or (med_peer is not None and med_peer > 0 and abs(val - med_peer) / med_peer > Decimal("0.25")):
                 rcell.fill = FILL_ALERT
             elif min_peer is not None and abs(val - min_peer) < Decimal("0.005"):
                 rcell.fill = FILL_BEST
@@ -220,8 +277,12 @@ def level_bids(
     col_cursor = 6
     for b in bidders:
         amt_let = get_column_letter(col_cursor + 1)
-        exclusions_loading = float(to_decimal(b.get("confirmed_exclusions_loading", 0)) or Decimal("0"))
-        financing_loading = float(to_decimal(b.get("confirmed_financing_loading", 0)) or Decimal("0"))
+        exclusions_raw = to_decimal(b.get("confirmed_exclusions_loading", 0))
+        exclusions_dec = exclusions_raw if exclusions_raw is not None else Decimal("0")
+        financing_raw = to_decimal(b.get("confirmed_financing_loading", 0))
+        financing_dec = financing_raw if financing_raw is not None else Decimal("0")
+        exclusions_loading = float(exclusions_dec)
+        financing_loading = float(financing_dec)
 
         ws.cell(raw_sub_row, col_cursor + 1, f"=SUM({amt_let}2:{amt_let}{last_item_row})").font = FONT_FORMULA_BOLD
         ws.cell(raw_sub_row, col_cursor + 1).number_format = "#,##0.00"
@@ -245,32 +306,22 @@ def level_bids(
         c_tot.fill = FILL_SECTION
         c_tot.number_format = "#,##0.00"
 
-        # Compute deterministic Python total in parallel for JSON summary
+        # Compute deterministic Python total in parallel for JSON summary (using resolved_rates to avoid Decimal('0') falsy traps)
         py_sub = sum(
-            (to_decimal(line["quantity"]) or Decimal("0"))
-            * (
-                normalized_rates[b["name"]][line["master_boq_id"]]
-                or to_decimal(
-                    next(
-                        p["plugged_rate"]
-                        for p in plugged_cells_log
-                        if p["bidder"] == b["name"] and p["master_boq_id"] == line["master_boq_id"]
-                    )
-                )
-                or Decimal("0")
+            (
+                (to_decimal(line["quantity"]) if to_decimal(line["quantity"]) is not None else Decimal("0"))
+                * resolved_rates[b["name"]][line["master_boq_id"]]
             )
             for line in boq_lines
         )
-        py_leveled = (
-            py_sub + Decimal(str(exclusions_loading)) + Decimal(str(financing_loading))
-        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        py_leveled = (py_sub + exclusions_dec + financing_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
         leveled_ranking.append(
             {
                 "bidder": b["name"],
                 "avl_status": b.get("avl_status", "UNVERIFIED"),
-                "base_with_plugs": str(py_sub.quantize(Decimal("0.01"))),
-                "commercial_loadings": str(Decimal(str(exclusions_loading + financing_loading)).quantize(Decimal("0.01"))),
+                "base_with_plugs": str(py_sub.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+                "commercial_loadings": str((exclusions_dec + financing_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
                 "leveled_total_excl_vat": str(py_leveled),
             }
         )

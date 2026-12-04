@@ -18,12 +18,123 @@ Zero hardcoded annex or language regexes:
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
 
 from qs_excel_engine import ParsedBOQRow, to_decimal
+
+_LINE_BREAK_RE = re.compile(r"(?:\r\n|\r|\n|\u2028|\u2029|\x0b|\x0c)")
+
+
+def _split_raw_lines(val: Any) -> list[str]:
+    """Split a raw PDF cell on line breaks BEFORE collapsing horizontal whitespace."""
+    if val is None:
+        return []
+    parts = _LINE_BREAK_RE.split(str(val))
+    return [" ".join(part.split()) for part in parts if part.strip()]
+
+
+def _to_single_line_decimal(
+    val: Any,
+    null_tokens: set[str] | None = None,
+    decimal_comma_mode: str = "auto",
+) -> Decimal | None:
+    """Parse a single numeric value; refuse multi-line strings so stacked numbers are never concatenated."""
+    if isinstance(val, str) and len(_split_raw_lines(val)) > 1:
+        return None
+    return to_decimal(val, null_tokens=null_tokens, decimal_comma_mode=decimal_comma_mode)
+
+
+def _is_caps_banner(text: str) -> bool:
+    """Pure structural check for ALL-CAPS section banners (zero linguistic hardcodes)."""
+    cased_chars = [ch for ch in text if ch.isalpha() and (ch.isupper() or ch.islower())]
+    return bool(cased_chars) and (sum(1 for ch in cased_chars if ch.isupper()) / len(cased_chars) >= 0.78)
+
+
+class PDFBOQParseResult(list):
+    """Backwards-compatible `list[ParsedBOQRow]` carrying top-level pricing-readiness gate metadata.
+
+    Iterating, indexing, slicing, and `len()` behave identically to `list[ParsedBOQRow]`, while
+    downstream pricing tools/agents can check `.pricing_ready`, `.unverified_qty_rows_count`,
+    `.unverified_qty_rows`, or `.to_dict()` before allowing pricing.
+    """
+
+    def __init__(
+        self,
+        rows: list[ParsedBOQRow],
+        *,
+        file_name: str = "",
+        unverified_qty_rows: list[dict[str, Any]] | None = None,
+        multiline_split_rows_count: int = 0,
+        continuation_merged_count: int = 0,
+    ) -> None:
+        super().__init__(rows)
+        self.file_name: str = file_name
+        self.unverified_qty_rows: list[dict[str, Any]] = list(unverified_qty_rows or [])
+        self.unverified_qty_rows_count: int = len(self.unverified_qty_rows)
+        self.pricing_ready: bool = self.unverified_qty_rows_count == 0
+        self.multiline_split_rows_count: int = multiline_split_rows_count
+        self.continuation_merged_count: int = continuation_merged_count
+
+    @property
+    def rows(self) -> list[ParsedBOQRow]:
+        return list(self)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "file_name": self.file_name,
+            "pricing_ready": self.pricing_ready,
+            "unverified_qty_rows_count": self.unverified_qty_rows_count,
+            "unverified_qty_rows": self.unverified_qty_rows,
+            "rows_count": len(self),
+            "measured_items_count": sum(1 for r in self if r.row_kind == "MEASURED_ITEM"),
+            "provisional_sums_count": sum(1 for r in self if r.row_kind == "PROVISIONAL_SUM"),
+            "rate_only_count": sum(1 for r in self if r.row_kind == "RATE_ONLY"),
+            "multiline_split_rows_count": self.multiline_split_rows_count,
+            "continuation_merged_count": self.continuation_merged_count,
+            "rows": [asdict(r) for r in self],
+        }
+
+    def to_report(self) -> dict[str, Any]:
+        return self.to_dict()
+
+
+def summarize_pdf_boq_readiness(
+    rows: list[ParsedBOQRow],
+    file_name: str = "",
+) -> dict[str, Any]:
+    """Compute a top-level pricing-readiness gate report from any list of `ParsedBOQRow`."""
+    if isinstance(rows, PDFBOQParseResult):
+        return rows.to_dict()
+    unverified: list[dict[str, Any]] = []
+    for r in rows:
+        if any(
+            a in ("UNVERIFIED_PDF_QTY", "UNREADABLE_PDF_QTY", "MULTILINE_CELL_UNVERIFIED")
+            for a in (r.anomalies or [])
+        ):
+            unverified.append(
+                {
+                    "master_boq_id": r.master_boq_id,
+                    "sheet_name": r.sheet_name,
+                    "row_number": r.row_number,
+                    "item_code": r.item_code,
+                    "raw_description": r.raw_description,
+                    "anomalies": list(r.anomalies),
+                }
+            )
+    return {
+        "file_name": file_name,
+        "pricing_ready": len(unverified) == 0,
+        "unverified_qty_rows_count": len(unverified),
+        "unverified_qty_rows": unverified,
+        "rows_count": len(rows),
+        "measured_items_count": sum(1 for r in rows if r.row_kind == "MEASURED_ITEM"),
+        "provisional_sums_count": sum(1 for r in rows if r.row_kind == "PROVISIONAL_SUM"),
+        "rate_only_count": sum(1 for r in rows if r.row_kind == "RATE_ONLY"),
+    }
 
 
 @dataclass
@@ -60,10 +171,13 @@ def probe_pdf_structure(
     """Pass 1: Pure structural probe of any PDF (Zero linguistic regexes)."""
     import pymupdf as fitz
 
+    pdf_path = Path(pdf_path)
     doc = fitz.open(str(pdf_path))
     total = len(doc)
     toc = doc.get_toc()[:80]
     scanned_pages: list[int] = []
+    vector_pages: list[int] = []
+    ruled_page_scores: list[tuple[int, int]] = []  # (drawing_items_count, page_num)
     front_previews: list[dict[str, Any]] = []
     sampled_headers: list[dict[str, Any]] = []
     step = max(1, total // max(1, sampled_headers_limit))
@@ -71,45 +185,127 @@ def probe_pdf_structure(
     try:
         for idx in range(total):
             pnum = idx + 1
-            txt = (doc[idx].get_text("text") or "").strip()
+            page = doc[idx]
+            txt = (page.get_text("text") or "").strip()
             if len(txt) < min_chars_for_text:
                 scanned_pages.append(pnum)
                 continue
+            vector_pages.append(pnum)
             if len(front_previews) < front_pages_limit:
                 front_previews.append({"page": pnum, "preview": txt[:650]})
             if idx % step == 0 and len(sampled_headers) < sampled_headers_limit:
                 lines = [ln.strip() for ln in txt.splitlines() if ln.strip()][:3]
                 sampled_headers.append({"page": pnum, "top_lines": lines})
+            # Fast C-speed ruled-vector density signal (catches BOQ tables even with 0 bookmarks)
+            try:
+                cdrw = page.get_cdrawings()
+                if cdrw:
+                    d_score = sum(
+                        1
+                        for d in cdrw
+                        for it in d.get("items", ())
+                        if it and it[0] in ("l", "re")
+                    )
+                    if d_score >= 12:
+                        ruled_page_scores.append((d_score, pnum))
+            except Exception:
+                pass
     finally:
         doc.close()
 
-    # Lightweight Pass-1 ruled-table header preview on small PDFs or TOC-bookmarked pages
+    # Lightweight Pass-1 ruled-table header preview on small PDFs, TOC-bookmarked pages,
+    # or bookmarkless PDFs via vector-grid density + evenly spaced / tail fallback (capped <= 16 pages).
     table_previews: list[dict[str, Any]] = []
     try:
+        scanned_set = set(scanned_pages)
         cand_pages: list[int] = []
+        fallback_pages: list[int] = []
+
         if total <= 20:
-            cand_pages = [p for p in range(1, total + 1) if p not in scanned_pages][:12]
+            cand_pages = vector_pages[:12]
         else:
-            toc_pages = [int(b[2]) for b in toc if len(b) >= 3 and isinstance(b[2], int) and 1 <= int(b[2]) <= total]
+            toc_pages = [
+                int(b[2])
+                for b in toc
+                if len(b) >= 3 and isinstance(b[2], int) and 1 <= int(b[2]) <= total
+            ]
             for tp in toc_pages:
                 for p_off in (tp, tp + 1):
-                    if 1 <= p_off <= total and p_off not in cand_pages and p_off not in scanned_pages:
+                    if 1 <= p_off <= total and p_off not in cand_pages and p_off not in scanned_set:
                         cand_pages.append(p_off)
                 if len(cand_pages) >= 16:
                     break
-        if cand_pages:
-            import pdfplumber
-            with pdfplumber.open(str(pdf_path)) as pl_pdf:
-                for pno in cand_pages:
-                    tabs = pl_pdf.pages[pno - 1].extract_tables() or []
-                    if tabs and tabs[0]:
-                        sample_rows = [
-                            [(" ".join(str(c).split())[:45] if c is not None else None) for c in row[:10]]
-                            for row in tabs[0][:4]
+
+            # Build bookmarkless / empty-TOC fallback list (capped <= 16 pages)
+            if ruled_page_scores:
+                # Top-12 densest ruled-vector pages (restored to ascending page order)
+                top_ruled = sorted(
+                    p for _, p in sorted(ruled_page_scores, key=lambda x: (-x[0], x[1]))[:12]
+                )
+                for p in top_ruled:
+                    if p not in fallback_pages:
+                        fallback_pages.append(p)
+            if vector_pages and len(fallback_pages) < 16:
+                slots = 16 - len(fallback_pages)
+                # Cover evenly spaced + late-document pages
+                n_vec = len(vector_pages)
+                ev_step = max(1, n_vec // max(1, slots))
+                sampled_vec = vector_pages[::ev_step][: max(1, slots - 2)]
+                tail_vec = vector_pages[-min(4, n_vec):]
+                for p in (*sampled_vec, *tail_vec):
+                    if p not in fallback_pages:
+                        fallback_pages.append(p)
+                    if len(fallback_pages) >= 16:
+                        break
+
+            if not cand_pages:
+                cand_pages = fallback_pages[:16]
+                fallback_pages = []
+
+        def _extract_previews_for_pages(pl_pdf: Any, pages_to_scan: list[int], seen: set[int]) -> None:
+            for pno in pages_to_scan:
+                if pno in seen:
+                    continue
+                seen.add(pno)
+                tabs = pl_pdf.pages[pno - 1].extract_tables() or []
+                if tabs and tabs[0]:
+                    has_multiline = any(
+                        isinstance(c, str) and len(_split_raw_lines(c)) > 1
+                        for row in tabs[0][:10]
+                        for c in row[:10]
+                    )
+                    sample_rows = [
+                        [
+                            (
+                                " / ".join(_split_raw_lines(c))[:60]
+                                if c is not None
+                                else None
+                            )
+                            for c in row[:10]
                         ]
-                        table_previews.append({"page": pno, "cols_count": len(tabs[0][0]), "sample_rows": sample_rows})
-                        if len(table_previews) >= 8:
-                            break
+                        for row in tabs[0][:4]
+                    ]
+                    table_previews.append(
+                        {
+                            "page": pno,
+                            "cols_count": len(tabs[0][0]),
+                            "has_multiline_cells": has_multiline,
+                            "sample_rows": sample_rows,
+                        }
+                    )
+                    if len(table_previews) >= 8:
+                        break
+
+        if cand_pages or fallback_pages:
+            import pdfplumber
+
+            scanned_preview_pages: set[int] = set()
+            with pdfplumber.open(str(pdf_path)) as pl_pdf:
+                if cand_pages:
+                    _extract_previews_for_pages(pl_pdf, cand_pages[:16], scanned_preview_pages)
+                if not table_previews and fallback_pages:
+                    rem = [p for p in fallback_pages if p not in scanned_preview_pages][:16]
+                    _extract_previews_for_pages(pl_pdf, rem, scanned_preview_pages)
     except Exception:
         pass
 
@@ -171,7 +367,14 @@ def triage_and_extract_pdf(
                         cleaned = [[(c or "").strip() for c in row] for row in tbl if row and any(c for c in row)]
                         if cleaned:
                             extracted_tables.append(
-                                {"page": pnum, "table_index": t_i + 1, "rows": cleaned[:120]}
+                                {
+                                    "page": pnum,
+                                    "table_index": t_i + 1,
+                                    "has_multiline_cells": any(
+                                        len(_split_raw_lines(c)) > 1 for row in cleaned for c in row
+                                    ),
+                                    "rows": cleaned[:120],
+                                }
                             )
             else:
                 mode = "SCANNED_NEEDS_VISION"
@@ -228,75 +431,218 @@ def verify_vision_quote_math(
     printed_vat: Any = None,
     printed_grand_total: Any = None,
     tolerance: str = "0.05",
+    *,
+    stated_subtotal: Any = None,
+    stated_vat: Any = None,
+    stated_grand_total: Any = None,
+    stated_total: Any = None,
 ) -> dict[str, Any]:
-    tol = Decimal(tolerance)
+    """Deterministic fail-closed Decimal math verification for Vision-transcribed quotes.
+
+    Closes all false-OK holes:
+    - Empty `items` returns `status="unverifiable"` (or `"verification_failed"` if stated totals conflict/unparseable).
+    - Any line missing/unparseable `quantity`, `unit_rate`/`rate`, or `amount`/`total` is recorded in
+      `unverifiable_lines` and NEVER returns `"ok"`.
+    - Any provided subtotal / VAT / grand total that is unparseable or mismatches computed totals
+      (across every combination of subtotal, VAT, and grand total) returns `"verification_failed"`.
+    """
+    try:
+        tol = Decimal(str(tolerance))
+    except InvalidOperation as exc:
+        raise ValueError(f"Invalid tolerance value: {tolerance!r}") from exc
+    if tol < Decimal("0"):
+        raise ValueError(f"Tolerance must be non-negative: {tolerance!r}")
+
+    eff_sub_raw = printed_subtotal if printed_subtotal is not None else stated_subtotal
+    eff_vat_raw = printed_vat if printed_vat is not None else stated_vat
+    eff_grand_raw = (
+        printed_grand_total
+        if printed_grand_total is not None
+        else (stated_grand_total if stated_grand_total is not None else stated_total)
+    )
+
+    items_list = list(items) if items else []
     computed_sum = Decimal("0.00")
     line_errors: list[dict[str, Any]] = []
+    unverifiable_lines: list[dict[str, Any]] = []
+    verified_lines_count = 0
 
-    for idx, item in enumerate(items, start=1):
-        qty = to_decimal(item.get("quantity"))
-        rate = to_decimal(item.get("unit_rate") if "unit_rate" in item else item.get("rate"))
-        amt = to_decimal(item.get("amount") if "amount" in item else item.get("total"))
+    for idx, item in enumerate(items_list, start=1):
+        if not isinstance(item, dict):
+            unverifiable_lines.append(
+                {
+                    "row_index": idx,
+                    "item": f"Row {idx}",
+                    "missing_or_unparseable_fields": ["quantity", "unit_rate", "amount"],
+                    "quantity_read": None,
+                    "rate_read": None,
+                    "amount_read": None,
+                    "reason": "Line item is not a dictionary; cannot verify math.",
+                }
+            )
+            continue
+
+        raw_qty = item.get("quantity") if "quantity" in item else item.get("qty")
+        raw_rate = item.get("unit_rate") if "unit_rate" in item else item.get("rate")
+        raw_amt = item.get("amount") if "amount" in item else item.get("total")
+
+        qty = _to_single_line_decimal(raw_qty)
+        rate = _to_single_line_decimal(raw_rate)
+        amt = _to_single_line_decimal(raw_amt)
         label = str(item.get("item_code") or item.get("description") or f"Row {idx}")[:60]
 
-        if qty is not None and rate is not None and amt is not None:
-            expected = (qty * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            actual = amt.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            if abs(expected - actual) > tol:
-                line_errors.append(
-                    {
-                        "row_index": idx,
-                        "item": label,
-                        "quantity_read": str(qty),
-                        "rate_read": str(rate),
-                        "expected_amount": str(expected),
-                        "printed_amount_read": str(actual),
-                        "delta": str(actual - expected),
-                    }
-                )
-            computed_sum += actual
-        elif amt is not None:
-            computed_sum += amt.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        missing_fields: list[str] = []
+        if qty is None:
+            missing_fields.append("quantity")
+        if rate is None:
+            missing_fields.append("unit_rate")
+        if amt is None:
+            missing_fields.append("amount")
+
+        if missing_fields:
+            unverifiable_lines.append(
+                {
+                    "row_index": idx,
+                    "item": label,
+                    "missing_or_unparseable_fields": missing_fields,
+                    "quantity_read": None if qty is None else str(qty),
+                    "rate_read": None if rate is None else str(rate),
+                    "amount_read": None if amt is None else str(amt),
+                    "reason": (
+                        f"Cannot verify Qty * Rate == Amount; missing or unparseable: "
+                        f"{', '.join(missing_fields)}."
+                    ),
+                }
+            )
+            if amt is not None:
+                computed_sum += amt.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            elif qty is not None and rate is not None:
+                computed_sum += (qty * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            continue
+
+        expected = (qty * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        actual = amt.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if abs(expected - actual) > tol:
+            line_errors.append(
+                {
+                    "row_index": idx,
+                    "item": label,
+                    "quantity_read": str(qty),
+                    "rate_read": str(rate),
+                    "expected_amount": str(expected),
+                    "printed_amount_read": str(actual),
+                    "delta": str(actual - expected),
+                }
+            )
+        else:
+            verified_lines_count += 1
+        computed_sum += actual
 
     summary_errors: list[str] = []
-    sub_dec = to_decimal(printed_subtotal)
-    vat_dec = to_decimal(printed_vat)
-    grand_dec = to_decimal(printed_grand_total)
+    sub_dec: Decimal | None = None
+    vat_dec: Decimal | None = None
+    grand_dec: Decimal | None = None
 
-    if sub_dec is not None and abs(computed_sum - sub_dec.quantize(Decimal("0.01"))) > tol:
-        summary_errors.append(
-            f"Sum of transcribed lines ({computed_sum}) != printed subtotal ({sub_dec})."
-        )
-    if sub_dec is not None and vat_dec is not None and grand_dec is not None:
-        if abs((sub_dec + vat_dec) - grand_dec) > tol:
+    if eff_sub_raw is not None:
+        sub_dec = _to_single_line_decimal(eff_sub_raw)
+        if sub_dec is None:
+            summary_errors.append(f"Provided printed subtotal ({eff_sub_raw!r}) is unparseable.")
+    if eff_vat_raw is not None:
+        vat_dec = _to_single_line_decimal(eff_vat_raw)
+        if vat_dec is None:
+            summary_errors.append(f"Provided printed VAT ({eff_vat_raw!r}) is unparseable.")
+    if eff_grand_raw is not None:
+        grand_dec = _to_single_line_decimal(eff_grand_raw)
+        if grand_dec is None:
+            summary_errors.append(f"Provided printed grand total ({eff_grand_raw!r}) is unparseable.")
+
+    if sub_dec is not None:
+        sub_q = sub_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if abs(computed_sum - sub_q) > tol:
             summary_errors.append(
-                f"Printed subtotal ({sub_dec}) + VAT ({vat_dec}) != printed grand total ({grand_dec})."
-            )
-    elif sub_dec is None and grand_dec is not None and vat_dec is None:
-        if abs(computed_sum - grand_dec.quantize(Decimal("0.01"))) > tol:
-            summary_errors.append(
-                f"Sum of transcribed lines ({computed_sum}) != printed total ({grand_dec})."
+                f"Sum of transcribed lines ({computed_sum}) != printed subtotal ({sub_dec})."
             )
 
-    passed = not line_errors and not summary_errors
+    if grand_dec is not None:
+        grand_q = grand_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if sub_dec is not None and vat_dec is not None:
+            expected_grand = (sub_dec + vat_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if abs(expected_grand - grand_q) > tol:
+                summary_errors.append(
+                    f"Printed subtotal ({sub_dec}) + VAT ({vat_dec}) != printed grand total ({grand_dec})."
+                )
+        elif sub_dec is not None and vat_dec is None:
+            sub_q = sub_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if abs(sub_q - grand_q) > tol:
+                summary_errors.append(
+                    f"Printed subtotal ({sub_dec}) != printed grand total ({grand_dec}) with no VAT provided."
+                )
+            elif abs(computed_sum - grand_q) > tol:
+                summary_errors.append(
+                    f"Sum of transcribed lines ({computed_sum}) != printed grand total ({grand_dec})."
+                )
+        elif sub_dec is None and vat_dec is not None:
+            expected_grand = (computed_sum + vat_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if abs(expected_grand - grand_q) > tol:
+                summary_errors.append(
+                    f"Sum of transcribed lines ({computed_sum}) + VAT ({vat_dec}) != printed grand total ({grand_dec})."
+                )
+        else:
+            if abs(computed_sum - grand_q) > tol:
+                summary_errors.append(
+                    f"Sum of transcribed lines ({computed_sum}) != printed total ({grand_dec})."
+                )
+
+    if line_errors or summary_errors:
+        status = "verification_failed"
+    elif not items_list or unverifiable_lines:
+        status = "unverifiable"
+    else:
+        status = "ok"
+
     return {
-        "status": "ok" if passed else "verification_failed",
+        "status": status,
+        "verified": status == "ok",
+        "items_count": len(items_list),
+        "verified_lines_count": verified_lines_count,
         "computed_lines_sum": str(computed_sum),
         "line_math_mismatches": line_errors,
+        "unverifiable_lines": unverifiable_lines,
         "summary_mismatches": summary_errors,
     }
 
 
-def parse_pdf_boq_with_schema(pdf_path: Path, pdf_schema: dict[str, Any]) -> list[ParsedBOQRow]:
+def parse_pdf_boq_with_schema(
+    pdf_path: Path,
+    pdf_schema: dict[str, Any],
+    *,
+    return_report: bool = False,
+) -> PDFBOQParseResult | dict[str, Any]:
     """Pass 2: Zero-Hardcode Schema-Bound PDF Schedule of Quantities / BOQ Table Extractor.
 
     Extracts structured `ParsedBOQRow` items from vector PDF tables using the Agent-synthesized
     `pdf_boq_schemas[file_name]` contract (page-scoped zones, column indices, spacer compaction,
     and heading-driven discipline rules), enabling full graph connectivity and Addendum diffing
     even when a client issues BOQs exclusively as PDFs.
+
+    Safety invariants:
+    - Inspects raw cell newlines BEFORE collapsing whitespace so multi-line numeric cells
+      (e.g. `"360\\n360"`) are NEVER concatenated into inflated numbers (`360360`).
+    - Cleanly splits 1-to-1 aligned multi-line sub-rows inheriting the parent `item_code`, and
+      fails closed (`quantity=None`, `MULTILINE_CELL_UNVERIFIED` / `UNVERIFIED_PDF_QTY`) when
+      multi-line cells are ambiguous or unaligned.
+    - Propagates active parent `item_code` to blank-code sub-rows under the same heading.
+    - Never misclassifies unreadable/corrupt PDF quantity tokens as `RATE_ONLY`; classifies them
+      as `MEASURED_ITEM` with `quantity=None` and `UNREADABLE_PDF_QTY` / `UNVERIFIED_PDF_QTY`.
+    - Merges continuation specification rows (description text with blank code/qty/unit) into
+      the preceding item instead of dropping them.
+    - Returns a backwards-compatible `PDFBOQParseResult(list[ParsedBOQRow])` exposing top-level
+      gate attributes (`pricing_ready`, `unverified_qty_rows_count`, `unverified_qty_rows`, and
+      `.to_dict()`), or the dict directly when `return_report=True`.
     """
     import pdfplumber
 
+    pdf_path = Path(pdf_path)
     sections = pdf_schema.get("sections") or []
     cols = pdf_schema.get("columns") or {}
     code_i = cols.get("code_idx")
@@ -307,18 +653,219 @@ def parse_pdf_boq_with_schema(pdf_path: Path, pdf_schema: dict[str, Any]) -> lis
     rate_i = cols.get("rate_idx")
     amt_i = cols.get("amount_idx")
 
+    sem = pdf_schema.get("row_semantics") or {}
     expected_cols = int(pdf_schema.get("expected_cols") or 0)
     compact_spacers = bool(pdf_schema.get("compact_null_spacers", True))
-    skip_col0 = {str(x).strip().lower() for x in (pdf_schema.get("skip_col0_tokens") or []) if str(x).strip()}
-    prov_phrases = [str(x).strip().lower() for x in (pdf_schema.get("provisional_phrases") or []) if str(x).strip()]
-    ro_tokens = {str(x).strip().lower() for x in (pdf_schema.get("rate_only_tokens") or []) if str(x).strip()}
+    merge_continuations = bool(pdf_schema.get("merge_continuation_rows", True))
+    skip_col0 = {
+        str(x).strip().lower()
+        for x in (pdf_schema.get("skip_col0_tokens") or sem.get("skip_col0_tokens") or [])
+        if str(x).strip()
+    }
+    prov_phrases = [
+        str(x).strip().lower()
+        for x in (pdf_schema.get("provisional_phrases") or sem.get("provisional_phrases") or [])
+        if str(x).strip()
+    ]
+    ro_tokens = {
+        str(x).strip().lower()
+        for x in (pdf_schema.get("rate_only_tokens") or sem.get("rate_only_tokens") or [])
+        if str(x).strip()
+    }
+    null_tokens = {
+        str(x).strip().lower()
+        for x in (pdf_schema.get("null_tokens") or sem.get("null_tokens") or [])
+        if str(x).strip()
+    }
+    subtotal_phrases = [
+        str(x).strip().lower()
+        for x in (pdf_schema.get("subtotal_phrases") or sem.get("subtotal_phrases") or [])
+        if str(x).strip()
+    ]
+    dec_comma_mode = str(
+        pdf_schema.get("decimal_comma_mode") or sem.get("decimal_comma_mode") or "auto"
+    ).lower()
+    eff_null_tokens = null_tokens | ro_tokens
 
     rows_out: list[ParsedBOQRow] = []
+    unverified_qty_rows: list[dict[str, Any]] = []
+    multiline_split_rows_count = 0
+    continuation_merged_count = 0
 
     def _clean_cell(val: Any) -> str:
         if val is None:
             return ""
-        return " ".join(str(val).replace("\n", " ").split())
+        return " ".join(_LINE_BREAK_RE.sub(" ", str(val)).split())
+
+    def _is_valid_numeric_or_allowed_token(token: str) -> bool:
+        t_low = token.strip().lower()
+        if not t_low or t_low in eff_null_tokens:
+            return True
+        return to_decimal(token, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode) is not None
+
+    def _merge_continuation(target: ParsedBOQRow, extra_desc: str, extra_ref: str = "") -> None:
+        nonlocal continuation_merged_count
+        target.raw_description = f"{target.raw_description} {extra_desc}".strip()
+        if extra_ref and extra_ref not in target.preamble_context:
+            target.preamble_context = (
+                f"{target.preamble_context} | Spec Ref: {extra_ref}".strip(" |")
+                if target.preamble_context
+                else f"Spec Ref: {extra_ref}"
+            )
+        if target.full_inherited_description:
+            target.full_inherited_description = f"{target.full_inherited_description} {extra_desc}".strip()
+        else:
+            target.full_inherited_description = target.raw_description
+        continuation_merged_count += 1
+
+    def _emit_single_item(
+        *,
+        pno: int,
+        r_counter: int,
+        sub_index: int | None,
+        zone: str,
+        cur_heading: str,
+        cur_disc: str,
+        item_code: str,
+        inherited_parent_code: str,
+        parent_desc: str,
+        desc_v: str,
+        unit_v: str,
+        ref_v: str,
+        qty_raw: str,
+        rate_raw: str,
+        amt_raw: str,
+        force_multiline_qty_unverified: bool = False,
+        raw_qty_lines: list[str] | None = None,
+        extra_anomalies: list[str] | None = None,
+        force_rate_none: bool = False,
+        force_amt_none: bool = False,
+    ) -> ParsedBOQRow | None:
+        qty_low = qty_raw.strip().lower()
+        rate_low = rate_raw.strip().lower()
+
+        is_explicit_ro = (not force_multiline_qty_unverified) and (
+            (qty_low in ro_tokens)
+            or (rate_low in ro_tokens and (not qty_raw.strip() or qty_low in null_tokens or qty_low in ro_tokens))
+        )
+        is_null_qty = (not force_multiline_qty_unverified) and (
+            (not qty_raw.strip()) or (qty_low in null_tokens)
+        )
+
+        if force_multiline_qty_unverified or is_explicit_ro or is_null_qty:
+            qty_dec: Decimal | None = None
+        else:
+            qty_dec = to_decimal(qty_raw, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode)
+
+        is_unreadable_qty = (
+            (not force_multiline_qty_unverified)
+            and (not is_explicit_ro)
+            and (not is_null_qty)
+            and (qty_dec is None)
+        )
+
+        rate_dec = (
+            None
+            if force_rate_none
+            else to_decimal(rate_raw, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode)
+        )
+        amt_dec = (
+            None
+            if force_amt_none
+            else to_decimal(amt_raw, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode)
+        )
+
+        if (
+            qty_dec is None
+            and not force_multiline_qty_unverified
+            and not is_unreadable_qty
+            and not is_explicit_ro
+            and not unit_v
+            and amt_dec is None
+        ):
+            return None
+
+        row_anomalies: list[str] = list(extra_anomalies or [])
+        if force_multiline_qty_unverified:
+            for tag in ("MULTILINE_CELL_UNVERIFIED", "UNVERIFIED_PDF_QTY"):
+                if tag not in row_anomalies:
+                    row_anomalies.append(tag)
+        elif is_unreadable_qty:
+            for tag in ("UNREADABLE_PDF_QTY", "UNVERIFIED_PDF_QTY"):
+                if tag not in row_anomalies:
+                    row_anomalies.append(tag)
+
+        desc_low = desc_v.lower()
+        if any(p in desc_low for p in prov_phrases):
+            kind = "PROVISIONAL_SUM"
+        elif force_multiline_qty_unverified or is_unreadable_qty:
+            kind = "MEASURED_ITEM"
+        elif is_explicit_ro or (is_null_qty and unit_v):
+            kind = "RATE_ONLY"
+        else:
+            kind = "MEASURED_ITEM"
+
+        full_parts = [f"[{zone} > {cur_heading}]"]
+        if ref_v:
+            full_parts.append(f"[Spec Ref: {ref_v}]")
+        if inherited_parent_code and parent_desc:
+            full_parts.append(f"[{parent_desc}]")
+        full_parts.append(desc_v)
+
+        pre_parts: list[str] = []
+        if ref_v:
+            pre_parts.append(f"Spec Ref: {ref_v}")
+        if inherited_parent_code:
+            pre_parts.append(f"Parent Item: {inherited_parent_code}")
+
+        boq_id = (
+            f"PDFBOQ:{pdf_path.stem}:P{pno}:R{r_counter}:S{sub_index}"
+            if sub_index is not None
+            else f"PDFBOQ:{pdf_path.stem}:P{pno}:R{r_counter}"
+        )
+
+        row_obj = ParsedBOQRow(
+            master_boq_id=boq_id,
+            sheet_name=zone,
+            row_number=pno * 1000 + r_counter,
+            row_kind=kind,
+            item_code=item_code,
+            raw_description=desc_v,
+            full_inherited_description=" ".join(full_parts),
+            parent_heading=cur_heading,
+            preamble_context=" | ".join(pre_parts),
+            discipline=cur_disc,
+            unit=unit_v,
+            quantity=str(qty_dec) if qty_dec is not None else None,
+            rate=str(rate_dec) if rate_dec is not None else None,
+            amount=str(amt_dec) if amt_dec is not None else None,
+            formula_str="",
+            is_hidden_row=False,
+            anomalies=row_anomalies,
+        )
+        rows_out.append(row_obj)
+
+        if force_multiline_qty_unverified or is_unreadable_qty:
+            unverified_qty_rows.append(
+                {
+                    "master_boq_id": boq_id,
+                    "sheet_name": zone,
+                    "page": pno,
+                    "row_index": r_counter,
+                    "item_code": item_code,
+                    "raw_description": desc_v,
+                    "raw_qty": "\n".join(raw_qty_lines) if raw_qty_lines else qty_raw,
+                    "raw_qty_lines": raw_qty_lines if raw_qty_lines is not None else ([qty_raw] if qty_raw else []),
+                    "anomalies": list(row_anomalies),
+                    "reason": (
+                        "Ambiguous/unaligned multi-line quantity cell; quantity nulled to prevent concatenation."
+                        if force_multiline_qty_unverified
+                        else f"Unreadable PDF quantity token {qty_raw!r}; quantity nulled instead of misclassifying as RATE_ONLY."
+                    ),
+                }
+            )
+
+        return row_obj
 
     with pdfplumber.open(str(pdf_path)) as pdf:
         total_p = len(pdf.pages)
@@ -329,6 +876,9 @@ def parse_pdf_boq_with_schema(pdf_path: Path, pdf_schema: dict[str, Any]) -> lis
             cur_disc = str(sec.get("default_discipline") or "General").strip()
             disc_rules = sec.get("discipline_rules") or []
             cur_heading = zone
+            active_parent_code = ""
+            active_parent_desc = ""
+            last_item_row: ParsedBOQRow | None = None
 
             for pno in range(p_start, p_end + 1):
                 tables = pdf.pages[pno - 1].extract_tables() or []
@@ -347,24 +897,82 @@ def parse_pdf_boq_with_schema(pdf_path: Path, pdf_schema: dict[str, Any]) -> lis
                                 compacted.append(cell)
                             r = compacted
 
-                        def _get(idx: int | None) -> str:
+                        def _raw(idx: int | None) -> Any:
                             if idx is None or idx < 0 or idx >= len(r):
-                                return ""
-                            return _clean_cell(r[idx])
+                                return None
+                            return r[idx]
 
-                        c0 = _get(code_i if code_i is not None else 0)
-                        if c0.lower() in skip_col0:
+                        def _lines(idx: int | None) -> list[str]:
+                            return _split_raw_lines(_raw(idx))
+
+                        skip_probe_idx = code_i if code_i is not None else 0
+                        if (
+                            _clean_cell(_raw(skip_probe_idx)).lower() in skip_col0
+                            or _clean_cell(_raw(0)).lower() in skip_col0
+                        ):
                             continue
 
-                        non_empty = [_clean_cell(x) for x in r if _clean_cell(x)]
-                        if not non_empty:
+                        eff_code_idx = code_i if code_i is not None else (0 if desc_i != 0 else None)
+                        code_lines = _lines(eff_code_idx)
+                        c0 = " ".join(code_lines)
+
+                        non_empty_indices = [i for i, x in enumerate(r) if _clean_cell(x)]
+                        if not non_empty_indices:
                             continue
 
-                        # Heading row: single populated cell across the table row
-                        if len(non_empty) == 1:
-                            h_txt = non_empty[0]
-                            cur_heading = h_txt
-                            h_low = h_txt.lower()
+                        desc_lines = _lines(desc_i)
+                        unit_lines = _lines(unit_i)
+                        qty_lines = _lines(qty_i)
+                        rate_lines = _lines(rate_i)
+                        amt_lines = _lines(amt_i)
+                        ref_lines = _lines(ref_i)
+
+                        desc_v = " ".join(desc_lines)
+                        unit_v = " ".join(unit_lines)
+                        ref_v = " ".join(ref_lines)
+
+                        # Optional subtotal row filter (only when configured in schema):
+                        # Match as substring across ANY populated cell (handles RTL / merged banners in col 0/1)
+                        if subtotal_phrases and not qty_lines:
+                            all_cells_low = " ".join(_clean_cell(r[i]).lower() for i in non_empty_indices)
+                            if any(sp in all_cells_low for sp in subtotal_phrases):
+                                last_item_row = None
+                                continue
+
+                        # Single-populated-cell row: distinguish subtotal banner vs continuation spec line vs section heading
+                        if len(non_empty_indices) == 1:
+                            only_idx = non_empty_indices[0]
+                            only_txt = _clean_cell(r[only_idx])
+                            h_low = only_txt.lower()
+                            if subtotal_phrases and any(sp in h_low for sp in subtotal_phrases):
+                                last_item_row = None
+                                continue
+                            matches_disc_rule = any(
+                                str(dr.get("heading_contains") or "").strip().lower() in h_low
+                                for dr in disc_rules
+                                if str(dr.get("heading_contains") or "").strip()
+                            )
+                            is_continuation_candidate = (
+                                merge_continuations
+                                and only_idx == desc_i
+                                and not matches_disc_rule
+                                and not _is_caps_banner(only_txt)
+                                and (
+                                    (last_item_row is not None and last_item_row.sheet_name == zone)
+                                    or bool(active_parent_desc)
+                                )
+                            )
+                            if is_continuation_candidate:
+                                if last_item_row is not None and last_item_row.sheet_name == zone:
+                                    _merge_continuation(last_item_row, only_txt)
+                                else:
+                                    active_parent_desc = f"{active_parent_desc} {only_txt}".strip()
+                                continue
+
+                            cur_heading = only_txt
+                            active_parent_code = ""
+                            active_parent_desc = ""
+                            last_item_row = None
                             for dr in disc_rules:
                                 pat = str(dr.get("heading_contains") or "").strip().lower()
                                 if pat and pat in h_low:
@@ -376,8 +984,8 @@ def parse_pdf_boq_with_schema(pdf_path: Path, pdf_schema: dict[str, Any]) -> lis
                                     row_number=pno * 1000 + r_counter,
                                     row_kind="HEADING",
                                     item_code="",
-                                    raw_description=h_txt,
-                                    full_inherited_description=h_txt,
+                                    raw_description=only_txt,
+                                    full_inherited_description=only_txt,
                                     parent_heading=cur_heading,
                                     preamble_context="",
                                     discipline=cur_disc,
@@ -392,56 +1000,227 @@ def parse_pdf_boq_with_schema(pdf_path: Path, pdf_schema: dict[str, Any]) -> lis
                             )
                             continue
 
-                        desc_v = _get(desc_i)
-                        unit_v = _get(unit_i)
-                        qty_raw = _get(qty_i)
-                        rate_raw = _get(rate_i)
-                        amt_raw = _get(amt_i)
-                        ref_v = _get(ref_i)
-
                         if not desc_v:
                             continue
 
-                        qty_dec = to_decimal(qty_raw)
-                        rate_dec = to_decimal(rate_raw)
-                        amt_dec = to_decimal(amt_raw)
-
-                        if qty_dec is None and not unit_v and amt_dec is None:
+                        # Multi-cell continuation specification row (e.g. ref_col + desc_col, blank code/qty/unit/rate/amt)
+                        if (
+                            not c0
+                            and not unit_lines
+                            and not qty_lines
+                            and not rate_lines
+                            and not amt_lines
+                        ):
+                            if merge_continuations and last_item_row is not None and last_item_row.sheet_name == zone:
+                                _merge_continuation(last_item_row, desc_v, ref_v)
+                            elif active_parent_desc:
+                                active_parent_desc = f"{active_parent_desc} {desc_v}".strip()
                             continue
 
-                        desc_low = desc_v.lower()
-                        if any(p in desc_low for p in prov_phrases):
-                            kind = "PROVISIONAL_SUM"
-                        elif (qty_raw.lower() in ro_tokens or rate_raw.lower() in ro_tokens) or (qty_dec is None and unit_v):
-                            kind = "RATE_ONLY"
-                        else:
-                            kind = "MEASURED_ITEM"
+                        # Parent clause row (explicit code + description, blank unit/qty/rate/amt): preserve as parent context
+                        if (
+                            c0
+                            and not unit_lines
+                            and not qty_lines
+                            and not rate_lines
+                            and not amt_lines
+                        ):
+                            active_parent_code = c0
+                            active_parent_desc = desc_v
+                            last_item_row = None
+                            continue
 
-                        full_parts = [f"[{zone} > {cur_heading}]"]
-                        if ref_v:
-                            full_parts.append(f"[Spec Ref: {ref_v}]")
-                        full_parts.append(desc_v)
-
-                        rows_out.append(
-                            ParsedBOQRow(
-                                master_boq_id=f"PDFBOQ:{pdf_path.stem}:P{pno}:R{r_counter}",
-                                sheet_name=zone,
-                                row_number=pno * 1000 + r_counter,
-                                row_kind=kind,
-                                item_code=c0,
-                                raw_description=desc_v,
-                                full_inherited_description=" ".join(full_parts),
-                                parent_heading=cur_heading,
-                                preamble_context=f"Spec Ref: {ref_v}" if ref_v else "",
-                                discipline=cur_disc,
-                                unit=unit_v,
-                                quantity=str(qty_dec) if qty_dec is not None else "",
-                                rate=str(rate_dec) if rate_dec is not None else "",
-                                amount=str(amt_dec) if amt_dec is not None else "",
-                                formula_str="",
-                                is_hidden_row=False,
-                                anomalies=[],
-                            )
+                        # Inspect multi-line numeric cells BEFORE collapsing whitespace!
+                        has_multiline_num = (
+                            len(qty_lines) > 1 or len(rate_lines) > 1 or len(amt_lines) > 1
                         )
+                        if has_multiline_num:
+                            multi_num_lens = {
+                                len(x) for x in (qty_lines, rate_lines, amt_lines) if len(x) > 1
+                            }
+                            can_split = False
+                            n_sub = 0
+                            lead_desc = ""
+                            sub_descs: list[str] = []
 
-    return rows_out
+                            if len(multi_num_lens) == 1:
+                                n_sub = next(iter(multi_num_lens))
+                                nums_aligned = (
+                                    len(qty_lines) in (0, n_sub)
+                                    and len(rate_lines) in (0, n_sub)
+                                    and len(amt_lines) in (0, n_sub)
+                                )
+                                all_nums_valid = (
+                                    all(_is_valid_numeric_or_allowed_token(x) for x in qty_lines)
+                                    and all(_is_valid_numeric_or_allowed_token(x) for x in rate_lines)
+                                    and all(_is_valid_numeric_or_allowed_token(x) for x in amt_lines)
+                                )
+                                aux_aligned = (
+                                    len(unit_lines) in (0, 1, n_sub)
+                                    and len(code_lines) in (0, 1, n_sub)
+                                    and len(ref_lines) in (0, 1, n_sub)
+                                )
+                                if nums_aligned and all_nums_valid and aux_aligned:
+                                    if len(desc_lines) == n_sub:
+                                        can_split = True
+                                        sub_descs = desc_lines
+                                    elif (
+                                        len(desc_lines) == n_sub + 1
+                                        and desc_lines[0].rstrip().endswith(":")
+                                    ):
+                                        can_split = True
+                                        lead_desc = desc_lines[0]
+                                        sub_descs = desc_lines[1:]
+
+                            if can_split:
+                                if len(code_lines) == 1:
+                                    parent_code_for_row = code_lines[0]
+                                    active_parent_code = code_lines[0]
+                                    active_parent_desc = lead_desc
+                                elif len(code_lines) == n_sub:
+                                    parent_code_for_row = ""
+                                    active_parent_code = code_lines[-1]
+                                    active_parent_desc = lead_desc
+                                else:
+                                    parent_code_for_row = active_parent_code
+
+                                for k in range(n_sub):
+                                    sub_code = (
+                                        code_lines[k]
+                                        if len(code_lines) == n_sub
+                                        else parent_code_for_row
+                                    )
+                                    inherited_code = (
+                                        sub_code
+                                        if (
+                                            (len(code_lines) == 0 and bool(sub_code))
+                                            or (len(code_lines) == 1 and k > 0 and bool(sub_code))
+                                        )
+                                        else ""
+                                    )
+                                    sub_desc = (
+                                        f"{lead_desc} {sub_descs[k]}".strip()
+                                        if lead_desc
+                                        else sub_descs[k]
+                                    )
+                                    sub_unit = (
+                                        unit_lines[k]
+                                        if len(unit_lines) == n_sub
+                                        else (unit_lines[0] if len(unit_lines) == 1 else "")
+                                    )
+                                    sub_ref = (
+                                        ref_lines[k]
+                                        if len(ref_lines) == n_sub
+                                        else (ref_lines[0] if len(ref_lines) == 1 else "")
+                                    )
+                                    sub_qty = qty_lines[k] if len(qty_lines) == n_sub else ""
+                                    sub_rate = rate_lines[k] if len(rate_lines) == n_sub else ""
+                                    sub_amt = amt_lines[k] if len(amt_lines) == n_sub else ""
+
+                                    emitted = _emit_single_item(
+                                        pno=pno,
+                                        r_counter=r_counter,
+                                        sub_index=k + 1,
+                                        zone=zone,
+                                        cur_heading=cur_heading,
+                                        cur_disc=cur_disc,
+                                        item_code=sub_code,
+                                        inherited_parent_code=inherited_code,
+                                        parent_desc=active_parent_desc if (len(code_lines) == 0 and not lead_desc) else "",
+                                        desc_v=sub_desc,
+                                        unit_v=sub_unit,
+                                        ref_v=sub_ref,
+                                        qty_raw=sub_qty,
+                                        rate_raw=sub_rate,
+                                        amt_raw=sub_amt,
+                                    )
+                                    if emitted is not None:
+                                        last_item_row = emitted
+                                        multiline_split_rows_count += 1
+                                continue
+
+                            # Ambiguous / unaligned multi-line numeric cell -> FAIL CLOSED!
+                            if c0:
+                                eff_code = c0
+                                inherited_code = ""
+                                active_parent_code = c0
+                                active_parent_desc = ""
+                            else:
+                                eff_code = active_parent_code
+                                inherited_code = active_parent_code
+
+                            extra_anoms: list[str] = []
+                            force_qty_unv = len(qty_lines) > 1
+                            force_rate_none = len(rate_lines) > 1
+                            force_amt_none = len(amt_lines) > 1
+                            if force_rate_none:
+                                extra_anoms.extend(["MULTILINE_CELL_UNVERIFIED", "UNVERIFIED_PDF_RATE"])
+                            if force_amt_none:
+                                for tag in ("MULTILINE_CELL_UNVERIFIED", "UNVERIFIED_PDF_AMOUNT"):
+                                    if tag not in extra_anoms:
+                                        extra_anoms.append(tag)
+
+                            emitted = _emit_single_item(
+                                pno=pno,
+                                r_counter=r_counter,
+                                sub_index=None,
+                                zone=zone,
+                                cur_heading=cur_heading,
+                                cur_disc=cur_disc,
+                                item_code=eff_code,
+                                inherited_parent_code=inherited_code,
+                                parent_desc=active_parent_desc if inherited_code else "",
+                                desc_v=desc_v,
+                                unit_v=unit_v,
+                                ref_v=ref_v,
+                                qty_raw="" if force_qty_unv else (qty_lines[0] if qty_lines else ""),
+                                rate_raw="" if force_rate_none else (rate_lines[0] if rate_lines else ""),
+                                amt_raw="" if force_amt_none else (amt_lines[0] if amt_lines else ""),
+                                force_multiline_qty_unverified=force_qty_unv,
+                                raw_qty_lines=qty_lines if force_qty_unv else None,
+                                extra_anomalies=extra_anoms,
+                                force_rate_none=force_rate_none,
+                                force_amt_none=force_amt_none,
+                            )
+                            if emitted is not None:
+                                last_item_row = emitted
+                            continue
+
+                        # Normal single-line numeric row
+                        if c0:
+                            eff_code = c0
+                            inherited_code = ""
+                            active_parent_code = c0
+                            active_parent_desc = ""
+                        else:
+                            eff_code = active_parent_code
+                            inherited_code = active_parent_code
+
+                        emitted = _emit_single_item(
+                            pno=pno,
+                            r_counter=r_counter,
+                            sub_index=None,
+                            zone=zone,
+                            cur_heading=cur_heading,
+                            cur_disc=cur_disc,
+                            item_code=eff_code,
+                            inherited_parent_code=inherited_code,
+                            parent_desc=active_parent_desc if inherited_code else "",
+                            desc_v=desc_v,
+                            unit_v=unit_v,
+                            ref_v=ref_v,
+                            qty_raw=qty_lines[0] if qty_lines else "",
+                            rate_raw=rate_lines[0] if rate_lines else "",
+                            amt_raw=amt_lines[0] if amt_lines else "",
+                        )
+                        if emitted is not None:
+                            last_item_row = emitted
+
+    result = PDFBOQParseResult(
+        rows_out,
+        file_name=pdf_path.name,
+        unverified_qty_rows=unverified_qty_rows,
+        multiline_split_rows_count=multiline_split_rows_count,
+        continuation_merged_count=continuation_merged_count,
+    )
+    return result.to_dict() if return_report else result

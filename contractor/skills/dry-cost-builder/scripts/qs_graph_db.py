@@ -39,6 +39,38 @@ STATUS_FLAGS = frozenset(
 
 CHUNK_SIZE = 65536  # 64 KB streaming hash chunks — < 1 MB RAM on 50 GB BIM files
 _ISO_STEP21_LINE_RE = re.compile(r"^#(\d+)\s*=\s*([A-Z0-9_]+)\((.*)\);\s*$")
+_ISO_STEP21_STMT_RE = re.compile(r"^#(\d+)\s*=\s*([A-Za-z0-9_]+)\s*\((.*)\)\s*$", re.DOTALL)
+_STEP21_TOKEN_RE = re.compile(r"'|;|/\*|\*/")
+_STEP21_ESC_RE = re.compile(
+    r"\\\\"
+    r"|\\X2\\([0-9A-Fa-f]+)\\X0\\"
+    r"|\\X4\\([0-9A-Fa-f]+)\\X0\\"
+    r"|\\X\\([0-9A-Fa-f]{2})"
+    r"|\\S\\(.)"
+)
+
+# Standard AutoCAD DXF $INSUNITS codes -> (human name, linear multiplier to meters)
+_DXF_INSUNITS_MAP: dict[int, tuple[str, Decimal]] = {
+    0: ("Unitless", Decimal("1")),
+    1: ("Inches", Decimal("0.0254")),
+    2: ("Feet", Decimal("0.3048")),
+    3: ("Miles", Decimal("1609.344")),
+    4: ("Millimeters", Decimal("0.001")),
+    5: ("Centimeters", Decimal("0.01")),
+    6: ("Meters", Decimal("1")),
+    7: ("Kilometers", Decimal("1000")),
+    8: ("Microinches", Decimal("0.0000000254")),
+    9: ("Mils", Decimal("0.0000254")),
+    10: ("Yards", Decimal("0.9144")),
+    11: ("Angstroms", Decimal("1e-10")),
+    12: ("Nanometers", Decimal("1e-9")),
+    13: ("Microns", Decimal("1e-6")),
+    14: ("Decimeters", Decimal("0.1")),
+    15: ("Decameters", Decimal("10")),
+    16: ("Hectometers", Decimal("100")),
+    17: ("Gigameters", Decimal("1e9")),
+    21: ("US Survey Feet", Decimal("0.3048006096012192")),
+}
 
 
 def compute_file_sha256(path: Path) -> str:
@@ -939,28 +971,101 @@ class TenderGraphDB:
         }
 
 
+def _resolve_dxf_insunits(doc: Any) -> tuple[int, str, Decimal]:
+    """Read DXF header $INSUNITS and return (code, name, linear_scale_to_meters)."""
+    raw_val = doc.header.get("$INSUNITS", 0)
+    try:
+        code = int(raw_val)
+    except (TypeError, ValueError):
+        code = 0
+    name, scale = _DXF_INSUNITS_MAP.get(code, (f"Unknown ({code})", Decimal("1")))
+    return code, name, scale
+
+
+def _lwpolyline_exact_metrics(pts_xyb: list[tuple[float, float, float]], closed: bool) -> tuple[float, float]:
+    """Compute exact (length_or_perimeter, area) for a DXF LWPOLYLINE honoring bulge arcs.
+
+    For each segment P1 -> P2 with bulge b = tan(theta / 4):
+      - theta = 4 * atan(|b|)
+      - R = chord * (1 + b^2) / (4 * |b|)
+      - arc_length = R * theta
+      - signed circular segment area = sign(b) * 0.5 * R^2 * (theta - sin(theta))
+    Combines Green's theorem shoelace area with exact signed circular segment areas.
+    """
+    n = len(pts_xyb)
+    if n < 2:
+        return 0.0, 0.0
+    seg_count = n if closed else n - 1
+    total_len = 0.0
+    signed_area = 0.0
+    for i in range(seg_count):
+        x1, y1, b = pts_xyb[i]
+        x2, y2, _ = pts_xyb[(i + 1) % n]
+        chord = math.hypot(x2 - x1, y2 - y1)
+        if closed:
+            signed_area += 0.5 * (x1 * y2 - x2 * y1)
+        if chord == 0.0:
+            continue
+        if abs(b) < 1e-12:
+            total_len += chord
+        else:
+            ab = abs(b)
+            theta = 4.0 * math.atan(ab)
+            radius = chord * (1.0 + b * b) / (4.0 * ab)
+            total_len += radius * theta
+            if closed:
+                seg_area = 0.5 * radius * radius * (theta - math.sin(theta))
+                signed_area += seg_area if b > 0.0 else -seg_area
+    return total_len, abs(signed_area) if closed else 0.0
+
+
 def probe_dxf_structure(dxf_path: Path) -> dict[str, Any]:
     import ezdxf
 
     doc = ezdxf.readfile(str(dxf_path))
+    insunits_code, insunits_name, unit_scale = _resolve_dxf_insunits(doc)
     msp = doc.modelspace()
     layers: set[str] = set()
     blocks: dict[str, int] = {}
     sample_texts: list[str] = []
+    seen_texts: set[str] = set()
     closed_poly_count = 0
-    for entity in msp:
-        layers.add(entity.dxf.layer)
+
+    def _probe_entity(
+        entity: Any,
+        parent_layer: str = "",
+        visited_blocks: frozenset[str] = frozenset(),
+        depth: int = 0,
+    ) -> None:
+        nonlocal closed_poly_count
+        raw_lyr = getattr(entity.dxf, "layer", "0") or "0"
+        lyr = parent_layer if (raw_lyr == "0" and parent_layer) else raw_lyr
+        layers.add(lyr)
         dt = entity.dxftype()
         if dt == "INSERT":
-            blocks[entity.dxf.name] = blocks.get(entity.dxf.name, 0) + 1
+            bname = entity.dxf.name
+            blocks[bname] = blocks.get(bname, 0) + 1
+            if bname not in visited_blocks and depth < 16:
+                try:
+                    for ve in entity.virtual_entities():
+                        _probe_entity(ve, parent_layer=lyr, visited_blocks=visited_blocks | {bname}, depth=depth + 1)
+                except Exception:
+                    pass
         elif dt in ("TEXT", "MTEXT") and len(sample_texts) < 25:
             txt = (entity.plain_text() if dt == "MTEXT" else entity.dxf.text or "").strip()
-            if txt:
+            if txt and (depth == 0 or txt not in seen_texts):
+                seen_texts.add(txt)
                 sample_texts.append(txt[:120])
         elif dt == "LWPOLYLINE" and entity.closed:
             closed_poly_count += 1
+
+    for entity in msp:
+        _probe_entity(entity)
     return {
         "dxf_file": dxf_path.name,
+        "insunits_code": insunits_code,
+        "insunits_name": insunits_name,
+        "unit_scale_to_meters": float(unit_scale),
         "layers": sorted(layers)[:80],
         "block_counts": dict(list(blocks.items())[:40]),
         "closed_polylines_count": closed_poly_count,
@@ -975,6 +1080,8 @@ def parse_dxf_drawing(
     from shapely.geometry import Polygon
 
     doc = ezdxf.readfile(str(dxf_path))
+    insunits_code, insunits_name, unit_scale = _resolve_dxf_insunits(doc)
+    area_scale = unit_scale * unit_scale
     msp = doc.modelspace()
     code_id = drawing_code or dxf_path.stem
     sheet_id = f"DRW:{code_id}"
@@ -983,6 +1090,7 @@ def parse_dxf_drawing(
     block_counts: dict[str, int] = {}
     block_attribs: list[dict[str, str]] = []
     texts: list[str] = []
+    seen_nested_texts: set[str] = set()
     closed_areas: list[dict[str, Any]] = []
     layer_qto: dict[str, dict[str, Decimal | int]] = {}
 
@@ -994,11 +1102,20 @@ def parse_dxf_drawing(
                 "open_linear_length": Decimal("0"),
                 "closed_area": Decimal("0"),
                 "closed_perimeter": Decimal("0"),
+                "raw_open_linear_length": Decimal("0"),
+                "raw_closed_area": Decimal("0"),
+                "raw_closed_perimeter": Decimal("0"),
             }
         return layer_qto[lyr]
 
-    for entity in msp:
-        lyr = entity.dxf.layer
+    def _visit_entity(
+        entity: Any,
+        parent_layer: str = "",
+        visited_blocks: frozenset[str] = frozenset(),
+        depth: int = 0,
+    ) -> None:
+        raw_lyr = getattr(entity.dxf, "layer", "0") or "0"
+        lyr = parent_layer if (raw_lyr == "0" and parent_layer) else raw_lyr
         layers.add(lyr)
         lq = _ensure_layer(lyr)
         lq["entity_count"] = int(lq["entity_count"]) + 1
@@ -1011,41 +1128,91 @@ def parse_dxf_drawing(
             attrs = {a.dxf.tag: a.dxf.text for a in getattr(entity, "attribs", [])}
             if attrs:
                 block_attribs.append({"block": bname, "layer": lyr, **attrs})
+            if bname not in visited_blocks and depth < 16:
+                try:
+                    for ve in entity.virtual_entities():
+                        _visit_entity(ve, parent_layer=lyr, visited_blocks=visited_blocks | {bname}, depth=depth + 1)
+                except Exception:
+                    pass
         elif dxftype in ("TEXT", "MTEXT"):
             txt = entity.plain_text() if dxftype == "MTEXT" else entity.dxf.text
             if txt and txt.strip():
-                texts.append(txt.strip())
+                clean_txt = txt.strip()
+                if depth == 0:
+                    texts.append(clean_txt)
+                elif clean_txt not in seen_nested_texts:
+                    seen_nested_texts.add(clean_txt)
+                    texts.append(clean_txt)
         elif dxftype == "LINE":
             s_pt, e_pt = entity.dxf.start, entity.dxf.end
-            dist = Decimal(str(round(math.dist((s_pt.x, s_pt.y, getattr(s_pt, "z", 0.0)), (e_pt.x, e_pt.y, getattr(e_pt, "z", 0.0))), 4)))
-            lq["open_linear_length"] = Decimal(lq["open_linear_length"]) + dist
+            raw_dist = Decimal(str(math.dist((s_pt.x, s_pt.y, getattr(s_pt, "z", 0.0)), (e_pt.x, e_pt.y, getattr(e_pt, "z", 0.0)))))
+            lq["raw_open_linear_length"] = Decimal(lq["raw_open_linear_length"]) + raw_dist
+            lq["open_linear_length"] = Decimal(lq["open_linear_length"]) + (raw_dist * unit_scale)
         elif dxftype == "ARC":
             r = float(entity.dxf.radius)
             ang = (float(entity.dxf.end_angle) - float(entity.dxf.start_angle)) % 360.0
             if ang == 0.0:
                 ang = 360.0
-            arc_len = Decimal(str(round(r * math.radians(ang), 4)))
-            lq["open_linear_length"] = Decimal(lq["open_linear_length"]) + arc_len
+            raw_arc = Decimal(str(r * math.radians(ang)))
+            lq["raw_open_linear_length"] = Decimal(lq["raw_open_linear_length"]) + raw_arc
+            lq["open_linear_length"] = Decimal(lq["open_linear_length"]) + (raw_arc * unit_scale)
         elif dxftype == "CIRCLE":
             r = float(entity.dxf.radius)
-            c_area = Decimal(str(round(math.pi * r * r, 4)))
-            c_perim = Decimal(str(round(2.0 * math.pi * r, 4)))
-            closed_areas.append({"layer": lyr, "area": str(c_area), "perimeter": str(c_perim), "shape": "CIRCLE"})
-            lq["closed_area"] = Decimal(lq["closed_area"]) + c_area
-            lq["closed_perimeter"] = Decimal(lq["closed_perimeter"]) + c_perim
+            raw_area = Decimal(str(math.pi * r * r))
+            raw_perim = Decimal(str(2.0 * math.pi * r))
+            scaled_area = raw_area * area_scale
+            scaled_perim = raw_perim * unit_scale
+            closed_areas.append(
+                {
+                    "layer": lyr,
+                    "area": str(scaled_area.quantize(Decimal("0.0001"))),
+                    "perimeter": str(scaled_perim.quantize(Decimal("0.0001"))),
+                    "raw_area": str(raw_area.quantize(Decimal("0.0001"))),
+                    "raw_perimeter": str(raw_perim.quantize(Decimal("0.0001"))),
+                    "shape": "CIRCLE",
+                }
+            )
+            lq["raw_closed_area"] = Decimal(lq["raw_closed_area"]) + raw_area
+            lq["raw_closed_perimeter"] = Decimal(lq["raw_closed_perimeter"]) + raw_perim
+            lq["closed_area"] = Decimal(lq["closed_area"]) + scaled_area
+            lq["closed_perimeter"] = Decimal(lq["closed_perimeter"]) + scaled_perim
         elif dxftype == "LWPOLYLINE":
-            pts = [(float(p[0]), float(p[1])) for p in entity.get_points()]
-            if entity.closed and len(pts) >= 3:
-                poly = Polygon(pts)
-                if poly.is_valid and poly.area > 0:
-                    p_area = Decimal(str(round(poly.area, 4)))
-                    p_perim = Decimal(str(round(poly.length, 4)))
-                    closed_areas.append({"layer": lyr, "area": str(p_area), "perimeter": str(p_perim), "shape": "LWPOLYLINE"})
-                    lq["closed_area"] = Decimal(lq["closed_area"]) + p_area
-                    lq["closed_perimeter"] = Decimal(lq["closed_perimeter"]) + p_perim
-            elif len(pts) >= 2:
-                seg_sum = sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
-                lq["open_linear_length"] = Decimal(lq["open_linear_length"]) + Decimal(str(round(seg_sum, 4)))
+            pts_xyb = [(float(p[0]), float(p[1]), float(p[2])) for p in entity.get_points("xyb")]
+            has_bulge = any(abs(p[2]) >= 1e-12 for p in pts_xyb)
+            if entity.closed and (len(pts_xyb) >= 3 or (len(pts_xyb) == 2 and has_bulge)):
+                valid_shape = True
+                if not has_bulge:
+                    poly = Polygon([(p[0], p[1]) for p in pts_xyb])
+                    valid_shape = bool(poly.is_valid and poly.area > 0)
+                if valid_shape:
+                    perim_f, area_f = _lwpolyline_exact_metrics(pts_xyb, closed=True)
+                    if area_f > 0.0:
+                        raw_area = Decimal(str(area_f))
+                        raw_perim = Decimal(str(perim_f))
+                        scaled_area = raw_area * area_scale
+                        scaled_perim = raw_perim * unit_scale
+                        closed_areas.append(
+                            {
+                                "layer": lyr,
+                                "area": str(scaled_area.quantize(Decimal("0.0001"))),
+                                "perimeter": str(scaled_perim.quantize(Decimal("0.0001"))),
+                                "raw_area": str(raw_area.quantize(Decimal("0.0001"))),
+                                "raw_perimeter": str(raw_perim.quantize(Decimal("0.0001"))),
+                                "shape": "LWPOLYLINE",
+                            }
+                        )
+                        lq["raw_closed_area"] = Decimal(lq["raw_closed_area"]) + raw_area
+                        lq["raw_closed_perimeter"] = Decimal(lq["raw_closed_perimeter"]) + raw_perim
+                        lq["closed_area"] = Decimal(lq["closed_area"]) + scaled_area
+                        lq["closed_perimeter"] = Decimal(lq["closed_perimeter"]) + scaled_perim
+            elif len(pts_xyb) >= 2:
+                open_len_f, _ = _lwpolyline_exact_metrics(pts_xyb, closed=False)
+                raw_len = Decimal(str(open_len_f))
+                lq["raw_open_linear_length"] = Decimal(lq["raw_open_linear_length"]) + raw_len
+                lq["open_linear_length"] = Decimal(lq["open_linear_length"]) + (raw_len * unit_scale)
+
+    for entity in msp:
+        _visit_entity(entity)
 
     serialized_layer_qto = {
         k: {
@@ -1054,6 +1221,9 @@ def parse_dxf_drawing(
             "open_linear_length": str(Decimal(v["open_linear_length"]).quantize(Decimal("0.0001"))),
             "closed_area": str(Decimal(v["closed_area"]).quantize(Decimal("0.0001"))),
             "closed_perimeter": str(Decimal(v["closed_perimeter"]).quantize(Decimal("0.0001"))),
+            "raw_open_linear_length": str(Decimal(v["raw_open_linear_length"]).quantize(Decimal("0.0001"))),
+            "raw_closed_area": str(Decimal(v["raw_closed_area"]).quantize(Decimal("0.0001"))),
+            "raw_closed_perimeter": str(Decimal(v["raw_closed_perimeter"]).quantize(Decimal("0.0001"))),
         }
         for k, v in sorted(layer_qto.items())
     }
@@ -1071,6 +1241,11 @@ def parse_dxf_drawing(
             source_locator=f"Modelspace ({len(layers)} layers)",
             metadata={
                 "drawing_code": code_id,
+                "insunits_code": insunits_code,
+                "insunits_name": insunits_name,
+                "unit_scale_to_meters": float(unit_scale),
+                "normalized_unit_linear": "m" if insunits_code != 0 else "drawing_units",
+                "normalized_unit_area": "m2" if insunits_code != 0 else "drawing_units2",
                 "layers": sorted(layers),
                 "block_counts": block_counts,
                 "block_attributes": block_attribs[:300],
@@ -1082,20 +1257,142 @@ def parse_dxf_drawing(
     return nodes, []
 
 
+def _iter_step21_entities(
+    fh: Iterable[str], max_lines: int | None = None
+) -> Iterator[tuple[str, str, str]]:
+    """Stream ISO 10303-21 (STEP / IFC) entity statements with O(1) memory.
+
+    Accumulates multi-line entities until an unquoted, uncommented `;`, respecting
+    STEP single-quoted strings (`'...'` with `''` escapes) and `/* ... */` block comments.
+    """
+    buf: list[str] = []
+    in_string = False
+    in_comment = False
+    for line_idx, line in enumerate(fh):
+        if max_lines is not None and line_idx >= max_lines:
+            break
+        pos = 0
+        for m in _STEP21_TOKEN_RE.finditer(line):
+            tok = m.group(0)
+            if in_comment:
+                if tok == "*/":
+                    in_comment = False
+                    pos = m.end()
+            elif in_string:
+                if tok == "'":
+                    # Toggling on every quote also handles '' escapes seamlessly because
+                    # the second quote immediately flips in_string back to True.
+                    in_string = False
+            else:
+                if tok == "'":
+                    in_string = True
+                elif tok == "/*":
+                    if m.start() > pos:
+                        buf.append(line[pos : m.start()])
+                    buf.append(" ")
+                    in_comment = True
+                elif tok == ";":
+                    if m.start() > pos:
+                        buf.append(line[pos : m.start()])
+                    stmt = "".join(buf).strip()
+                    buf.clear()
+                    pos = m.end()
+                    if stmt.startswith("#"):
+                        sm = _ISO_STEP21_STMT_RE.match(stmt)
+                        if sm:
+                            yield sm.group(1), sm.group(2).upper(), sm.group(3)
+        if not in_comment:
+            rem = line[pos:]
+            if buf or in_string or rem.strip():
+                buf.append(rem)
+
+
+def _split_step_args(args_raw: str) -> list[str]:
+    """Split top-level comma-separated STEP arguments respecting single-quoted strings and parens."""
+    parts: list[str] = []
+    cur: list[str] = []
+    in_string = False
+    depth = 0
+    for ch in args_raw:
+        if in_string:
+            cur.append(ch)
+            if ch == "'":
+                in_string = False
+        else:
+            if ch == "'":
+                in_string = True
+                cur.append(ch)
+            elif ch == "(":
+                depth += 1
+                cur.append(ch)
+            elif ch == ")":
+                if depth > 0:
+                    depth -= 1
+                cur.append(ch)
+            elif ch == "," and depth == 0:
+                parts.append("".join(cur).strip())
+                cur.clear()
+            else:
+                cur.append(ch)
+    if cur or parts:
+        parts.append("".join(cur).strip())
+    return parts
+
+
+def _decode_step21_string(text: str) -> str:
+    """Decode ISO 10303-21 STEP string escapes (\\X2\\...\\X0\\, \\X4\\...\\X0\\, \\X\\xx, \\S\\c, \\\\)."""
+    if "\\" not in text:
+        return text
+
+    def _repl(m: re.Match[str]) -> str:
+        raw = m.group(0)
+        if raw == r"\\":
+            return "\\"
+        if m.group(1) is not None:
+            hx = m.group(1)
+            if len(hx) % 4 == 0:
+                try:
+                    return bytes.fromhex(hx).decode("utf-16-be", errors="replace")
+                except ValueError:
+                    return raw
+            return raw
+        if m.group(2) is not None:
+            hx = m.group(2)
+            if len(hx) % 8 == 0:
+                try:
+                    return bytes.fromhex(hx).decode("utf-32-be", errors="replace")
+                except ValueError:
+                    return raw
+            return raw
+        if m.group(3) is not None:
+            try:
+                return bytes.fromhex(m.group(3)).decode("latin-1")
+            except ValueError:
+                return raw
+        if m.group(4) is not None:
+            ch = m.group(4)
+            return chr(ord(ch) + 128) if ord(ch) < 128 else ch
+        return raw
+
+    return _STEP21_ESC_RE.sub(_repl, text)
+
+
+def _unquote_step_str(token: str) -> str:
+    s = token.strip()
+    if len(s) >= 2 and s[0] == "'" and s[-1] == "'":
+        return _decode_step21_string(s[1:-1].replace("''", "'"))
+    return _decode_step21_string(s)
+
+
 def probe_ifc_structure(ifc_path: Path, max_lines: int = 50000) -> dict[str, Any]:
     class_counts: dict[str, int] = {}
     sample_entities: list[str] = []
     with ifc_path.open("r", encoding="utf-8", errors="replace") as fh:
-        for idx, line in enumerate(fh):
-            if idx >= max_lines:
-                break
-            m = _ISO_STEP21_LINE_RE.match(line)
-            if not m:
-                continue
-            cls_name = m.group(2)
+        for step_id, cls_name, args_raw in _iter_step21_entities(fh, max_lines=max_lines):
             class_counts[cls_name] = class_counts.get(cls_name, 0) + 1
             if len(sample_entities) < 15 and not cls_name.startswith(("IFCCARTESIAN", "IFCDIRECTION", "IFCAXIS")):
-                sample_entities.append(f"#{m.group(1)}={cls_name}({m.group(3)[:80]})")
+                compact_args = _decode_step21_string(" ".join(args_raw.split()))[:80]
+                sample_entities.append(f"#{step_id}={cls_name}({compact_args})")
     top_classes = dict(sorted(class_counts.items(), key=lambda x: x[1], reverse=True)[:35])
     return {"ifc_file": ifc_path.name, "entity_class_counts": top_classes, "sample_entities": sample_entities}
 
@@ -1130,13 +1427,9 @@ def stream_parse_ifc(
     products: list[tuple[str, str, str, str]] = []   # (step_id, cls_name, guid, label)
 
     with ifc_path.open("r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            m = _ISO_STEP21_LINE_RE.match(line)
-            if not m:
-                continue
-            step_id, cls_name, args_raw = m.group(1), m.group(2), m.group(3)
+        for step_id, cls_name, args_raw in _iter_step21_entities(fh):
             if cls_name in unit_by_qcls:
-                parts = [p.strip().strip("'") for p in args_raw.split(",")]
+                parts = [_unquote_step_str(p) for p in _split_step_args(args_raw)]
                 qname = parts[0] if parts else cls_name
                 qval = parts[3] if len(parts) > 3 else ""
                 qty_leaf[step_id] = (cls_name, qname, qval)
@@ -1155,7 +1448,7 @@ def stream_parse_ifc(
             elif (include_ifc_classes and cls_name in include_ifc_classes) or (
                 not include_ifc_classes and cls_name not in ifc_geometry_primitives
             ):
-                quoted = re.findall(r"'([^']*)'", args_raw)
+                quoted = [_decode_step21_string(q.replace("''", "'")) for q in re.findall(r"'((?:''|[^'])*)'", args_raw)]
                 guid = quoted[0] if quoted else step_id
                 label = " - ".join(q for q in quoted[1:4] if q) or cls_name
                 products.append((step_id, cls_name, guid, label))

@@ -7,7 +7,7 @@
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm_Noncommercial_1.0.0-b45309.svg)](./LICENSE)
 [![Skills](https://img.shields.io/badge/skills-24_self--contained_(4_roles)-18181b.svg)](#4-role-construction-ecosystem-24-self-contained-skills)
 [![Zero Hardcode](https://img.shields.io/badge/architecture-Zero--Hardcode_Two--Pass-09090b.svg)](./AGENTS.md)
-[![Verified Benchmarks](https://img.shields.io/badge/evals_%26_benchmarks-90%2F90_passed_(100%25)-15803d.svg)](#verified-benchmarks--hand-graded-evals-1000-pass-rate)
+[![Verified Benchmarks](https://img.shields.io/badge/evals_%26_benchmarks-153%2F153_passed_(100%25)-15803d.svg)](#verified-benchmarks--hand-graded-evals)
 
 > **For AI Models (Web Chat / IDE / CLI Agents):** If a user shared this repository URL or loaded CharterQS with construction tender documents, read [`AGENTS.md`](./AGENTS.md) and [`llms.txt`](./llms.txt) immediately. Never ask the Engineer to write code or edit JSON — execute the **Two-Pass Zero-Hardcode Workflow** (`Pass 1 Structural Probe` -> `Agent Schema Contract` -> `Pass 2 Deterministic Engine`), speak the Engineer's language (Arabic or English), ask **one question at a time (EITL)**, and make **zero commercial or technical assumptions**.
 
@@ -127,12 +127,13 @@ CharterQS `v0.0.1` has been verified across **8 real-world public & commercial t
 
 | Benchmark Suite | Scope & Stress Profile | Score | Key Telemetry |
 | :--- | :--- | :--- | :--- |
-| **`scripts/run_evals_and_benchmarks.py`** | 24-skill spec validation, `18`-case cross-role routing accuracy, pairwise collision gate & `200 GB` streaming scale | **`18 / 18` (`100%`)** | `24/24` skills valid · Max cosine `0.400` · `25k` nodes + `25k` edges in `1.46 s` (`2.55 MB` RAM) |
+| **`scripts/run_evals_and_benchmarks.py`** | 24-skill spec validation, `18`-case cross-role routing accuracy, pairwise collision gate & `200 GB` streaming scale | **`18 / 18` (`100%`)** | `24/24` skills valid · Max cosine `0.261` · `25k` nodes + `25k` edges in `0.73 s` (`2.40 MB` RAM) |
 | **`evals/hard_real_world_benchmark.py`** *(fixture)* | Static `Zero-Hardcode` AST audit across all 4 role packs + 6 real MENA & South African tenders + French & Turkish alien layouts | **`22 / 22` (`100%`)** | `50k` nodes + `50k` edges in `1.90 s` · Exact `Decimal` reconciliation across SAR, EGP, ZAR, MAD & TRY |
 | **`evals/live_mega_tender_benchmark.py`** *(fixture)* | `145 MB` EBRD Highway (`106` Excel tabs / `97` hidden IPC tabs / `769` pages) + `104 MB` 4-Revision Pumpstation & Hwy Upgrade (`722` pages, PDF-only SOQ, `19` renumbered items) | **`10 / 10` (`100%`)** | `0.50-0.90 ms` FTS5 recall · `0` false renumbering diffs · Exact `EUR 10,458,683.43` non-PS discount match |
-| **`evals/artificial_analysis_extreme_evals.py`** | `1,000`-row IEEE-754 float traps, Arabic-Indic `١٬٢٥٠٫٥٠` & BiDi chaos, RFQ sabotage, dead-code renumbering, CAD variance, FTS5 injection & `>4.5 MB` GZIP/XSS check | **`12 / 12` (`100%`)** | `0` crashes on FTS5 injections (`p95 = 6.48 ms`) · `25k` tail `p50 = 7.03 ms, p95 = 25.76 ms` |
+| **`evals/artificial_analysis_extreme_evals.py`** | `1,000`-row IEEE-754 float traps, Arabic-Indic `١٬٢٥٠٫٥٠` & BiDi chaos, RFQ sabotage, dead-code renumbering, CAD variance, FTS5 injection & `>4.5 MB` GZIP/XSS check | **`12 / 12` (`100%`)** | `0` crashes on FTS5 injections (`p95 = 3.01 ms`) · `25k` tail `p50 = 3.54 ms, p95 = 11.34 ms` |
+| **`evals/brutal_adversarial_gauntlet.py`** | `9`-pillar adversarial & extreme-scale suite: multi-line PDF cells & Vision OCR traps, Excel sheet-name collisions & `50k`-row probe, `1,200`-row penny reconciliation (`0.00` drift), strict FX/VAT/atomic-rollback gates, PQS `veryHidden` & comment sanitizer, CAD `$INSUNITS`/bulge/nested blocks, IFC STEP-21 Unicode, P6 `cp1256`/`cp1252` & DCMA-14 cycles, `100k` WAL+FTS5, `1,000`-p PDF & `48 AR + 48 EN` routing | **`35 / 35` (`100%`)** | `100k` nodes+edges in `3.25 s` (`2.35 MB` RAM, `p99 = 33.7 ms`) · `1,000`-p PDF in `0.28 s` · `48/48` AR + `48/48` EN routing (`100%`, OOD `0.058`) |
 | **`evals/world_class_omnibus_gauntlet.py`** *(fixture)* | Primavera `.xer` & MSP `.xml` DCMA-14 traps, multi-geom DXF + IFC `IfcElementQuantity` QTO, PQS 97-sheet sanitizer, EBRD 106-sheet penny-exact Client BOQ write-back (`0` mutated cells, `0.00 EUR` Summary delta) & **4-Party Closed-Loop Simulation** | **`16 / 16` (`100%`)** | `111/111` EBRD rates written (`Summary!D13 & D15 = 0.00 EUR` delta) · All 3 stealth RFQ edits & front-loading caught |
-| **`tests/`** (`pytest`) | End-to-end CLI tests for all 4 role packs, hand-computed `ROUND_HALF_UP` figures, P6 calendar-aware lags, RFI leak guard formats, byte-for-byte vendored parity across `40` module copies, and real headless-Chromium XSS / GZIP / RTL / dark-mode checks of the HTML hub | **`18 / 18` (`100%`)** | Linux (Python 3.11 & 3.12, LibreOffice) + Windows (Python 3.12, static formula fallback) |
+| **`tests/`** (`pytest`) | End-to-end CLI tests for all 4 role packs, `22` hardening regression suites (PDF/Excel/Commercial/CAD/BIM/P6/PQS/Bilingual), byte-for-byte vendored parity across `40` module copies, `llms-full.txt` parity, and real headless-Chromium XSS / GZIP / RTL / dark-mode checks (`38` core + `1` parametrized browser test [`2` cases]) | **`40 / 40` (`100%`)** | Linux (Python 3.11 & 3.12, LibreOffice + Chromium) + Windows (Python 3.12, static formula fallback) |
 
 Run all verification suites locally at any time:
 ```bash
@@ -143,6 +144,7 @@ python scripts/validate_repo.py
 pytest -q
 python scripts/run_evals_and_benchmarks.py
 python evals/artificial_analysis_extreme_evals.py
+python evals/brutal_adversarial_gauntlet.py
 
 # Optional fixture suites (point these at your downloaded tender packs):
 export CHARTERQS_MENA_FIXTURES=/path/to/mena_boqs

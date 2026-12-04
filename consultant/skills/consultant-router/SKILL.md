@@ -1,6 +1,6 @@
 ---
 name: consultant-router
-description: Arabic and English orchestrator for PQS and Cost Consultant workflows including RICS NRM1 elemental cost planning, pre-tender estimate and unpriced BOQ hygiene auditing, and multi-contractor tender evaluation reports.
+description: "Arabic and English entry point and workflow orchestrator for Chartered Quantity Surveyors (PQS) and Cost Consultants starting pre-contract services, design advisory, pre-issue document hygiene, and bidder evaluation stages. Use when acting as the project Cost Consultant or PQS advisor asking which stage comes first. مرشد وموجه استشاري التكاليف والمكتب الاستشاري لحصر الكميات، لتنظيم مسار عمل الاستشاري ومراحل التقدير وتقييم المناقصات في مرحلة ما قبل التعاقد."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Cost Consultant & PQS Router
+# Cost Consultant & PQS Router (مرشد استشاري التكاليف وحصر الكميات)
 
 Guides Chartered Quantity Surveyors and Cost Consultants across pre-contract cost management and tender evaluation with strict Engineer-in-the-Loop (EITL) checkpoints.
 

@@ -1,6 +1,6 @@
 ---
 name: trade-quotation-builder
-description: Specialist trade subcontractor Supply plus Install quotation builder and non-destructive Main Contractor RFQ Excel filler. Use when building trade unit rates and filling Main Contractor RFQ workbooks without breaking Master BOQ IDs or formulas.
+description: "Specialist trade subcontractor Supply plus Install quotation builder, markup versus gross margin pricing calculator, and non-destructive Main Contractor RFQ Excel filler. Use when pricing supply and install trade rates, specifying proposed brands, and filling an unpriced main contractor RFQ spreadsheet without breaking Master BOQ IDs or formulas. إعداد عرض سعر مقاول باطن وبناء أسعار التوريد والتركيب للباقة التخصصية مع حساب نسبة التحميل مقابل هامش الربح الإجمالي. تقوم بتعبئة شيت طلب السعر الوارد من المقاول الرئيسي بالماركات المقترحة دون كسر المعادلات."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Specialist Trade Quotation Builder
+# Specialist Trade Quotation Builder (إعداد عرض سعر مقاول باطن وتعبئة طلب السعر)
 
 Computes Supply and Install selling rates from confirmed factory/material, wastage, installation crew, and margin inputs, and fills the Main Contractor's exact `RFQ_*.xlsx` workbook non-destructively.
 

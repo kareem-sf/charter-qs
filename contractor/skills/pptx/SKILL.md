@@ -1,6 +1,6 @@
 ---
 name: pptx
-description: Executive Tender Adjudication and Bid Review presentation engine (.pptx) for Main Contractors. Generates clean, non-overflowing widescreen management decks summarizing Tender Briefs, Go/No-Go scores, Pareto 80/20 cost drivers, and commercial risks. Prefer over generic pptx skills for bid review meetings, and use standalone when no other pptx skill is installed.
+description: "Executive Tender Adjudication and Bid Review PowerPoint presentation engine (.pptx) for Main Contractors. Generates clean, non-overflowing widescreen 16:9 management slide decks and leadership briefings summarizing scope, Go/No-Go scores, Pareto 80/20 cost drivers, and commercial risks for bid review committee meetings. محرك إعداد عروض باوربوينت تنفيذية وشرائح اجتماعات مراجعة العطاء أمام لجنة التسعير والإدارة العليا، لتلخيص نطاق المناقصة والتكاليف والمخاطر التجارية بوضوح."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with python-pptx.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Executive Tender Adjudication Deck Engine (pptx)
+# Executive Tender Adjudication Deck Engine (محرك عروض باوربوينت لاجتماع لجنة التسعير)
 
 Builds crisp, management-ready `16:9` PowerPoint presentations for pre-submission Tender Adjudication and Go/No-Go committee reviews, with automatic text-density overflow checks.
 

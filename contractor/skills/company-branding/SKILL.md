@@ -1,6 +1,6 @@
 ---
 name: company-branding
-description: Apply a Main Contractor's corporate visual identity (company name in Arabic and English, brand hex colors, typography, and confidential headers/footers) across generated RFQ workbooks, RFI logs, Dry Cost sheets, Word briefs, and tender presentations. Use when customizing deliverable branding for a construction company.
+description: "Configure and apply a construction company's corporate visual identity (company name in Arabic and English, custom brand hex colors, logo, typography, default currency, and confidential header or footer stamp taglines) across generated RFQ workbooks, RFI logs, Dry Cost sheets, and tender deliverables. تطبيق الهوية البصرية للشركة وتوحيد مظهر ملفات وشيتات المناقصة. تضيف اسم الشركة بالعربي والإنجليزي وتنسق الجداول بألوان العلامة التجارية مع ترويسة وتذييل سري."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Contractor Corporate Branding Engine
+# Contractor Corporate Branding Engine (محرك الهوية البصرية وتنسيق ملفات الشركة)
 
 Applies consistent corporate colors, fonts, and header/footer stamps across CharterQS deliverables based on the contractor's saved brand profile.
 

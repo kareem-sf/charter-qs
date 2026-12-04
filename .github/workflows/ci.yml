@@ -60,6 +60,9 @@ jobs:
       - name: Extreme & adversarial edge-case gauntlet
         run: python evals/artificial_analysis_extreme_evals.py
 
+      - name: Brutal adversarial & extreme-scale gauntlet (35 cases across 9 pillars)
+        run: python evals/brutal_adversarial_gauntlet.py
+
       - name: Optional real-tender benchmarks skip cleanly without fixtures
         run: |
           for f in evals/hard_real_world_benchmark.py evals/live_mega_tender_benchmark.py evals/world_class_omnibus_gauntlet.py; do
@@ -98,6 +101,9 @@ jobs:
 
       - name: Extreme & adversarial edge-case gauntlet
         run: python evals/artificial_analysis_extreme_evals.py
+
+      - name: Brutal adversarial & extreme-scale gauntlet (35 cases across 9 pillars)
+        run: python evals/brutal_adversarial_gauntlet.py
 
       - name: User-space install into a temporary profile
         shell: pwsh

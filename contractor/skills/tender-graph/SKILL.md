@@ -1,6 +1,6 @@
 ---
 name: tender-graph
-description: Build, version, query, and visualize a Zero-Hardcode Construction Tender Knowledge Graph (SQLite FTS5 + minimalist 6-tab offline tender-map.html Hub) from Excel or PDF BOQs, specs, CAD DXF/DWG drawings, BIM IFC models, contracts, addenda, RFIs, and quotes in any language or structure. Use when indexing any tender, tracking BOQ lifecycle readiness, diffing addenda, or rendering the interactive Project Intelligence Hub.
+description: "Build, version, search, and visualize a Construction Tender Knowledge Graph (SQLite FTS5 + offline interactive tender-map.html Hub) from Excel or PDF BOQs, specs, CAD DXF/DWG, BIM IFC, Primavera P6 or MS Project schedules, and addenda. Use when indexing tender folders, comparing what changed in Addendum revisions vs baseline tender, diffing added or modified items, flagging stale packages, or rendering a visual project dashboard. بناء خريطة المناقصة التفاعلية وقاعدة معرفة المشروع وفهرسة مستندات العطاء وربط المقايسة باللوحات والبرنامج الزمني. تُستخدم لمقارنة الملاحق والتعديلات ورصد فروقات البنود والكميات وتحديد الباقات المتأثرة."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber, ezdxf, shapely, python-docx.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Tender Graph (Versioned Zero-Hardcode Project Intelligence Hub)
+# Tender Graph (خريطة المناقصة التفاعلية ومقارنة الملاحق)
 
 Transforms any construction tender (regardless of language, country, Excel/PDF BOQ layout, or drawing numbering system) into an untruncated SQLite WAL + External-Content FTS5 knowledge graph (`tender_graph.db`) with Git-style Addendum versioning (`REV-00` -> `REV-01+`) and a clean, minimalist 6-tab offline Project Intelligence Hub (`tender-map.html`).
 

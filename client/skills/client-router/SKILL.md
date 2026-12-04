@@ -1,6 +1,6 @@
 ---
 name: client-router
-description: Arabic and English orchestrator for Employer, Owner, and Real-Estate Developer commercial governance including development CapEx drawdown S-curves and tender award board governance audits.
+description: "Arabic and English entry point and governance roadmap orchestrator for Project Owners, Employers, Employer Representatives, and Real-Estate Developers overseeing capital investment planning and executive contract sign-off. Use when acting on the client or owner side deciding which developer workflow to start. مرشد وموجه المالك ورب العمل والمطور العقاري وصاحب المشروع، لتنظيم مسار الحوكمة وإدارة الميزانيات والعقود وقرارات التطوير."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Employer & Developer Commercial Router
+# Employer & Developer Commercial Router (مرشد المالك والمطور العقاري)
 
 Guides Owners, Employers, and Development Managers across project CapEx budgeting, funding drawdown schedules, and contract award sign-off.
 

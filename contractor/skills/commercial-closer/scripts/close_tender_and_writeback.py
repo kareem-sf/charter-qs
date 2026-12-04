@@ -214,6 +214,174 @@ def close_commercial_bid(
             "selling_amount": sell_ext,
         })
 
+    # Deterministic penny-reconciliation pass: close 2-dp rate rounding drift against target_measured_selling_sum
+    # while keeping rates >= 0.00 and rates_for_writeback / selling_schedule 100% consistent with ROUND_HALF_UP(qty * rate, 2).
+    penny = Decimal("0.01")
+    zero = Decimal("0.00")
+
+    def _quant(val: Decimal) -> Decimal:
+        return val.quantize(penny, rounding=ROUND_HALF_UP)
+
+    reconcile_candidates: list[tuple[int, str, Decimal, Decimal]] = []
+    for s_idx, entry in enumerate(selling_schedule):
+        if str(entry.get("row_kind") or "MEASURED_ITEM").upper() != "MEASURED_ITEM":
+            continue
+        q_val = to_decimal(entry.get("quantity")) or Decimal("0")
+        dr_val = to_decimal(entry.get("dry_unit_rate")) or Decimal("0")
+        if q_val > Decimal("0") and dr_val > Decimal("0"):
+            reconcile_candidates.append((s_idx, str(entry["master_boq_id"]), q_val, entry["dry_amount"]))
+
+    # Deterministic order: largest qty first (ties broken by largest dry_amount, then master_boq_id)
+    # so large-step items absorb bulk drift first and small/fractional-qty items close the final pennies to 0.00.
+    reconcile_candidates.sort(key=lambda t: (-t[2], -t[3], t[1]))
+    adj_counts: dict[int, int] = {c[0]: 0 for c in reconcile_candidates}
+
+    def _apply_rate_delta(s_idx: int, mid: str, q_val: Decimal, rate_delta: Decimal) -> Decimal:
+        cur_rate: Decimal = selling_schedule[s_idx]["selling_unit_rate"]
+        cur_ext: Decimal = selling_schedule[s_idx]["selling_amount"]
+        new_rate = cur_rate + rate_delta
+        new_ext = _quant(q_val * new_rate)
+        selling_schedule[s_idx]["selling_unit_rate"] = new_rate
+        selling_schedule[s_idx]["selling_amount"] = new_ext
+        rates_for_writeback[mid] = new_rate
+        adj_counts[s_idx] += 1
+        return new_ext - cur_ext
+
+    delta = target_measured_selling_sum - rounded_measured_selling_sum
+
+    # Pass 1: iterative no-overshoot +/-0.01 sweeps (each round touches any item at most once to keep adjustments spread thinly)
+    for _ in range(200):
+        if delta == zero:
+            break
+        made_progress = False
+        for s_idx, mid, q_val, _dry_amt in reconcile_candidates:
+            if delta == zero:
+                break
+            step = penny if delta > zero else -penny
+            cur_rate = selling_schedule[s_idx]["selling_unit_rate"]
+            new_rate = cur_rate + step
+            if new_rate < zero:
+                continue
+            cur_ext = selling_schedule[s_idx]["selling_amount"]
+            new_ext = _quant(q_val * new_rate)
+            actual_change = new_ext - cur_ext
+            if delta > zero:
+                if zero < actual_change <= delta:
+                    delta -= _apply_rate_delta(s_idx, mid, q_val, step)
+                    made_progress = True
+            else:
+                if delta <= actual_change < zero:
+                    delta -= _apply_rate_delta(s_idx, mid, q_val, step)
+                    made_progress = True
+        if not made_progress:
+            break
+
+    # Pass 1b: if small fractional-qty items (< 0.5) had 0.00 extension change on a single +/-0.01 step,
+    # try minimal multi-cent step (just enough to move extension by 0.01 without overshooting delta).
+    if delta != zero:
+        small_qty_candidates = [c for c in reconcile_candidates if c[2] < Decimal("0.5")]
+        for _ in range(50):
+            if delta == zero or not small_qty_candidates:
+                break
+            best_move: tuple[int, int, str, Decimal, Decimal, int] | None = None
+            sign = 1 if delta > zero else -1
+            for s_idx, mid, q_val, _dry_amt in small_qty_candidates:
+                cur_rate = selling_schedule[s_idx]["selling_unit_rate"]
+                cur_ext = selling_schedule[s_idx]["selling_amount"]
+                max_k = min(100, int((Decimal("0.015") / q_val)) + 2)
+                for k in range(2, max_k + 1):
+                    rate_delta = penny * (sign * k)
+                    new_rate = cur_rate + rate_delta
+                    if new_rate < zero:
+                        break
+                    actual_change = _quant(q_val * new_rate) - cur_ext
+                    if (delta > zero and zero < actual_change <= delta) or (delta < zero and delta <= actual_change < zero):
+                        cand_key = (adj_counts[s_idx], k)
+                        if best_move is None or cand_key < (best_move[0], best_move[1]):
+                            best_move = (adj_counts[s_idx], k, mid, q_val, rate_delta, s_idx)
+                        break
+            if best_move is None:
+                break
+            _, _, mid, q_val, rate_delta, s_idx = best_move
+            delta -= _apply_rate_delta(s_idx, mid, q_val, rate_delta)
+
+    # Pass 2: 2-item opposite-sign pair closing (e.g. +0.10 on qty=10 and -0.07 on qty=7 closes delta=+0.03 to 0.00)
+    for _ in range(20):
+        if delta == zero or len(reconcile_candidates) < 2:
+            break
+        plus_reps: dict[Decimal, list[tuple[int, str, Decimal]]] = {}
+        minus_reps: dict[Decimal, list[tuple[int, str, Decimal]]] = {}
+        # Prefer least-adjusted, largest dry_amount items as representatives per distinct step size
+        ordered_for_pairs = sorted(reconcile_candidates, key=lambda t: (adj_counts[t[0]], -t[3], t[1]))
+        for s_idx, mid, q_val, _dry_amt in ordered_for_pairs:
+            cur_rate = selling_schedule[s_idx]["selling_unit_rate"]
+            cur_ext = selling_schedule[s_idx]["selling_amount"]
+            dp = _quant(q_val * (cur_rate + penny)) - cur_ext
+            if dp > zero:
+                reps = plus_reps.setdefault(dp, [])
+                if len(reps) < 2:
+                    reps.append((s_idx, mid, q_val))
+            if cur_rate >= penny:
+                dm = _quant(q_val * (cur_rate - penny)) - cur_ext
+                if dm < zero:
+                    reps = minus_reps.setdefault(dm, [])
+                    if len(reps) < 2:
+                        reps.append((s_idx, mid, q_val))
+
+        best_pair: tuple[Decimal, Decimal, tuple[int, str, Decimal], tuple[int, str, Decimal]] | None = None
+        cur_abs = abs(delta)
+        for dp, p_list in plus_reps.items():
+            for dm, m_list in minus_reps.items():
+                net = dp + dm
+                new_abs = abs(delta - net)
+                if new_abs < cur_abs:
+                    chosen_p = p_list[0]
+                    chosen_m = next((m for m in m_list if m[0] != chosen_p[0]), None)
+                    if chosen_m is None and len(p_list) > 1:
+                        chosen_p = p_list[1]
+                        chosen_m = m_list[0]
+                    if chosen_m is None:
+                        continue
+                    score = (new_abs, abs(dp) + abs(dm))
+                    if best_pair is None or score < (best_pair[0], best_pair[1]):
+                        best_pair = (new_abs, abs(dp) + abs(dm), chosen_p, chosen_m)
+        if best_pair is None:
+            break
+        _, _, (p_idx, p_mid, p_q), (m_idx, m_mid, m_q) = best_pair
+        delta -= _apply_rate_delta(p_idx, p_mid, p_q, penny)
+        delta -= _apply_rate_delta(m_idx, m_mid, m_q, -penny)
+
+    # Pass 3: single-item strict-improvement overshoot step if any residual drift can still be strictly reduced
+    for _ in range(5):
+        if delta == zero:
+            break
+        step = penny if delta > zero else -penny
+        cur_abs = abs(delta)
+        best_single: tuple[Decimal, int, int, str, Decimal] | None = None
+        for s_idx, mid, q_val, _dry_amt in reconcile_candidates:
+            cur_rate = selling_schedule[s_idx]["selling_unit_rate"]
+            new_rate = cur_rate + step
+            if new_rate < zero:
+                continue
+            actual_change = _quant(q_val * new_rate) - selling_schedule[s_idx]["selling_amount"]
+            new_abs = abs(delta - actual_change)
+            if new_abs < cur_abs:
+                cand = (new_abs, adj_counts[s_idx], s_idx, mid, q_val)
+                if best_single is None or (cand[0], cand[1]) < (best_single[0], best_single[1]):
+                    best_single = cand
+        if best_single is None:
+            break
+        _, _, s_idx, mid, q_val = best_single
+        delta -= _apply_rate_delta(s_idx, mid, q_val, step)
+
+    rounded_measured_selling_sum = sum(
+        (
+            entry["selling_amount"]
+            for entry in selling_schedule
+            if str(entry.get("row_kind") or "MEASURED_ITEM").upper() == "MEASURED_ITEM"
+        ),
+        Decimal("0.00"),
+    )
     rounding_variance = rounded_measured_selling_sum - target_measured_selling_sum
     final_tender_sum_incl_ps = rounded_measured_selling_sum + prov_sum_total
 

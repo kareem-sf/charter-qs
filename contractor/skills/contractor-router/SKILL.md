@@ -1,6 +1,6 @@
 ---
 name: contractor-router
-description: Plain-language Arabic and English orchestrator for Main Contractor construction tendering and quantity surveying workflows. Use when an engineer uploads tender files, pastes the CharterQS repository link, asks where to start on a new tender, or describes a tendering task in everyday construction language without naming a specific skill.
+description: "Plain-language Arabic and English entry point and workflow orchestrator for Main Contractor and general contractor construction tendering. Use when an estimator uploads a new tender folder or mixed project files, pastes the CharterQS link, asks where to start or how to begin a bid, or describes a tendering task in everyday language. مرشد وموجه مناقصات المقاول الرئيسي والمكتب الفني. يُستخدم عند استلام أو رفع ملفات مشروع أو مناقصة جديدة، أو عندما يسأل المهندس من أين أبدأ وما هي خطوات دراسة العطاء والتسعير من البداية."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
@@ -9,7 +9,7 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Contractor Tendering Router
+# Contractor Tendering Router (مرشد مناقصات المقاول الرئيسي)
 
 Guides tendering, estimation, and procurement engineers smoothly across the Main Contractor tendering lifecycle without requiring technical commands or CLI knowledge.
 
