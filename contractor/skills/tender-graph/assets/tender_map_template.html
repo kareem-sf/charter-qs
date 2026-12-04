@@ -1,0 +1,2087 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CharterQS — Project Intelligence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* CharterQS Minimalist Monochrome Design Tokens */
+  :root {
+    --bg: #fafafa;
+    --surface: #ffffff;
+    --subtle: #f4f4f5;
+    --hover: #f4f4f5;
+    --border: #e4e4e7;
+    --border-strong: #d4d4d8;
+    --ink: #09090b;
+    --ink-2: #52525b;
+    --ink-3: #71717a;
+    --accent: #18181b;
+    --accent-fg: #ffffff;
+    --pos: #15803d;
+    --pos-bg: #f0fdf4;
+    --neg: #b91c1c;
+    --neg-bg: #fef2f2;
+    --mod: #a16207;
+    --mod-bg: #fefce8;
+    --mark: #fef08a;
+    --font-sans: "Inter", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "Cascadia Mono", "Liberation Mono", Menlo, monospace;
+    --radius: 8px;
+    --radius-sm: 5px;
+  }
+  [data-theme="dark"] {
+    --bg: #09090b;
+    --surface: #111113;
+    --subtle: #18181b;
+    --hover: #1c1c20;
+    --border: #27272a;
+    --border-strong: #3f3f46;
+    --ink: #fafafa;
+    --ink-2: #a1a1aa;
+    --ink-3: #71717a;
+    --accent: #fafafa;
+    --accent-fg: #09090b;
+    --pos: #4ade80;
+    --pos-bg: rgba(34, 197, 94, 0.12);
+    --neg: #f87171;
+    --neg-bg: rgba(239, 68, 68, 0.12);
+    --mod: #facc15;
+    --mod-bg: rgba(234, 179, 8, 0.12);
+    --mark: rgba(250, 204, 21, 0.28);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { overflow-x: clip; }
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 13px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  button, input, select { font-family: var(--font-sans); font-size: 12.5px; color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  mark { background: var(--mark); color: inherit; padding: 0 2px; border-radius: 2px; }
+  .mono { font-family: var(--font-mono); font-size: 11.5px; }
+  .tnum { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+  .num { text-align: end; font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; white-space: nowrap; }
+
+  /* Top Navigation Header */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    min-height: 54px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand-cluster { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-mark {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+  .proj-name {
+    font-weight: 600;
+    font-size: 13.5px;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 460px;
+  }
+
+  /* Global Search Input */
+  .search-wrap {
+    flex: 1;
+    min-width: 220px;
+    max-width: 480px;
+    position: relative;
+  }
+  .search-icon {
+    position: absolute;
+    inset-inline-start: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--ink-3);
+    pointer-events: none;
+  }
+  .search-input {
+    width: 100%;
+    height: 34px;
+    padding: 0 54px 0 32px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--subtle);
+    color: var(--ink);
+    font-size: 12.5px;
+    transition: border-color 0.15s, background-color 0.15s;
+  }
+  [dir="rtl"] .search-input { padding: 0 32px 0 54px; }
+  .search-input::placeholder { color: var(--ink-3); }
+  .search-input:focus { outline: none; border-color: var(--ink-2); background: var(--surface); }
+  .kbd-hint {
+    position: absolute;
+    inset-inline-end: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--ink-3);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 5px;
+    pointer-events: none;
+  }
+  .search-dropdown {
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    max-height: 440px;
+    overflow-y: auto;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+    z-index: 100;
+  }
+  .search-dropdown.open { display: block; }
+  .s-item { padding: 10px 14px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .s-item:last-child { border-bottom: none; }
+  .s-item:hover { background: var(--hover); }
+
+  /* Controls & Buttons */
+  .hdr-controls { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+  .ctrl-btn, .ctrl-select {
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--ink-2);
+    font-weight: 500;
+    font-size: 12px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .ctrl-select { max-width: 185px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ctrl-btn:hover, .ctrl-select:hover { background: var(--hover); color: var(--ink); border-color: var(--border-strong); }
+  .ctrl-btn-solid { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .ctrl-btn-solid:hover { opacity: 0.88; background: var(--accent); color: var(--accent-fg); }
+  .ctrl-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Quiet Monochrome Pills & Semantic Dots */
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 21px;
+    padding: 0 7px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--subtle);
+    color: var(--ink-2);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); flex-shrink: 0; }
+  .dot-pos { background: var(--pos); }
+  .dot-neg { background: var(--neg); }
+  .dot-mod { background: var(--mod); }
+  .text-pos { color: var(--pos); }
+  .text-neg { color: var(--neg); }
+  .text-mod { color: var(--mod); }
+
+  /* Sub-Navigation Bar */
+  .subnav {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    gap: 20px;
+    overflow-x: auto;
+  }
+  .nav-tab {
+    border: none;
+    background: none;
+    padding: 11px 0;
+    color: var(--ink-3);
+    font-weight: 500;
+    font-size: 12.8px;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: color 0.12s;
+  }
+  .nav-tab:hover { color: var(--ink); }
+  .nav-tab.active { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+  .nav-count { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
+  .nav-count.has-alert { color: var(--neg); font-weight: 600; }
+
+  /* Main Container */
+  .workspace { max-width: 1440px; margin: 0 auto; padding: 24px 24px 56px; }
+  .pane { display: none; flex-direction: column; gap: 24px; }
+  .pane.active { display: flex; }
+
+  /* Unified Surface Blocks (Zero Nested Card-in-Card) */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .panel-hdr {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .panel-title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .panel-desc { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+
+  /* Unified Horizontal Metric Strip (1px Hairline Grid) */
+  .metric-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .metric-cell { padding: 16px 18px; background: var(--surface); }
+  .m-label { font-size: 12px; color: var(--ink-3); font-weight: 500; }
+  .m-value { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); margin: 4px 0 2px; }
+  .m-meta { font-size: 11.5px; color: var(--ink-2); }
+
+  /* Callout Notice */
+  .notice {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-inline-start: 3px solid var(--neg);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  /* Segmented Lifecycle Bar */
+  .seg-bar {
+    height: 6px;
+    background: var(--subtle);
+    border-radius: 3px;
+    display: flex;
+    overflow: hidden;
+    gap: 2px;
+  }
+  .stage-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1px;
+    background: var(--border);
+    border-top: 1px solid var(--border);
+  }
+  .stage-item {
+    padding: 12px 16px;
+    background: var(--surface);
+    cursor: pointer;
+    transition: background-color 0.12s;
+  }
+  .stage-item:hover { background: var(--hover); }
+
+  /* Clean Architectural Data Tables */
+  .table-scroll { width: 100%; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; text-align: start; }
+  th {
+    padding: 10px 16px;
+    text-align: start;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink-3);
+    background: var(--subtle);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  th.num { text-align: end; }
+  td {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    font-size: 12.8px;
+    color: var(--ink);
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tr.row-link { cursor: pointer; transition: background-color 0.1s; }
+  tr.row-link:hover td { background: var(--hover); }
+
+  .item-crumb { font-size: 11.5px; color: var(--ink-3); margin-bottom: 3px; }
+  .item-prose { white-space: pre-wrap; word-break: break-word; max-width: 72ch; color: var(--ink); line-height: 1.55; }
+  .item-preamble {
+    margin-top: 8px;
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--border-strong);
+    font-size: 11.8px;
+    color: var(--ink-2);
+    white-space: pre-wrap;
+    max-width: 70ch;
+  }
+  .thin-prog { width: 100%; height: 4px; background: var(--subtle); border-radius: 2px; overflow: hidden; margin-top: 5px; }
+  .thin-prog > div { height: 100%; background: var(--ink); border-radius: 2px; }
+
+  /* Filter Strip */
+  .toolbar {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    background: var(--surface);
+  }
+  .toolbar input[type="text"], .toolbar select {
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--subtle);
+    color: var(--ink);
+    font-size: 12px;
+  }
+  .toolbar input[type="text"]:focus, .toolbar select:focus { outline: none; border-color: var(--ink-2); background: var(--surface); }
+
+  /* Matrix Interactive Cell */
+  td.m-slot { cursor: pointer; transition: background-color 0.12s; }
+  td.m-slot:hover { background: var(--hover); }
+  td.m-slot.m-active { background: var(--subtle); box-shadow: inset 0 -2px 0 var(--ink); }
+
+  /* Document Reader Split */
+  .reader-grid {
+    display: grid;
+    grid-template-columns: minmax(250px, 310px) minmax(0, 1fr);
+    min-height: 540px;
+  }
+  @media (max-width: 860px) { .reader-grid { grid-template-columns: 1fr; } }
+  .file-nav { border-inline-end: 1px solid var(--border); max-height: 700px; overflow-y: auto; }
+  .file-row {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background-color 0.1s;
+  }
+  .file-row:hover { background: var(--hover); }
+  .file-row.active { background: var(--subtle); box-shadow: inset 2px 0 0 var(--ink); }
+  [dir="rtl"] .file-row.active { box-shadow: inset -2px 0 0 var(--ink); }
+  .doc-right { display: flex; flex-direction: column; min-width: 0; }
+  .doc-stream { padding: 18px 22px; max-height: 640px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 18px; }
+  .doc-block { padding-bottom: 18px; border-bottom: 1px solid var(--border); }
+  .doc-block:last-child { border-bottom: none; }
+  .doc-pre {
+    margin-top: 8px;
+    padding: 12px 14px;
+    background: var(--subtle);
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 11.8px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--ink-2);
+  }
+
+  /* Diff Values */
+  .val-old { color: var(--neg); background: var(--neg-bg); text-decoration: line-through; padding: 1px 5px; border-radius: 3px; font-family: var(--font-mono); font-size: 11.5px; }
+  .val-new { color: var(--pos); background: var(--pos-bg); font-weight: 500; padding: 1px 5px; border-radius: 3px; font-family: var(--font-mono); font-size: 11.5px; }
+
+  /* 360° Slide-Over Dossier Sheet */
+  .backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(9, 9, 11, 0.35);
+    z-index: 90;
+  }
+  .backdrop.open { display: block; }
+  .sheet {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    inset-inline-end: 0;
+    width: min(640px, 94vw);
+    background: var(--surface);
+    border-inline-start: 1px solid var(--border);
+    box-shadow: -8px 0 32px rgba(0, 0, 0, 0.08);
+    z-index: 95;
+    display: flex;
+    flex-direction: column;
+    transform: translateX(102%);
+    transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  [dir="rtl"] .sheet { transform: translateX(-102%); }
+  .sheet.open { transform: translateX(0); }
+  .sheet-hdr {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .sheet-body { padding: 20px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 20px; }
+  .dl-table { width: 100%; border-top: 1px solid var(--border); }
+  .dl-row {
+    display: grid;
+    grid-template-columns: 155px minmax(0, 1fr);
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+    gap: 12px;
+  }
+  .dl-row dt { color: var(--ink-3); }
+  .dl-row dd { color: var(--ink); font-weight: 500; word-break: break-word; }
+  .rel-row {
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 6px;
+    transition: background-color 0.12s, border-color 0.12s;
+  }
+  .rel-row:hover { background: var(--hover); border-color: var(--border-strong); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand-cluster">
+    <span class="brand-mark">QS</span>
+    <span class="proj-name" id="hdr-project-title">CharterQS</span>
+    <span class="tag mono" id="hdr-rev-badge">REV-00</span>
+  </div>
+
+  <div class="search-wrap">
+    <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+    <input type="text" id="global-search" class="search-input"
+      placeholder="Search BOQ, specs, drawings, addenda..." autocomplete="off">
+    <span class="kbd-hint">⌘K</span>
+    <div class="search-dropdown" id="search-dropdown"></div>
+  </div>
+
+  <div class="hdr-controls">
+    <select id="global-rev-filter" class="ctrl-select" aria-label="Revision filter">
+      <option value="ALL" data-i18n="opt_all_revs">All revisions</option>
+    </select>
+    <button class="ctrl-btn" id="btn-lang" type="button">عربي</button>
+    <button class="ctrl-btn" id="btn-theme" type="button">Dark</button>
+  </div>
+</header>
+
+<nav class="subnav" aria-label="Workspace views">
+  <button class="nav-tab active" data-tab="overview" type="button">
+    <span data-i18n="t_overview">Overview & Tracking</span>
+  </button>
+  <button class="nav-tab" data-tab="matrix" type="button">
+    <span data-i18n="t_matrix">Connectivity Matrix</span>
+    <span class="nav-count" id="cnt-systems">0</span>
+  </button>
+  <button class="nav-tab" data-tab="boq" type="button">
+    <span data-i18n="t_boq">BOQ Explorer</span>
+    <span class="nav-count" id="cnt-boq">0</span>
+  </button>
+  <button class="nav-tab" data-tab="docs" type="button">
+    <span data-i18n="t_docs">Documents & Drawings</span>
+    <span class="nav-count" id="cnt-docs">0</span>
+  </button>
+  <button class="nav-tab" data-tab="procurement" type="button">
+    <span data-i18n="t_proc">Packages & RFIs</span>
+    <span class="nav-count" id="cnt-alerts">0</span>
+  </button>
+  <button class="nav-tab" data-tab="versions" type="button">
+    <span data-i18n="t_vers">Revisions & Diffs</span>
+    <span class="nav-count" id="cnt-diffs">0</span>
+  </button>
+</nav>
+
+<main class="workspace">
+  <!-- VIEW 1: OVERVIEW & TRACKING -->
+  <section class="pane active" id="pane-overview">
+    <div id="stale-pkg-banner"></div>
+    <div class="metric-strip" id="overview-kpis"></div>
+
+    <div class="panel">
+      <div class="panel-hdr">
+        <div>
+          <div class="panel-title" data-i18n="h_funnel">Tendering lifecycle progress</div>
+          <div class="panel-desc" data-i18n="d_funnel">Select any stage to filter the corresponding BOQ items</div>
+        </div>
+        <span class="tnum" id="funnel-pct-label" style="font-size:12px;color:var(--ink-2)"></span>
+      </div>
+      <div style="padding:14px 18px">
+        <div class="seg-bar" id="lifecycle-seg-bar"></div>
+      </div>
+      <div class="stage-list" id="tracking-funnel"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-hdr">
+        <div>
+          <div class="panel-title" data-i18n="h_sys_track">Systems coverage & readiness</div>
+          <div class="panel-desc" data-i18n="d_sys_track">Allocation progress, connected documents, QA flags, and addendum changes by discipline</div>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="th_sys">System / Discipline</th>
+              <th class="num" data-i18n="th_items">Items</th>
+              <th class="num" data-i18n="th_amt">Amount</th>
+              <th style="min-width:180px" data-i18n="th_alloc">Allocation</th>
+              <th data-i18n="th_linked">Linked Docs</th>
+              <th data-i18n="th_qa">QA</th>
+              <th data-i18n="th_addenda">Addenda</th>
+            </tr>
+          </thead>
+          <tbody id="sys-readiness-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 2: CONNECTIVITY MATRIX -->
+  <section class="pane" id="pane-matrix">
+    <div class="panel">
+      <div class="panel-hdr">
+        <div>
+          <div class="panel-title" data-i18n="h_matrix">System × Document connectivity matrix</div>
+          <div class="panel-desc" data-i18n="d_matrix">Select any intersection cell to inspect connected items, preambles, specifications, drawings, packages, and RFIs</div>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="th_m_sys">System Scope</th>
+              <th data-i18n="th_m_boq">BOQ Sections & Items</th>
+              <th data-i18n="th_m_pre">Preambles & Clauses</th>
+              <th data-i18n="th_m_spec">Specs & PDF Pages</th>
+              <th data-i18n="th_m_cad">Drawings & BIM</th>
+              <th data-i18n="th_m_pkg">Packages & Vendors</th>
+              <th data-i18n="th_m_rfi">RFIs & Deltas</th>
+            </tr>
+          </thead>
+          <tbody id="matrix-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel" id="matrix-drilldown-card" style="display:none">
+      <div class="panel-hdr">
+        <div class="panel-title" id="matrix-drill-title">Connected entities</div>
+        <button class="ctrl-btn" id="btn-close-drill" type="button" data-i18n="btn_close">Close</button>
+      </div>
+      <div style="padding:14px 18px" id="matrix-drill-list"></div>
+    </div>
+  </section>
+
+  <!-- VIEW 3: FULL BOQ EXPLORER -->
+  <section class="pane" id="pane-boq">
+    <div class="panel">
+      <div class="toolbar">
+        <input type="text" id="boq-search" placeholder="Filter descriptions, codes, formulas..." style="min-width:220px">
+        <select id="boq-sheet-filter"><option value="ALL" data-i18n="opt_all_sheets">All sheets / zones</option></select>
+        <select id="boq-disc-filter"><option value="ALL" data-i18n="opt_all_discs">All disciplines</option></select>
+        <select id="boq-stage-filter">
+          <option value="ALL" data-i18n="opt_all_stages">All stages</option>
+          <option value="UNASSIGNED" data-i18n="st_unassigned">Unassigned</option>
+          <option value="SELF_PERFORM_PENDING" data-i18n="st_self">Self-perform</option>
+          <option value="PACKAGED_RFQ" data-i18n="st_packaged">Packaged RFQ</option>
+          <option value="QUOTED" data-i18n="st_quoted">Quoted</option>
+          <option value="SUBMITTED_SELLING_RATE" data-i18n="st_submitted">Submitted Bid</option>
+          <option value="PRICED_DRY_COST" data-i18n="st_priced">Priced (Dry Cost)</option>
+          <option value="PROVISIONAL_SUM" data-i18n="st_prov">Provisional sums</option>
+          <option value="RATE_ONLY" data-i18n="st_ro">Rate-only</option>
+          <option value="SUPERSEDED" data-i18n="st_del">Deleted in addendum</option>
+        </select>
+        <select id="boq-change-filter">
+          <option value="ALL" data-i18n="opt_all_chg">All change states</option>
+          <option value="CHANGED_ANY" data-i18n="opt_chg_any">Changed in addendum</option>
+          <option value="ADDED" data-i18n="opt_chg_add">Added</option>
+          <option value="MODIFIED" data-i18n="opt_chg_mod">Modified</option>
+          <option value="DELETED" data-i18n="opt_chg_del">Deleted</option>
+        </select>
+        <select id="boq-qa-filter">
+          <option value="ALL" data-i18n="opt_all_qa">All QA states</option>
+          <option value="ANOMALY" data-i18n="opt_qa_anom">Flagged anomalies only</option>
+        </select>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-2);cursor:pointer">
+          <input type="checkbox" id="chk-show-preambles" checked> <span data-i18n="lbl_preambles">Preambles</span>
+        </label>
+        <span class="tnum" id="boq-filter-summary" style="margin-inline-start:auto;color:var(--ink-3);font-size:12px"></span>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="th_code">Code</th>
+              <th data-i18n="th_desc">Description & Context</th>
+              <th data-i18n="th_unit">Unit</th>
+              <th class="num" data-i18n="th_qty">Qty</th>
+              <th class="num" data-i18n="th_rate">Rate</th>
+              <th class="num" data-i18n="th_amt">Amount</th>
+              <th data-i18n="th_stage">Stage & Package</th>
+              <th class="num" data-i18n="th_links">Links</th>
+            </tr>
+          </thead>
+          <tbody id="boq-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="panel-hdr" style="border-top:1px solid var(--border);border-bottom:none" id="boq-pagination"></div>
+    </div>
+  </section>
+
+  <!-- VIEW 4: DOCUMENTS, PAGES & CAD/BIM READER -->
+  <section class="pane" id="pane-docs">
+    <div class="panel">
+      <div class="panel-hdr">
+        <div>
+          <div class="panel-title" id="reader-doc-title">Tender documents</div>
+          <div class="panel-desc" id="reader-doc-meta"></div>
+        </div>
+        <input type="text" id="reader-search" placeholder="Filter text or page inside selected file..."
+          style="height:32px;padding:0 10px;border:1px solid var(--border);border-radius:6px;background:var(--subtle);min-width:240px">
+      </div>
+      <div class="reader-grid">
+        <div class="file-nav" id="doc-files-list"></div>
+        <div class="doc-right">
+          <div class="doc-stream" id="reader-content-area"></div>
+          <div class="panel-hdr" style="border-top:1px solid var(--border);border-bottom:none" id="doc-pagination"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 5: PACKAGES, QUOTES, RFIs & SCANNED QUEUE -->
+  <section class="pane" id="pane-procurement">
+    <div class="panel">
+      <div class="panel-hdr">
+        <div>
+          <div class="panel-title" data-i18n="h_pkgs">Procurement packages & quotes</div>
+          <div class="panel-desc" data-i18n="d_pkgs">Subcontract & supply packages, assigned item counts, bidder status, and addendum sync</div>
+        </div>
+      </div>
+      <div id="packages-container"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-hdr">
+        <div>
+          <div class="panel-title" data-i18n="h_rfis">RFIs & workbook QA flags</div>
+          <div class="panel-desc" data-i18n="d_rfis">Technical clarifications, BOQ arithmetic anomalies, hardcoded summary values, and isolated hidden sheets</div>
+        </div>
+      </div>
+      <div id="rfis-anomalies-container"></div>
+    </div>
+
+    <div class="panel" id="scanned-panel">
+      <div class="panel-hdr">
+        <div>
+          <div class="panel-title" data-i18n="h_scan">Scanned documents & drawing volumes (Vision OCR queue)</div>
+          <div class="panel-desc" data-i18n="d_scan">Rasterized PDFs grouped by file requiring multimodal Vision inspection</div>
+        </div>
+      </div>
+      <div id="scanned-grouped-container"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-hdr">
+        <div class="panel-title" data-i18n="h_eitl">Confirmed Engineer-in-the-Loop (EITL) decisions</div>
+      </div>
+      <div id="eitl-container"></div>
+    </div>
+  </section>
+
+  <!-- VIEW 6: VERSIONING & ADDENDA DIFF -->
+  <section class="pane" id="pane-versions">
+    <div class="metric-strip" id="revisions-timeline"></div>
+
+    <div class="panel">
+      <div class="panel-hdr">
+        <div>
+          <div class="panel-title" data-i18n="h_vers">Revision & addendum changelog</div>
+          <div class="panel-desc" data-i18n="d_vers">Exact item-by-item and file-level deltas across tender revisions</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <select id="diff-rev-select" class="ctrl-select"><option value="ALL" data-i18n="opt_all_revs">All revisions</option></select>
+          <select id="diff-kind-select" class="ctrl-select">
+            <option value="ALL" data-i18n="dk_all">All change types</option>
+            <option value="STALE_PACKAGE_ALERT" data-i18n="dk_stale">Stale package alerts</option>
+            <option value="ADDED_ITEM" data-i18n="dk_add">Added items</option>
+            <option value="QTY_CHANGED" data-i18n="dk_qty">Quantity changes</option>
+            <option value="DESCRIPTION_CHANGED" data-i18n="dk_desc">Specification changes</option>
+            <option value="UNIT_CHANGED" data-i18n="dk_unit">Unit changes</option>
+            <option value="RATE_CHANGED" data-i18n="dk_rate">Rate changes</option>
+            <option value="DELETED_ITEM" data-i18n="dk_del">Deleted items</option>
+            <option value="NEW_FILE_UPLOADED" data-i18n="dk_file">Uploaded files</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="th_rev">Rev</th>
+              <th data-i18n="th_chg">Change</th>
+              <th data-i18n="th_ent">Entity</th>
+              <th data-i18n="th_before">Before</th>
+              <th data-i18n="th_after">After</th>
+              <th data-i18n="th_impact">Summary & Impact</th>
+            </tr>
+          </thead>
+          <tbody id="diffs-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 360° SLIDE-OVER DOSSIER SHEET -->
+<div class="backdrop" id="drawer-backdrop"></div>
+<aside class="sheet" id="dossier-drawer" aria-label="Entity details">
+  <div class="sheet-hdr">
+    <div style="display:flex;align-items:center;gap:8px;min-width:0">
+      <button class="ctrl-btn" id="btn-drawer-back" type="button" style="display:none" data-i18n="btn_back">← Back</button>
+      <span class="tag mono" id="drw-type-badge">ITEM</span>
+      <span class="mono" id="drw-id-label" style="color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+    </div>
+    <button class="ctrl-btn" id="btn-drawer-close" type="button" data-i18n="btn_close">Close</button>
+  </div>
+  <div class="sheet-body" id="drawer-body"></div>
+</aside>
+
+<script>
+__TENDER_GRAPH_PAYLOAD_SCRIPT__
+</script>
+<script>
+(function() {
+  let DATA = null;
+  let nodes = [], edges = [], revisions = [], diffs = [], manifest = [], eitl = [];
+  const nodeById = new Map();
+  const adjOut = new Map(), adjIn = new Map();
+  const diffsByEntity = new Map();
+  const revRank = new Map();
+  let searchDocs = [];
+  let drawerHistory = [];
+  let boqPage = 1;
+  const BOQ_PAGE_SIZE = 80;
+  let docPage = 1;
+  const DOC_PAGE_SIZE = 60;
+  let selectedDocFile = "";
+  let selectedGlobalRev = "ALL";
+  let curLang = "en";
+
+  const I18N = {
+    en: {
+      ph_global: "Search BOQ, specs, drawings, addenda...",
+      ph_boq: "Filter descriptions, codes, formulas...",
+      ph_reader: "Filter text or page inside selected file...",
+      opt_all_revs: "All revisions",
+      opt_all_sheets: "All sheets / zones",
+      opt_all_discs: "All disciplines",
+      opt_all_stages: "All stages",
+      opt_all_chg: "All change states",
+      opt_chg_any: "Changed in addendum",
+      opt_chg_add: "Added",
+      opt_chg_mod: "Modified",
+      opt_chg_del: "Deleted",
+      opt_all_qa: "All QA states",
+      opt_qa_anom: "Flagged anomalies only",
+      lbl_preambles: "Preambles",
+      t_overview: "Overview & Tracking",
+      t_matrix: "Connectivity Matrix",
+      t_boq: "BOQ Explorer",
+      t_docs: "Documents & Drawings",
+      t_proc: "Packages & RFIs",
+      t_vers: "Revisions & Diffs",
+      h_funnel: "Tendering lifecycle progress",
+      d_funnel: "Select any stage to filter the corresponding BOQ items",
+      h_sys_track: "Systems coverage & readiness",
+      d_sys_track: "Allocation progress, connected documents, QA flags, and addendum changes by discipline",
+      h_matrix: "System × Document connectivity matrix",
+      d_matrix: "Select any intersection cell to inspect connected items, preambles, specifications, drawings, packages, and RFIs",
+      h_pkgs: "Procurement packages & quotes",
+      d_pkgs: "Subcontract & supply packages, assigned item counts, bidder status, and addendum sync",
+      h_rfis: "RFIs & workbook QA flags",
+      d_rfis: "Technical clarifications, BOQ arithmetic anomalies, hardcoded summary values, and isolated hidden sheets",
+      h_scan: "Scanned documents & drawing volumes (Vision OCR queue)",
+      d_scan: "Rasterized PDFs grouped by file requiring multimodal Vision inspection",
+      h_eitl: "Confirmed Engineer-in-the-Loop (EITL) decisions",
+      h_vers: "Revision & addendum changelog",
+      d_vers: "Exact item-by-item and file-level deltas across tender revisions",
+      th_sys: "System / Discipline",
+      th_items: "Items",
+      th_amt: "Amount",
+      th_alloc: "Allocation",
+      th_linked: "Linked Docs",
+      th_qa: "QA",
+      th_addenda: "Addenda",
+      th_m_sys: "System Scope",
+      th_m_boq: "BOQ Sections & Items",
+      th_m_pre: "Preambles & Clauses",
+      th_m_spec: "Specs & PDF Pages",
+      th_m_cad: "Drawings & BIM",
+      th_m_pkg: "Packages & Vendors",
+      th_m_rfi: "RFIs & Deltas",
+      th_code: "Code",
+      th_desc: "Description & Context",
+      th_unit: "Unit",
+      th_qty: "Qty",
+      th_rate: "Rate",
+      th_stage: "Stage & Package",
+      th_links: "Links",
+      th_rev: "Rev",
+      th_chg: "Change",
+      th_ent: "Entity",
+      th_before: "Before",
+      th_after: "After",
+      th_impact: "Summary & Impact",
+      dk_all: "All change types",
+      dk_stale: "Stale package alerts",
+      dk_add: "Added items",
+      dk_qty: "Quantity changes",
+      dk_desc: "Specification changes",
+      dk_unit: "Unit changes",
+      dk_rate: "Rate changes",
+      dk_del: "Deleted items",
+      dk_file: "Uploaded files",
+      st_submitted: "Submitted Bid",
+      st_priced: "Priced",
+      st_quoted: "Quoted",
+      st_packaged: "Packaged RFQ",
+      st_self: "Self-perform",
+      st_prov: "Provisional",
+      st_ro: "Rate-only",
+      st_unassigned: "Unassigned",
+      st_del: "Deleted",
+      st_vision: "Needs Vision",
+      st_verified: "Verified",
+      st_open_rfi: "Open Flag",
+      kpi_boq: "Active BOQ items",
+      kpi_unpriced: "Unpriced client BOQ",
+      kpi_sum: "Sum",
+      kpi_alloc: "Scope allocation",
+      kpi_graph: "Graph connections",
+      kpi_docs: "Documents & pages",
+      kpi_flags: "Open flags & RFIs",
+      kpi_revs: "Revisions",
+      btn_close: "Close",
+      btn_back: "← Back",
+      btn_prev: "Previous",
+      btn_next: "Next",
+      btn_review_stale: "Review package diffs",
+      btn_open_reader: "Open in Reader",
+      lbl_clean: "Clean",
+      lbl_unpriced_short: "Unpriced",
+      lbl_synced: "Synced",
+      lbl_stale: "Stale — modified in addendum",
+      lbl_awaiting_quotes: "Awaiting quotes",
+      drw_full_text: "Full untruncated text",
+      drw_preamble: "Governing preamble / ref",
+      drw_changelog: "Revision changelog",
+      drw_connected: "Connected records"
+    },
+    ar: {
+      ph_global: "ابحث في المقايسة، المواصفات، المخططات، والملاحق...",
+      ph_boq: "تصفية الوصف، الأكواد، المعادلات...",
+      ph_reader: "تصفية النصوص أو رقم الصفحة داخل الملف...",
+      opt_all_revs: "جميع الإصدارات",
+      opt_all_sheets: "جميع الشيتات والمناطق",
+      opt_all_discs: "جميع التخصصات",
+      opt_all_stages: "جميع المراحل",
+      opt_all_chg: "جميع حالات التعديل",
+      opt_chg_any: "المعدل في الملاحق",
+      opt_chg_add: "مضاف",
+      opt_chg_mod: "معدل",
+      opt_chg_del: "محذوف",
+      opt_all_qa: "جميع حالات التدقيق",
+      opt_qa_anom: "الملاحظات المرصودة فقط",
+      lbl_preambles: "المقدمات الحاكمة",
+      t_overview: "نظرة عامة والتتبع",
+      t_matrix: "مصفوفة الترابط",
+      t_boq: "مستكشف المقايسة",
+      t_docs: "المستندات والمخططات",
+      t_proc: "الباكدجات والاستفسارات",
+      t_vers: "الإصدارات والملاحق",
+      h_funnel: "تقدم مراحل تسعير وتوزيع المقايسة",
+      d_funnel: "اضغط على أي مرحلة لتصفية البنود الخاصة بها مباشرة",
+      h_sys_track: "جاهزية الأنظمة وتغطية المستندات",
+      d_sys_track: "نسبة التوزيع على الباكدجات، المستندات المرتبطة، فحص الجودة، وتعديلات الملاحق لكل تخصص",
+      h_matrix: "مصفوفة ترابط الأنظمة والمستندات والمخططات",
+      d_matrix: "اضغط على أي خلية تقاطع لاستعراض البنود، المقدمات، المواصفات، المخططات، الباكدجات، والاستفسارات المرتبطة",
+      h_pkgs: "باكدجات المشتريات وعروض الأسعار",
+      d_pkgs: "مقاولو الباطن والتوريد، عدد البنود المربوطة، حالة العروض، وتزامن الملاحق",
+      h_rfis: "الاستفسارات الفنية وملاحظات تدقيق المقايسة",
+      d_rfis: "الاستفسارات، الأخطاء الحسابية، المبالغ الثابتة بدون معادلات، والشيتات المخفية المعزولة",
+      h_scan: "المستندات ومجلدات المخططات الممسوحة ضوئياً",
+      d_scan: "ملفات ومخططات مصورة مجمعة حسب الملف تحتاج فحص بصري",
+      h_eitl: "قرارات المهندس المعتمدة",
+      h_vers: "سجل الإصدارات وفروقات الملاحق",
+      d_vers: "تفاصيل الإضافات والتعديلات والحذف على مستوى البند والملف عبر الإصدارات",
+      th_sys: "النظام / التخصص",
+      th_items: "البنود",
+      th_amt: "الإجمالي",
+      th_alloc: "توزيع النطاق",
+      th_linked: "مستندات مرتبطة",
+      th_qa: "التدقيق",
+      th_addenda: "الملاحق",
+      th_m_sys: "نطاق النظام",
+      th_m_boq: "الأقسام والبنود",
+      th_m_pre: "المقدمات والشروط",
+      th_m_spec: "المواصفات والصفحات",
+      th_m_cad: "المخططات والبيم",
+      th_m_pkg: "الباكدجات والموردون",
+      th_m_rfi: "الاستفسارات والفروقات",
+      th_code: "الكود",
+      th_desc: "الوصف والسياق الموروث",
+      th_unit: "الوحدة",
+      th_qty: "الكمية",
+      th_rate: "الفئة",
+      th_stage: "المرحلة والباكدج",
+      th_links: "الروابط",
+      th_rev: "الإصدار",
+      th_chg: "التغيير",
+      th_ent: "العنصر",
+      th_before: "قبل",
+      th_after: "بعد",
+      th_impact: "الملخص والأثر",
+      dk_all: "جميع أنواع التعديلات",
+      dk_stale: "تنبيهات الباكدجات المتأثرة",
+      dk_add: "بنود مضافة",
+      dk_qty: "تعديل كميات",
+      dk_desc: "تعديل مواصفات",
+      dk_unit: "تعديل وحدات",
+      dk_rate: "تعديل فئات",
+      dk_del: "بنود محذوفة",
+      dk_file: "ملفات مرفوعة",
+      st_submitted: "سعر بيع نهائي",
+      st_priced: "مسعر تكلفة جافة",
+      st_quoted: "تم استلام عروض",
+      st_packaged: "موزع بباكدج",
+      st_self: "تنفيذ ذاتي",
+      st_prov: "مبلغ احتياطي",
+      st_ro: "فئة فقط",
+      st_unassigned: "غير موزع",
+      st_del: "محذوف بملحق",
+      st_vision: "يحتاج فحص بصري",
+      st_verified: "مفهرس",
+      st_open_rfi: "ملاحظة مفتوحة",
+      kpi_boq: "بنود المقايسة النشطة",
+      kpi_unpriced: "مقايسة طرح غير مسعرة",
+      kpi_sum: "الإجمالي",
+      kpi_alloc: "توزيع نطاق الأعمال",
+      kpi_graph: "روابط الشبكة الهندسية",
+      kpi_docs: "المستندات والصفحات",
+      kpi_flags: "الاستفسارات والملاحظات",
+      kpi_revs: "الإصدارات",
+      btn_close: "إغلاق",
+      btn_back: "رجوع ←",
+      btn_prev: "السابق",
+      btn_next: "التالي",
+      btn_review_stale: "مراجعة تعديلات الباكدجات",
+      btn_open_reader: "فتح في المستعرض",
+      lbl_clean: "سليم",
+      lbl_unpriced_short: "غير مسعر",
+      lbl_synced: "متزامن",
+      lbl_stale: "متأثر بملحق — يحتاج تحديث",
+      lbl_awaiting_quotes: "في انتظار العروض",
+      drw_full_text: "النص الكامل بدون اقتطاع",
+      drw_preamble: "المقدمة الحاكمة / المرجع",
+      drw_changelog: "سجل تعديلات الإصدارات",
+      drw_connected: "السجلات المرتبطة"
+    }
+  };
+
+  function tr(key) {
+    return (I18N[curLang] && I18N[curLang][key]) || I18N.en[key] || key;
+  }
+
+  function normText(s) {
+    if (!s) return "";
+    return String(s)
+      .toLowerCase()
+      .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+      .replace(/[أإآٱ]/g, "ا")
+      .replace(/ة/g, "ه")
+      .replace(/ى/g, "ي")
+      .replace(/ؤ/g, "و")
+      .replace(/ئ/g, "ي");
+  }
+  function esc(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+  function highlightText(raw, query) {
+    const safe = esc(raw);
+    if (!query || query.trim().length < 2) return safe;
+    const toks = query.trim().split(/\s+/).filter(t => t.length >= 2).slice(0, 5);
+    if (!toks.length) return safe;
+    let out = safe;
+    for (const t of toks) {
+      const escapedTok = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      try { out = out.replace(new RegExp(`(${escapedTok})`, "gi"), "<mark>$1</mark>"); } catch (_) {}
+    }
+    return out;
+  }
+  function parseMeta(n) {
+    if (n._meta) return n._meta;
+    try { n._meta = JSON.parse(n.metadata_json || "{}"); } catch (_) { n._meta = {}; }
+    return n._meta;
+  }
+  function fmtNum(v) {
+    if (v === null || v === undefined || v === "") return "—";
+    const num = Number(v);
+    if (Number.isNaN(num)) return esc(v);
+    return num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function stageTag(stage) {
+    const map = {
+      SUBMITTED_SELLING_RATE: ["dot-pos", "st_submitted"],
+      PRICED_DRY_COST: ["dot-pos", "st_priced"],
+      QUOTED: ["dot-pos", "st_quoted"],
+      PACKAGED_RFQ: ["", "st_packaged"],
+      SELF_PERFORM_PENDING: ["", "st_self"],
+      PROVISIONAL_SUM: ["dot-mod", "st_prov"],
+      RATE_ONLY: ["dot-neg", "st_ro"],
+      UNASSIGNED: ["", "st_unassigned"],
+      SUPERSEDED: ["dot-neg", "st_del"],
+      PENDING_VISION: ["dot-mod", "st_vision"],
+      VERIFIED: ["dot-pos", "st_verified"],
+      OPEN_RFI: ["dot-neg", "st_open_rfi"]
+    };
+    const [dotCls, tKey] = map[stage] || ["", null];
+    const lbl = tKey ? tr(tKey) : (stage || "Indexed");
+    return `<span class="tag"><span class="dot ${dotCls}"></span>${esc(lbl)}</span>`;
+  }
+  function revDeltaLabel(st, rev) {
+    if (!st || st === "BASELINE") return "";
+    if (st === "ADDED") return `<span class="mono text-pos">+${esc(rev)}</span>`;
+    if (st === "MODIFIED") return `<span class="mono text-mod">~${esc(rev)}</span>`;
+    if (st === "DELETED") return `<span class="mono text-neg">-${esc(rev)}</span>`;
+    return "";
+  }
+  function activeLinkCount(id) {
+    return (adjOut.get(id)?.length || 0) + (adjIn.get(id)?.length || 0);
+  }
+  function isVisibleAtSelectedRev(n) {
+    if (selectedGlobalRev === "ALL") return true;
+    const maxR = revRank.get(selectedGlobalRev) ?? 9999;
+    const seenR = revRank.get(n.first_seen_rev || "REV-00") ?? 0;
+    return seenR <= maxR;
+  }
+
+  async function boot() {
+    if (window.__CHARTER_DATA_RAW__) {
+      DATA = window.__CHARTER_DATA_RAW__;
+    } else if (window.__CHARTER_DATA_GZIP_B64__) {
+      const bin = Uint8Array.from(atob(window.__CHARTER_DATA_GZIP_B64__), c => c.charCodeAt(0));
+      const ds = new DecompressionStream("gzip");
+      DATA = JSON.parse(await new Response(new Response(bin).body.pipeThrough(ds)).text());
+    }
+    initApp();
+  }
+
+  function initApp() {
+    nodes = DATA.nodes || [];
+    edges = DATA.edges || [];
+    revisions = DATA.revisions || [];
+    diffs = DATA.revision_diffs || [];
+    manifest = DATA.file_manifest || [];
+    eitl = DATA.eitl_decisions || [];
+
+    revisions.forEach((r, idx) => revRank.set(r.revision_code, idx));
+    if (!revRank.has("REV-00")) revRank.set("REV-00", 0);
+
+    nodes.forEach(n => {
+      parseMeta(n);
+      nodeById.set(n.node_id, n);
+      adjOut.set(n.node_id, []);
+      adjIn.set(n.node_id, []);
+    });
+    edges.forEach(e => {
+      if (adjOut.has(e.source_id)) adjOut.get(e.source_id).push(e);
+      if (adjIn.has(e.target_id)) adjIn.get(e.target_id).push(e);
+    });
+    diffs.forEach(d => {
+      if (!diffsByEntity.has(d.entity_id)) diffsByEntity.set(d.entity_id, []);
+      diffsByEntity.get(d.entity_id).push(d);
+    });
+
+    searchDocs = nodes.map(n => {
+      const m = parseMeta(n);
+      const norm = normText(`${n.node_id} ${n.title} ${n.body} ${n.discipline} ${n.source_file} ${n.source_locator} ${n.package_code || ""} ${m.preamble || ""}`);
+      return { isDiff: false, norm, compact: norm.replace(/[-_./\s]+/g, ""), node: n };
+    });
+    diffs.forEach(d => {
+      const norm = normText(`${d.revision_code} ${d.diff_kind} ${d.entity_title} ${d.old_value} ${d.new_value} ${d.delta_summary} ${d.impact_alert}`);
+      searchDocs.push({ isDiff: true, norm, compact: norm.replace(/[-_./\s]+/g, ""), diff: d });
+    });
+
+    const pName = DATA.project_meta?.project_name || "CharterQS";
+    const titleEl = document.getElementById("hdr-project-title");
+    titleEl.textContent = pName;
+    titleEl.title = pName;
+    document.getElementById("hdr-rev-badge").textContent = DATA.project_meta?.latest_revision || "REV-00";
+
+    const revSel = document.getElementById("global-rev-filter");
+    const diffRevSel = document.getElementById("diff-rev-select");
+    revisions.forEach(r => {
+      revSel.insertAdjacentHTML("beforeend", `<option value="${esc(r.revision_code)}">${esc(r.revision_code)} — ${esc(r.revision_label)}</option>`);
+      diffRevSel.insertAdjacentHTML("beforeend", `<option value="${esc(r.revision_code)}">${esc(r.revision_code)} — ${esc(r.revision_label)}</option>`);
+    });
+
+    bindStaticListeners();
+    populateBOQFilters();
+    renderAllViews();
+  }
+
+  function renderAllViews() {
+    renderOverview();
+    renderMatrix();
+    renderBOQTable();
+    renderDocumentsPane();
+    renderProcurementAndRFIs();
+    renderVersionsPane();
+  }
+
+  function bindStaticListeners() {
+    document.querySelectorAll(".nav-tab").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+    document.getElementById("btn-lang").addEventListener("click", toggleLang);
+    document.getElementById("btn-theme").addEventListener("click", toggleTheme);
+    document.getElementById("btn-close-drill").addEventListener("click", () => {
+      document.getElementById("matrix-drilldown-card").style.display = "none";
+    });
+    document.getElementById("drawer-backdrop").addEventListener("click", closeDrawer);
+    document.getElementById("btn-drawer-close").addEventListener("click", closeDrawer);
+    document.getElementById("btn-drawer-back").addEventListener("click", drawerBack);
+
+    document.getElementById("global-rev-filter").addEventListener("change", e => {
+      selectedGlobalRev = e.target.value;
+      document.getElementById("hdr-rev-badge").textContent = selectedGlobalRev === "ALL" ? (DATA.project_meta?.latest_revision || "REV-00") : selectedGlobalRev;
+      document.getElementById("diff-rev-select").value = selectedGlobalRev;
+      boqPage = 1;
+      docPage = 1;
+      renderAllViews();
+    });
+
+    ["boq-search", "boq-sheet-filter", "boq-disc-filter", "boq-stage-filter", "boq-change-filter", "boq-qa-filter", "chk-show-preambles"].forEach(id => {
+      const el = document.getElementById(id);
+      el.addEventListener(el.tagName === "INPUT" && el.type === "text" ? "input" : "change", () => {
+        boqPage = 1;
+        renderBOQTable();
+      });
+    });
+    document.getElementById("reader-search").addEventListener("input", () => {
+      docPage = 1;
+      renderSelectedDocument();
+    });
+    document.getElementById("diff-rev-select").addEventListener("change", renderDiffTable);
+    document.getElementById("diff-kind-select").addEventListener("change", renderDiffTable);
+    setupGlobalSearch();
+  }
+
+  function switchTab(tabId) {
+    document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
+    document.querySelectorAll(".pane").forEach(p => p.classList.toggle("active", p.id === `pane-${tabId}`));
+  }
+
+  // ---------------- VIEW 1: OVERVIEW ----------------
+  function renderOverview() {
+    const boqActive = nodes.filter(n => n.node_type === "BOQ_ITEM" && n.change_status !== "DELETED" && isVisibleAtSelectedRev(n));
+    const totalVal = boqActive.reduce((a, n) => a + (Number(n.total_amount) || 0), 0);
+    const hasClientPrices = totalVal > 0.004;
+    const pricedCnt = boqActive.filter(n => ["SUBMITTED_SELLING_RATE", "PRICED_DRY_COST", "QUOTED", "PROVISIONAL_SUM"].includes(n.tracking_stage)).length;
+    const packagedCnt = boqActive.filter(n => ["SUBMITTED_SELLING_RATE", "PACKAGED_RFQ", "SELF_PERFORM_PENDING", "QUOTED", "PRICED_DRY_COST", "PROVISIONAL_SUM"].includes(n.tracking_stage)).length;
+    const pctPkg = boqActive.length ? Math.round((packagedCnt / boqActive.length) * 100) : 0;
+    const pctReady = boqActive.length ? Math.round((pricedCnt / boqActive.length) * 100) : 0;
+
+    const pages = nodes.filter(n => n.node_type === "DOCUMENT_PAGE" && isVisibleAtSelectedRev(n));
+    const scannedCnt = pages.filter(n => n.tracking_stage === "PENDING_VISION").length;
+    const drawingsCnt = nodes.filter(n => n.node_type === "DRAWING" && isVisibleAtSelectedRev(n)).length;
+    const anomaliesCnt = boqActive.filter(n => n.status_flag === "RFI_CONFLICT").length;
+    const rfiNodes = nodes.filter(n => n.node_type === "RFI" && isVisibleAtSelectedRev(n));
+    const stalePkgs = nodes.filter(n => n.node_type === "PACKAGE" && n.status_flag === "STALE_PACKAGE");
+    const sysNodes = nodes.filter(n => n.node_type === "SYSTEM_SCOPE");
+    const visManifest = manifest.filter(f => selectedGlobalRev === "ALL" || (revRank.get(f.last_revision || "REV-00") ?? 0) <= (revRank.get(selectedGlobalRev) ?? 9999));
+
+    document.getElementById("cnt-systems").textContent = sysNodes.length;
+    document.getElementById("cnt-boq").textContent = boqActive.length.toLocaleString();
+    document.getElementById("cnt-docs").textContent = visManifest.length;
+
+    // Alert badge strictly reflects actionable RFIs + BOQ anomalies + stale packages (never 500+ raw scanned pages!)
+    const actionableFlags = anomaliesCnt + rfiNodes.length + stalePkgs.length;
+    const alertEl = document.getElementById("cnt-alerts");
+    alertEl.textContent = actionableFlags;
+    alertEl.classList.toggle("has-alert", actionableFlags > 0);
+
+    const visDiffs = selectedGlobalRev === "ALL" ? diffs : diffs.filter(d => d.revision_code === selectedGlobalRev);
+    const diffEl = document.getElementById("cnt-diffs");
+    diffEl.textContent = visDiffs.length;
+    diffEl.classList.toggle("has-alert", visDiffs.length > 0);
+
+    const banner = document.getElementById("stale-pkg-banner");
+    if (stalePkgs.length > 0 && selectedGlobalRev === "ALL") {
+      const msgTitle = curLang === "ar"
+        ? `أثر الملاحق: تعديل نطاق ${stalePkgs.length} باكدج مشتريات صادر`
+        : `Addendum impact: ${stalePkgs.length} issued procurement package(s) modified`;
+      const msgSub = curLang === "ar"
+        ? `الباكدجات المتأثرة: <span class="mono">${stalePkgs.map(p => esc(p.package_code || p.title)).join(", ")}</span> — يلزم تحديث طلبات عروض الأسعار.`
+        : `Affected packages: <span class="mono">${stalePkgs.map(p => esc(p.package_code || p.title)).join(", ")}</span>. Scope quantities or items changed after packaging.`;
+      banner.innerHTML = `<div class="notice">
+        <div>
+          <div style="font-weight:600;color:var(--neg)">${msgTitle}</div>
+          <div style="font-size:12px;color:var(--ink-2);margin-top:2px">${msgSub}</div>
+        </div>
+        <button class="ctrl-btn ctrl-btn-solid" type="button" id="btn-jump-stale">${esc(tr("btn_review_stale"))}</button>
+      </div>`;
+      document.getElementById("btn-jump-stale").addEventListener("click", () => {
+        switchTab("versions");
+        document.getElementById("diff-kind-select").value = "STALE_PACKAGE_ALERT";
+        renderDiffTable();
+      });
+    } else {
+      banner.innerHTML = "";
+    }
+
+    const sumMeta = hasClientPrices ? `${tr("kpi_sum")}: ${fmtNum(totalVal)}` : tr("kpi_unpriced");
+    const allocMeta = curLang === "ar"
+      ? `${packagedCnt} موزع · ${pricedCnt} مسعر (${pctReady}%)`
+      : `${packagedCnt} allocated · ${pricedCnt} priced (${pctReady}%)`;
+    const docsMeta = scannedCnt
+      ? (curLang === "ar" ? `${drawingsCnt} مخطط · ${scannedCnt} صفحة مصورة` : `${drawingsCnt} drawings · ${scannedCnt} scanned pages`)
+      : (curLang === "ar" ? `${drawingsCnt} مخطط · مفهرس بالكامل` : `${drawingsCnt} drawings · all vector-indexed`);
+    const flagsMeta = curLang === "ar"
+      ? `${rfiNodes.length} استفسار وملاحظة · ${anomaliesCnt} شذوذ بند`
+      : `${rfiNodes.length} RFIs & QA flags · ${anomaliesCnt} item anomalies`;
+    const revsMeta = curLang === "ar"
+      ? `${visDiffs.length} فرق مرصود عبر الملاحق`
+      : `${visDiffs.length} tracked addendum changes`;
+
+    document.getElementById("overview-kpis").innerHTML = [
+      [tr("kpi_boq"), boqActive.length.toLocaleString(), sumMeta],
+      [tr("kpi_alloc"), `${pctPkg}%`, allocMeta],
+      [tr("kpi_graph"), edges.length.toLocaleString(), `${sysNodes.length} ${curLang === "ar" ? "أنظمة هندسية" : "engineering systems"}`],
+      [tr("kpi_docs"), `${visManifest.length} / ${pages.length}`, docsMeta],
+      [tr("kpi_flags"), (anomaliesCnt + rfiNodes.length).toLocaleString(), flagsMeta],
+      [tr("kpi_revs"), String(Math.max(1, revisions.length)), revsMeta]
+    ].map(([l, v, m]) => `<div class="metric-cell"><div class="m-label">${esc(l)}</div><div class="m-value">${esc(v)}</div><div class="m-meta">${esc(m)}</div></div>`).join("");
+
+    document.getElementById("funnel-pct-label").textContent = curLang === "ar"
+      ? `${pctPkg}% موزع · ${pctReady}% مسعر`
+      : `${pctPkg}% allocated · ${pctReady}% priced`;
+
+    const stages = [
+      ["SUBMITTED_SELLING_RATE", tr("st_submitted"), "var(--pos)"],
+      ["PRICED_DRY_COST", tr("st_priced"), "var(--ink)"],
+      ["QUOTED", tr("st_quoted"), "var(--pos)"],
+      ["PACKAGED_RFQ", tr("st_packaged"), "var(--ink-2)"],
+      ["SELF_PERFORM_PENDING", tr("st_self"), "var(--ink-3)"],
+      ["PROVISIONAL_SUM", tr("st_prov"), "var(--mod)"],
+      ["RATE_ONLY", tr("st_ro"), "var(--neg)"],
+      ["UNASSIGNED", tr("st_unassigned"), "var(--border-strong)"]
+    ];
+    const totalN = Math.max(1, boqActive.length);
+    document.getElementById("lifecycle-seg-bar").innerHTML = stages.map(([k, , col]) => {
+      const c = boqActive.filter(n => n.tracking_stage === k).length;
+      if (!c) return "";
+      return `<div style="width:${(c / totalN) * 100}%;background:${col}"></div>`;
+    }).join("");
+
+    const funnelEl = document.getElementById("tracking-funnel");
+    funnelEl.innerHTML = stages.map(([k, label]) => {
+      const c = boqActive.filter(n => n.tracking_stage === k).length;
+      return `<div class="stage-item" data-stage="${k}">
+        <div style="font-size:11.5px;color:var(--ink-3)">${esc(label)}</div>
+        <div style="font-size:18px;font-weight:600;margin-top:2px">${c.toLocaleString()}</div>
+      </div>`;
+    }).join("");
+    funnelEl.querySelectorAll(".stage-item").forEach(el => {
+      el.addEventListener("click", () => {
+        switchTab("boq");
+        document.getElementById("boq-stage-filter").value = el.dataset.stage;
+        boqPage = 1;
+        renderBOQTable();
+      });
+    });
+
+    const sysMap = new Map();
+    sysNodes.forEach(s => {
+      if (s.node_id === "SYS:COMMERCIAL_QA_AUDIT") return;
+      sysMap.set(s.node_id, { sys: s, boq: [], docs: 0, qa: 0, changes: 0 });
+    });
+    boqActive.forEach(b => {
+      const sid = b.system_code || "SYS:GENERAL";
+      if (!sysMap.has(sid)) sysMap.set(sid, { sys: { node_id: sid, title: b.discipline || "General" }, boq: [], docs: 0, qa: 0, changes: 0 });
+      const g = sysMap.get(sid);
+      g.boq.push(b);
+      if (b.status_flag === "RFI_CONFLICT") g.qa++;
+      if (b.change_status && b.change_status !== "BASELINE") g.changes++;
+    });
+    sysMap.forEach(g => {
+      const conn = getConnectedForSystem(g.sys);
+      g.docs = conn.preambles.length + conn.specs.length + conn.drws.length;
+      g.qa += conn.rfis.filter(x => x.node_type === "RFI").length;
+    });
+
+    const sysTbody = document.getElementById("sys-readiness-tbody");
+    sysTbody.innerHTML = Array.from(sysMap.values()).filter(g => g.boq.length > 0 || g.docs > 0).map(g => {
+      const cnt = g.boq.length;
+      const val = g.boq.reduce((a, x) => a + (Number(x.total_amount) || 0), 0);
+      const tracked = g.boq.filter(x => x.tracking_stage !== "UNASSIGNED").length;
+      const pct = cnt ? Math.round((tracked / cnt) * 100) : 0;
+      const amtCell = val > 0.004 ? fmtNum(val) : `<span style="color:var(--ink-3);font-weight:400">${esc(tr("lbl_unpriced_short"))}</span>`;
+      const linkedLbl = curLang === "ar" ? `${g.docs} مرتبط` : `${g.docs} linked`;
+      const qaLbl = g.qa ? `<span class="text-neg tnum" style="font-weight:500">${g.qa} ${curLang === "ar" ? "مرصود" : "flagged"}</span>` : `<span style="color:var(--ink-3)">${esc(tr("lbl_clean"))}</span>`;
+      const chgLbl = g.changes ? `<span class="text-mod tnum" style="font-weight:500">${g.changes} ${curLang === "ar" ? "معدل" : "modified"}</span>` : `<span style="color:var(--ink-3)">—</span>`;
+      return `<tr class="row-link" data-disc="${esc(g.sys.title)}">
+        <td style="font-weight:500">${esc(g.sys.title)}</td>
+        <td class="num">${cnt.toLocaleString()}</td>
+        <td class="num" style="font-weight:500">${amtCell}</td>
+        <td>
+          <div class="tnum" style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--ink-2)"><span>${tracked} / ${cnt}</span><span>${pct}%</span></div>
+          <div class="thin-prog"><div style="width:${pct}%"></div></div>
+        </td>
+        <td class="tnum" style="color:var(--ink-2)">${linkedLbl}</td>
+        <td>${qaLbl}</td>
+        <td>${chgLbl}</td>
+      </tr>`;
+    }).join("");
+    sysTbody.querySelectorAll("tr.row-link").forEach(trEl => {
+      trEl.addEventListener("click", () => {
+        switchTab("boq");
+        document.getElementById("boq-disc-filter").value = trEl.dataset.disc;
+        boqPage = 1;
+        renderBOQTable();
+      });
+    });
+  }
+
+  // ---------------- VIEW 2: MATRIX ----------------
+  const matrixCache = new Map();
+  function getConnectedForSystem(sysNode) {
+    const sid = sysNode.node_id;
+    const disc = sysNode.title;
+    const direct = new Set([sid]);
+    (adjIn.get(sid) || []).forEach(e => direct.add(e.source_id));
+    (adjOut.get(sid) || []).forEach(e => direct.add(e.target_id));
+
+    const b = { boq: [], preambles: [], specs: [], drws: [], pkgs: [], rfis: [] };
+    const seen = new Set();
+    const add = (k, n) => {
+      if (n && isVisibleAtSelectedRev(n) && !seen.has(k + n.node_id)) {
+        seen.add(k + n.node_id);
+        b[k].push(n);
+      }
+    };
+
+    nodes.forEach(n => {
+      if (n.system_code !== sid && n.discipline !== disc && !direct.has(n.node_id)) return;
+      if (n.node_type === "BOQ_SECTION" || (n.node_type === "BOQ_ITEM" && n.change_status !== "DELETED")) add("boq", n);
+      else if (n.node_type === "CONTRACT_CLAUSE") add("preambles", n);
+      else if (n.node_type === "SPEC_SECTION" || (n.node_type === "DOCUMENT_PAGE" && n.tracking_stage !== "PENDING_VISION")) add("specs", n);
+      else if (n.node_type === "DRAWING" || n.node_type === "BIM_ELEMENT") add("drws", n);
+      else if (n.node_type === "PACKAGE" || n.node_type === "VENDOR") add("pkgs", n);
+      else if (n.node_type === "RFI") add("rfis", n);
+    });
+    b.boq.forEach(bn => {
+      const neighborIds = [];
+      (adjOut.get(bn.node_id) || []).forEach(e => neighborIds.push(e.target_id));
+      (adjIn.get(bn.node_id) || []).forEach(e => neighborIds.push(e.source_id));
+      neighborIds.forEach(nid => {
+        const t = nodeById.get(nid);
+        if (!t) return;
+        if (t.node_type === "SPEC_SECTION" || (t.node_type === "DOCUMENT_PAGE" && t.tracking_stage !== "PENDING_VISION")) add("specs", t);
+        if (t.node_type === "DRAWING" || t.node_type === "BIM_ELEMENT") add("drws", t);
+        if (t.node_type === "PACKAGE" || t.node_type === "VENDOR") add("pkgs", t);
+        if (t.node_type === "CONTRACT_CLAUSE") add("preambles", t);
+        if (t.node_type === "RFI") add("rfis", t);
+      });
+      if (bn.status_flag === "RFI_CONFLICT" || (bn.change_status && bn.change_status !== "BASELINE")) add("rfis", bn);
+    });
+    return b;
+  }
+
+  function renderMatrix() {
+    matrixCache.clear();
+    let sysList = nodes.filter(n => n.node_type === "SYSTEM_SCOPE");
+    if (!sysList.length) sysList = [{ node_id: "SYS:GENERAL", title: "General" }];
+
+    const tbody = document.getElementById("matrix-tbody");
+    tbody.innerHTML = sysList.map(s => {
+      const b = getConnectedForSystem(s);
+      matrixCache.set(s.node_id, { sys: s, buckets: b });
+      const itemsCnt = b.boq.filter(x => x.node_type === "BOQ_ITEM").length;
+      const secsCnt = b.boq.filter(x => x.node_type === "BOQ_SECTION").length;
+      const ar = curLang === "ar";
+      const cell = (col, n, sub, alertDot) => `<td class="m-slot" data-sys="${esc(s.node_id)}" data-col="${col}">
+        <div class="tnum" style="display:flex;align-items:center;gap:6px;font-weight:500">
+          ${alertDot ? `<span class="dot dot-neg"></span>` : ""}${esc(n)}
+        </div>
+        <div style="font-size:11.5px;color:var(--ink-3)">${esc(sub)}</div>
+      </td>`;
+      return `<tr>
+        <td><button class="ctrl-btn" style="border:none;padding:0;height:auto;font-weight:600;color:var(--ink)" data-open="${esc(s.node_id)}" type="button">${esc(s.title)}</button></td>
+        ${cell("boq", ar ? `${itemsCnt} بند` : `${itemsCnt} items`, ar ? `${secsCnt} أقسام` : `${secsCnt} sections`, false)}
+        ${cell("preambles", ar ? `${b.preambles.length} شرط` : `${b.preambles.length} clauses`, ar ? "مقدمات حاكمة" : "Governing notes", false)}
+        ${cell("specs", ar ? `${b.specs.length} مواصفة` : `${b.specs.length} specs`, ar ? "مرجعي ودلالي" : "Cited / semantic", itemsCnt > 0 && b.specs.length === 0)}
+        ${cell("drws", ar ? `${b.drws.length} مخطط` : `${b.drws.length} drawings`, ar ? "مخططات وبيم" : "CAD / PDF / BIM", false)}
+        ${cell("pkgs", ar ? `${b.pkgs.length} باكدج` : `${b.pkgs.length} packages`, ar ? "مشتريات" : "Procurement", false)}
+        ${cell("rfis", ar ? `${b.rfis.length} ملاحظة` : `${b.rfis.length} flags`, ar ? "استفسارات وفروقات" : "RFIs & deltas", b.rfis.length > 0)}
+      </tr>`;
+    }).join("");
+
+    tbody.querySelectorAll("[data-open]").forEach(btn => btn.addEventListener("click", () => openDrawer(btn.dataset.open)));
+    tbody.querySelectorAll("td.m-slot").forEach(td => {
+      td.addEventListener("click", () => {
+        tbody.querySelectorAll("td.m-slot").forEach(x => x.classList.remove("m-active"));
+        td.classList.add("m-active");
+        openMatrixDrill(td.dataset.sys, td.dataset.col);
+      });
+    });
+  }
+
+  function openMatrixDrill(sysId, colKey) {
+    const entry = matrixCache.get(sysId);
+    if (!entry) return;
+    const list = entry.buckets[colKey] || [];
+    const card = document.getElementById("matrix-drilldown-card");
+    card.style.display = "block";
+    document.getElementById("matrix-drill-title").textContent = `${entry.sys.title} — ${list.length}`;
+    const listEl = document.getElementById("matrix-drill-list");
+    listEl.innerHTML = list.length
+      ? list.slice(0, 120).map(n => `<div class="rel-row" data-id="${esc(n.node_id)}">
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="tag mono">${esc(n.node_type)}</span>
+              <span style="font-weight:500">${esc(n.title)}</span>
+            </div>
+            <div style="font-size:12px;color:var(--ink-2);margin-top:4px">${esc((n.body || "").slice(0, 220))}</div>
+          </div>
+          <span class="mono" style="color:var(--ink-3);white-space:nowrap">${esc(n.source_locator)} →</span>
+        </div>`).join("")
+      : `<div style="color:var(--ink-3);font-size:12.5px">${curLang === "ar" ? "لا توجد سجلات مرتبطة في هذه الخانة." : "No linked records in this slot."}</div>`;
+    listEl.querySelectorAll(".rel-row").forEach(r => r.addEventListener("click", () => openDrawer(r.dataset.id)));
+  }
+
+  // ---------------- VIEW 3: BOQ EXPLORER ----------------
+  function populateBOQFilters() {
+    const boqAll = nodes.filter(n => n.node_type === "BOQ_ITEM");
+    const sheets = Array.from(new Set(boqAll.map(n => n.zone_or_building).filter(Boolean)));
+    const discs = Array.from(new Set(boqAll.map(n => n.discipline).filter(Boolean)));
+    const shSel = document.getElementById("boq-sheet-filter");
+    const dSel = document.getElementById("boq-disc-filter");
+    sheets.forEach(s => shSel.insertAdjacentHTML("beforeend", `<option value="${esc(s)}">${esc(s)}</option>`));
+    discs.forEach(d => dSel.insertAdjacentHTML("beforeend", `<option value="${esc(d)}">${esc(d)}</option>`));
+  }
+
+  function renderBOQTable() {
+    const rawQ = document.getElementById("boq-search").value;
+    const q = normText(rawQ);
+    const sh = document.getElementById("boq-sheet-filter").value;
+    const disc = document.getElementById("boq-disc-filter").value;
+    const stg = document.getElementById("boq-stage-filter").value;
+    const chg = document.getElementById("boq-change-filter").value;
+    const qa = document.getElementById("boq-qa-filter").value;
+    const showPreambles = document.getElementById("chk-show-preambles").checked;
+
+    const filtered = nodes.filter(n => {
+      if (n.node_type !== "BOQ_ITEM") return false;
+      if (!isVisibleAtSelectedRev(n)) return false;
+      if (sh !== "ALL" && n.zone_or_building !== sh) return false;
+      if (disc !== "ALL" && n.discipline !== disc) return false;
+      if (stg !== "ALL" && n.tracking_stage !== stg) return false;
+      if (chg === "CHANGED_ANY" && (!n.change_status || n.change_status === "BASELINE")) return false;
+      if (["ADDED", "MODIFIED", "DELETED"].includes(chg) && n.change_status !== chg) return false;
+      if (qa === "ANOMALY" && n.status_flag !== "RFI_CONFLICT") return false;
+      if (q) {
+        const m = parseMeta(n);
+        if (!normText(`${n.node_id} ${n.title} ${n.body} ${n.unit} ${m.preamble || ""} ${m.formula_str || ""}`).includes(q)) return false;
+      }
+      return true;
+    });
+
+    const totalPages = Math.max(1, Math.ceil(filtered.length / BOQ_PAGE_SIZE));
+    if (boqPage > totalPages) boqPage = totalPages;
+    const slice = filtered.slice((boqPage - 1) * BOQ_PAGE_SIZE, boqPage * BOQ_PAGE_SIZE);
+
+    document.getElementById("boq-filter-summary").textContent = curLang === "ar"
+      ? `${filtered.length.toLocaleString()} بند`
+      : `${filtered.length.toLocaleString()} items`;
+
+    const tbody = document.getElementById("boq-tbody");
+    tbody.innerHTML = slice.map(n => {
+      const m = parseMeta(n);
+      const rawDesc = m.raw_description || n.title;
+      const itemDiffs = diffsByEntity.get(n.node_id) || [];
+      const qtyDiff = itemDiffs.find(d => d.diff_kind === "QTY_CHANGED");
+      const qtyHtml = qtyDiff
+        ? `<span class="val-old">${esc(qtyDiff.old_value)}</span> <span class="val-new">${esc(qtyDiff.new_value)}</span>`
+        : `<span class="tnum">${esc(n.quantity || "—")}</span>`;
+      const anomalies = (m.anomalies || []).map(a => `<span class="mono text-neg" style="margin-inline-end:8px">${esc(a)}</span>`).join("");
+      const preHtml = (showPreambles && m.preamble) ? `<div class="item-preamble">${highlightText(m.preamble, rawQ)}</div>` : "";
+      const renumBadge = m.renumbered_from ? `<div class="mono" style="color:var(--ink-3);font-size:10.5px">← ${esc(m.renumbered_from)}</div>` : "";
+
+      return `<tr class="row-link" data-id="${esc(n.node_id)}">
+        <td class="mono">
+          <div style="font-weight:500;color:var(--ink)">${esc(m.item_code || n.node_id)}</div>
+          ${renumBadge}
+          <div style="color:var(--ink-3)">${esc(n.source_locator)}</div>
+          ${revDeltaLabel(n.change_status, n.last_modified_rev)}
+        </td>
+        <td>
+          <div class="item-crumb">${esc(n.discipline)} / ${esc(m.parent_heading || n.zone_or_building)}</div>
+          <div class="item-prose">${highlightText(rawDesc, rawQ)}</div>
+          ${anomalies ? `<div style="margin-top:4px">${anomalies}</div>` : ""}
+          ${preHtml}
+        </td>
+        <td style="color:var(--ink-2)">${esc(n.unit || "—")}</td>
+        <td class="num">${qtyHtml}</td>
+        <td class="num">${fmtNum(n.unit_rate)}</td>
+        <td class="num">
+          <div class="tnum" style="font-weight:500">${fmtNum(n.total_amount)}</div>
+          ${m.formula_str ? `<div class="mono" style="color:var(--ink-3);font-size:10.5px">${esc(m.formula_str)}</div>` : ""}
+        </td>
+        <td>
+          <div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px">
+            ${stageTag(n.tracking_stage)}
+            ${n.package_code ? `<span class="mono" style="color:var(--ink-3)">${esc(n.package_code)}</span>` : ""}
+          </div>
+        </td>
+        <td class="num tnum" style="color:var(--ink-2)">${activeLinkCount(n.node_id)}</td>
+      </tr>`;
+    }).join("");
+
+    tbody.querySelectorAll("tr.row-link").forEach(trEl => trEl.addEventListener("click", () => openDrawer(trEl.dataset.id)));
+
+    const pag = document.getElementById("boq-pagination");
+    const pageLbl = curLang === "ar" ? `صفحة ${boqPage} من ${totalPages}` : `Page ${boqPage} of ${totalPages}`;
+    pag.innerHTML = `
+      <button class="ctrl-btn" id="btn-boq-prev" type="button" ${boqPage <= 1 ? "disabled" : ""}>${esc(tr("btn_prev"))}</button>
+      <span class="tnum" style="color:var(--ink-3);font-size:12px">${esc(pageLbl)}</span>
+      <button class="ctrl-btn" id="btn-boq-next" type="button" ${boqPage >= totalPages ? "disabled" : ""}>${esc(tr("btn_next"))}</button>`;
+    document.getElementById("btn-boq-prev").addEventListener("click", () => { if (boqPage > 1) { boqPage--; renderBOQTable(); } });
+    document.getElementById("btn-boq-next").addEventListener("click", () => { if (boqPage < totalPages) { boqPage++; renderBOQTable(); } });
+  }
+
+  // ---------------- VIEW 4: DOCUMENTS & DRAWINGS (FULL PAGINATION, ZERO TRUNCATION) ----------------
+  function renderDocumentsPane() {
+    const listEl = document.getElementById("doc-files-list");
+    const visManifest = manifest.filter(f => selectedGlobalRev === "ALL" || (revRank.get(f.last_revision || "REV-00") ?? 0) <= (revRank.get(selectedGlobalRev) ?? 9999));
+    if (!visManifest.length) {
+      listEl.innerHTML = `<div style="padding:16px;color:var(--ink-3)">${curLang === "ar" ? "لا توجد مستندات مفهرسة." : "No indexed documents."}</div>`;
+      return;
+    }
+    const fnames = visManifest.map(f => f.file_name || f.file_path.split("/").pop());
+    if (!selectedDocFile || !fnames.includes(selectedDocFile)) selectedDocFile = fnames[0];
+
+    listEl.innerHTML = visManifest.map(f => {
+      const fname = f.file_name || f.file_path.split("/").pop();
+      const isAct = fname === selectedDocFile ? "active" : "";
+      const revMark = f.change_type === "MODIFIED_FILE" ? `<span class="mono text-mod">~${esc(f.last_revision)}</span>` : `<span class="mono" style="color:var(--ink-3)">${esc(f.last_revision || "REV-00")}</span>`;
+      return `<div class="file-row ${isAct}" data-fname="${esc(fname)}">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
+          <span style="font-weight:500;word-break:break-word">${esc(fname)}</span>
+          ${revMark}
+        </div>
+        <div class="tnum" style="font-size:11.5px;color:var(--ink-3);margin-top:2px">
+          ${esc(f.file_format)} · ${(Number(f.size_bytes || 0) / 1024).toFixed(1)} KB · ${esc(f.notes || f.parse_status)}
+        </div>
+      </div>`;
+    }).join("");
+    listEl.querySelectorAll(".file-row").forEach(el => {
+      el.addEventListener("click", () => {
+        selectedDocFile = el.dataset.fname;
+        docPage = 1;
+        renderDocumentsPane();
+      });
+    });
+    renderSelectedDocument();
+  }
+
+  function renderSelectedDocument() {
+    const qRaw = document.getElementById("reader-search").value;
+    const q = normText(qRaw);
+    document.getElementById("reader-doc-title").textContent = selectedDocFile || "Documents";
+    const docNodes = nodes.filter(n => n.source_file === selectedDocFile && n.node_type !== "DOCUMENT");
+    const matched = docNodes.filter(n => !q || normText(`${n.title} ${n.body} ${n.source_locator}`).includes(q));
+
+    document.getElementById("reader-doc-meta").textContent = curLang === "ar"
+      ? `${matched.length.toLocaleString()} سجل وصفحة مستخرجة من ${selectedDocFile}`
+      : `${matched.length.toLocaleString()} extracted records & pages from ${selectedDocFile}`;
+
+    const totalDocPages = Math.max(1, Math.ceil(matched.length / DOC_PAGE_SIZE));
+    if (docPage > totalDocPages) docPage = totalDocPages;
+    const pageSlice = matched.slice((docPage - 1) * DOC_PAGE_SIZE, docPage * DOC_PAGE_SIZE);
+
+    const area = document.getElementById("reader-content-area");
+    if (!pageSlice.length) {
+      area.innerHTML = `<div style="color:var(--ink-3)">${curLang === "ar" ? "لا توجد نتائج مطابقة داخل هذا الملف." : "No matching content in this file."}</div>`;
+    } else {
+      area.innerHTML = pageSlice.map(n => {
+        const m = parseMeta(n);
+        const cadInfo = (n.node_type === "DRAWING" && m.layers)
+          ? `<div style="font-size:12px;color:var(--ink-2);margin-top:6px">Layers (${m.layers.length}): <span class="mono">${esc(m.layers.join(", "))}</span></div>`
+          : "";
+        return `<div class="doc-block">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="tag mono">${esc(n.node_type)}</span>
+              <span style="font-weight:600">${highlightText(n.title, qRaw)}</span>
+            </div>
+            <button class="ctrl-btn" type="button" data-open="${esc(n.node_id)}">${esc(n.source_locator)} · ${activeLinkCount(n.node_id)} ${curLang === "ar" ? "رابط" : "links"}</button>
+          </div>
+          ${cadInfo}
+          <div class="doc-pre">${highlightText(n.body || "", qRaw)}</div>
+        </div>`;
+      }).join("");
+      area.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => openDrawer(b.dataset.open)));
+    }
+
+    const docPag = document.getElementById("doc-pagination");
+    const docPageLbl = curLang === "ar"
+      ? `دفعة ${docPage} من ${totalDocPages} (${matched.length.toLocaleString()} سجل)`
+      : `Batch ${docPage} of ${totalDocPages} (${matched.length.toLocaleString()} records)`;
+    docPag.innerHTML = `
+      <button class="ctrl-btn" id="btn-doc-prev" type="button" ${docPage <= 1 ? "disabled" : ""}>${esc(tr("btn_prev"))}</button>
+      <span class="tnum" style="color:var(--ink-3);font-size:12px">${esc(docPageLbl)}</span>
+      <button class="ctrl-btn" id="btn-doc-next" type="button" ${docPage >= totalDocPages ? "disabled" : ""}>${esc(tr("btn_next"))}</button>`;
+    document.getElementById("btn-doc-prev").addEventListener("click", () => { if (docPage > 1) { docPage--; renderSelectedDocument(); area.scrollTop = 0; } });
+    document.getElementById("btn-doc-next").addEventListener("click", () => { if (docPage < totalDocPages) { docPage++; renderSelectedDocument(); area.scrollTop = 0; } });
+  }
+
+  // ---------------- VIEW 5: PACKAGES, RFIs, GROUPED SCANNED QUEUE & EITL ----------------
+  function renderProcurementAndRFIs() {
+    const ar = curLang === "ar";
+    const pkgs = nodes.filter(n => n.node_type === "PACKAGE");
+    const vendors = nodes.filter(n => n.node_type === "VENDOR");
+    const pkgEl = document.getElementById("packages-container");
+    if (!pkgs.length) {
+      pkgEl.innerHTML = `<div style="padding:18px;color:var(--ink-3)">${ar ? "لم يتم تقسيم باكدجات مشتريات بعد." : "No packages created yet."}</div>`;
+    } else {
+      pkgEl.innerHTML = `<div class="table-scroll"><table>
+        <thead><tr>
+          <th>${ar ? "الكود" : "Code"}</th>
+          <th>${ar ? "الباكدج والنطاق" : "Package & Scope"}</th>
+          <th class="num">${ar ? "البنود" : "Items"}</th>
+          <th>${ar ? "الموردون / العروض" : "Vendors / Quotes"}</th>
+          <th>${ar ? "حالة المزامنة" : "Sync State"}</th>
+        </tr></thead>
+        <tbody>${pkgs.map(p => {
+          const cnt = (adjIn.get(p.node_id) || []).filter(e => e.edge_type === "BELONGS_TO_PACKAGE").length;
+          const vMatch = vendors.filter(v => v.package_code === p.package_code);
+          const stale = p.status_flag === "STALE_PACKAGE";
+          return `<tr class="row-link" data-id="${esc(p.node_id)}">
+            <td class="mono" style="font-weight:500">${esc(p.package_code)}</td>
+            <td><div style="font-weight:500">${esc(p.title)}</div><div style="font-size:12px;color:var(--ink-2)">${esc(p.body)}</div></td>
+            <td class="num">${cnt}</td>
+            <td>${vMatch.length ? vMatch.map(v => esc(v.title)).join(", ") : `<span style="color:var(--ink-3)">${esc(tr("lbl_awaiting_quotes"))}</span>`}</td>
+            <td>${stale ? `<span class="tag"><span class="dot dot-neg"></span><span class="text-neg">${esc(tr("lbl_stale"))}</span></span>` : `<span class="tag"><span class="dot dot-pos"></span>${esc(tr("lbl_synced"))}</span>`}</td>
+          </tr>`;
+        }).join("")}</tbody></table></div>`;
+      pkgEl.querySelectorAll("tr.row-link").forEach(trEl => trEl.addEventListener("click", () => openDrawer(trEl.dataset.id)));
+    }
+
+    // Genuine RFIs & BOQ QA anomalies ONLY (never polluted by hundreds of raw scanned page rows!)
+    const rfis = nodes.filter(n =>
+      isVisibleAtSelectedRev(n) && (n.node_type === "RFI" || (n.node_type === "BOQ_ITEM" && n.status_flag === "RFI_CONFLICT"))
+    );
+    const rfiEl = document.getElementById("rfis-anomalies-container");
+    if (!rfis.length) {
+      rfiEl.innerHTML = `<div style="padding:18px;color:var(--ink-3)">${ar ? "لا توجد استفسارات مفتوحة أو أخطاء حسابية مرصودة." : "Zero open RFIs or BOQ anomalies."}</div>`;
+    } else {
+      rfiEl.innerHTML = `<div class="table-scroll"><table>
+        <thead><tr>
+          <th>${ar ? "النوع" : "Type"}</th>
+          <th>${ar ? "البند / الملاحظة" : "Item / Flag"}</th>
+          <th>${ar ? "التفاصيل" : "Detail"}</th>
+          <th>${ar ? "المصدر" : "Locator"}</th>
+        </tr></thead>
+        <tbody>${rfis.map(r => {
+          const m = parseMeta(r);
+          return `<tr class="row-link" data-id="${esc(r.node_id)}">
+            <td><span class="tag mono"><span class="dot dot-neg"></span>${esc(r.node_type)}</span></td>
+            <td style="font-weight:500">${esc(r.title)}</td>
+            <td style="color:var(--ink-2)">${(m.anomalies || []).length ? esc(m.anomalies.join(", ")) : esc((r.body || "").slice(0, 220))}</td>
+            <td class="mono" style="color:var(--ink-3)">${esc(r.source_file)} · ${esc(r.source_locator)}</td>
+          </tr>`;
+        }).join("")}</tbody></table></div>`;
+      rfiEl.querySelectorAll("tr.row-link").forEach(trEl => trEl.addEventListener("click", () => openDrawer(trEl.dataset.id)));
+    }
+
+    // Scanned pages grouped cleanly by source file
+    const scannedPages = nodes.filter(n => n.node_type === "DOCUMENT_PAGE" && n.tracking_stage === "PENDING_VISION" && isVisibleAtSelectedRev(n));
+    const scanPanel = document.getElementById("scanned-panel");
+    const scanEl = document.getElementById("scanned-grouped-container");
+    if (!scannedPages.length) {
+      scanPanel.style.display = "none";
+    } else {
+      scanPanel.style.display = "block";
+      const byFile = new Map();
+      scannedPages.forEach(sp => {
+        const fn = sp.source_file || "Unknown";
+        if (!byFile.has(fn)) byFile.set(fn, []);
+        byFile.get(fn).push(sp);
+      });
+      scanEl.innerHTML = `<div class="table-scroll"><table>
+        <thead><tr>
+          <th>${ar ? "الملف / مجلد المخططات" : "Document / Drawing Volume"}</th>
+          <th class="num">${ar ? "الصفحات المصورة" : "Scanned Pages"}</th>
+          <th>${ar ? "نطاق الصفحات" : "Page Span"}</th>
+          <th></th>
+        </tr></thead>
+        <tbody>${Array.from(byFile.entries()).map(([fn, list]) => {
+          const firstLoc = list[0]?.source_locator || "";
+          const lastLoc = list[list.length - 1]?.source_locator || "";
+          return `<tr>
+            <td style="font-weight:500">${esc(fn)}</td>
+            <td class="num tnum">${list.length.toLocaleString()}</td>
+            <td class="mono" style="color:var(--ink-2)">${esc(firstLoc)} → ${esc(lastLoc)}</td>
+            <td class="num"><button class="ctrl-btn" type="button" data-jump-doc="${esc(fn)}">${esc(tr("btn_open_reader"))}</button></td>
+          </tr>`;
+        }).join("")}</tbody></table></div>`;
+      scanEl.querySelectorAll("[data-jump-doc]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          selectedDocFile = btn.dataset.jumpDoc;
+          docPage = 1;
+          switchTab("docs");
+          renderDocumentsPane();
+        });
+      });
+    }
+
+    const eitlEl = document.getElementById("eitl-container");
+    eitlEl.innerHTML = eitl.length
+      ? `<div class="table-scroll"><table><thead><tr>
+          <th>${ar ? "المهارة" : "Skill"}</th>
+          <th>${ar ? "نقطة القرار" : "Checkpoint"}</th>
+          <th>${ar ? "السؤال" : "Prompt"}</th>
+          <th>${ar ? "قرار المهندس" : "Engineer Confirmation"}</th>
+          <th>${ar ? "التاريخ" : "Recorded"}</th>
+        </tr></thead>
+        <tbody>${eitl.map(d => `<tr><td class="mono">${esc(d.skill_name)}</td><td class="mono">${esc(d.checkpoint_key)}</td><td style="color:var(--ink-2)">${esc(d.question_asked)}</td><td style="font-weight:500">${esc(d.engineer_answer)}</td><td class="mono" style="color:var(--ink-3)">${esc((d.recorded_at || "").slice(0, 19).replace("T", " "))}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div style="padding:18px;color:var(--ink-3)">${ar ? "لم يتم تسجيل قرارات مهندس بعد." : "No EITL decisions logged yet."}</div>`;
+  }
+
+  // ---------------- VIEW 6: REVISIONS & DIFFS ----------------
+  function renderVersionsPane() {
+    const tl = document.getElementById("revisions-timeline");
+    if (!revisions.length) {
+      tl.innerHTML = `<div class="metric-cell"><div class="m-label">Baseline</div><div class="m-value">REV-00</div><div class="m-meta">Initial snapshot</div></div>`;
+    } else {
+      tl.innerHTML = revisions.map(r => `<div class="metric-cell" style="cursor:pointer" data-rev="${esc(r.revision_code)}">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="mono" style="font-weight:600">${esc(r.revision_code)}</span>
+          <span class="mono" style="color:var(--ink-3)">${esc((r.created_at || "").slice(0, 10))}</span>
+        </div>
+        <div style="font-weight:600;font-size:13.5px;margin:6px 0 4px">${esc(r.revision_label)}</div>
+        <div class="tnum" style="font-size:11.5px;color:var(--ink-2)">
+          +${r.files_added} files · +${r.items_added} added · ~${r.items_modified} mod · -${r.items_deleted} del
+          ${r.stale_packages ? ` · <span class="text-neg" style="font-weight:500">${r.stale_packages} stale pkg</span>` : ""}
+        </div>
+      </div>`).join("");
+      tl.querySelectorAll("[data-rev]").forEach(el => {
+        el.addEventListener("click", () => {
+          document.getElementById("diff-rev-select").value = el.dataset.rev;
+          renderDiffTable();
+        });
+      });
+    }
+    renderDiffTable();
+  }
+
+  function renderDiffTable() {
+    const revF = document.getElementById("diff-rev-select").value;
+    const kindF = document.getElementById("diff-kind-select").value;
+    const rows = diffs.filter(d => (revF === "ALL" || d.revision_code === revF) && (kindF === "ALL" || d.diff_kind === kindF));
+    const tbody = document.getElementById("diffs-tbody");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="6" style="color:var(--ink-3);padding:24px;text-align:center">${curLang === "ar" ? "لا توجد فروقات مطابقة للتصفية الحالية." : "No revision deltas match the current filter."}</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map(d => {
+      const canOpen = nodeById.has(d.entity_id);
+      const dotCls = (d.diff_kind === "STALE_PACKAGE_ALERT" || d.diff_kind === "DELETED_ITEM") ? "dot-neg" : (d.diff_kind === "ADDED_ITEM" || d.diff_kind === "NEW_FILE_UPLOADED" ? "dot-pos" : "dot-mod");
+      return `<tr class="${canOpen ? "row-link" : ""}" ${canOpen ? `data-id="${esc(d.entity_id)}"` : ""}>
+        <td class="mono" style="white-space:nowrap">${esc(d.revision_code)}</td>
+        <td><span class="tag mono"><span class="dot ${dotCls}"></span>${esc(d.diff_kind)}</span></td>
+        <td><div style="font-weight:500">${esc(d.entity_title || d.entity_id)}</div><div class="mono" style="color:var(--ink-3)">${esc(d.source_locator)}</div></td>
+        <td>${d.old_value ? `<span class="val-old">${esc(d.old_value)}</span>` : "—"}</td>
+        <td>${d.new_value ? `<span class="val-new">${esc(d.new_value)}</span>` : "—"}</td>
+        <td>
+          <div>${esc(d.delta_summary)}</div>
+          ${d.impact_alert ? `<div class="mono text-neg" style="margin-top:3px">${esc(d.impact_alert)}</div>` : ""}
+        </td>
+      </tr>`;
+    }).join("");
+    tbody.querySelectorAll("tr.row-link").forEach(trEl => trEl.addEventListener("click", () => openDrawer(trEl.dataset.id)));
+  }
+
+  // ---------------- 360° DOSSIER DRAWER ----------------
+  function openDrawer(nodeId, pushHistory = true) {
+    const n = nodeById.get(nodeId);
+    if (!n) return;
+    if (pushHistory) drawerHistory.push(nodeId);
+    document.getElementById("btn-drawer-back").style.display = drawerHistory.length > 1 ? "inline-flex" : "none";
+    document.getElementById("drw-type-badge").textContent = n.node_type;
+    document.getElementById("drw-id-label").textContent = `${n.node_id} · ${n.source_file} (${n.source_locator})`;
+
+    const m = parseMeta(n);
+    const outE = adjOut.get(nodeId) || [];
+    const inE = adjIn.get(nodeId) || [];
+    const entityDiffs = diffsByEntity.get(nodeId) || [];
+    const ar = curLang === "ar";
+
+    const dlRows = [
+      [ar ? "التخصص" : "Discipline", n.discipline || "—"],
+      [ar ? "الشيت / المنطقة" : "Sheet / Zone", n.zone_or_building || "—"],
+      [ar ? "مرحلة التتبع" : "Tracking stage", n.tracking_stage || "—"],
+      [ar ? "الباكدج" : "Package", n.package_code || "—"],
+      [ar ? "الكمية والوحدة" : "Quantity & unit", (n.quantity || n.unit) ? `${n.quantity ?? "—"} ${n.unit || ""}` : "—"],
+      [ar ? "الفئة والإجمالي" : "Rate & amount", (n.unit_rate || n.total_amount) ? `${fmtNum(n.unit_rate)} → ${fmtNum(n.total_amount)}` : "—"],
+      [ar ? "معادلة الإكسيل" : "Excel formula", m.formula_str || "—"],
+      [ar ? "نطاق الإصدارات" : "Revision span", `${n.first_seen_rev} → ${n.last_modified_rev} (${n.confidence_mode})`]
+    ];
+
+    const renderRel = (otherId, relType, reason, arrow) => {
+      const other = nodeById.get(otherId);
+      if (!other) return "";
+      return `<div class="rel-row" data-id="${esc(otherId)}">
+        <div style="min-width:0">
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="mono" style="color:var(--ink-3)">${arrow} ${esc(relType)}</span>
+            <span class="tag mono">${esc(other.node_type)}</span>
+          </div>
+          <div style="font-weight:500;margin-top:4px">${esc(other.title)}</div>
+          <div style="font-size:11.8px;color:var(--ink-2)">${esc(reason)}</div>
+        </div>
+        <span class="mono" style="color:var(--ink-3);white-space:nowrap">${esc(other.source_locator)}</span>
+      </div>`;
+    };
+
+    const bodyEl = document.getElementById("drawer-body");
+    bodyEl.innerHTML = `
+      <div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+          ${stageTag(n.tracking_stage)}
+          ${revDeltaLabel(n.change_status, n.last_modified_rev)}
+        </div>
+        <div style="font-size:16px;font-weight:600;line-height:1.4">${esc(n.title)}</div>
+      </div>
+
+      <dl class="dl-table">
+        ${dlRows.map(([k, v], i) => `<div class="dl-row"><dt>${esc(k)}</dt><dd class="${i === 6 ? 'mono' : 'tnum'}">${esc(v)}</dd></div>`).join("")}
+      </dl>
+
+      <div>
+        <div style="font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:6px">${esc(tr("drw_full_text"))}</div>
+        <div class="doc-pre" style="margin-top:0;color:var(--ink)">${esc(n.body || m.raw_description || "—")}</div>
+      </div>
+
+      ${m.preamble ? `<div>
+        <div style="font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:6px">${esc(tr("drw_preamble"))}</div>
+        <div class="item-preamble" style="margin-top:0">${esc(m.preamble)}</div>
+      </div>` : ""}
+
+      ${entityDiffs.length ? `<div>
+        <div style="font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:8px">${esc(tr("drw_changelog"))} (${entityDiffs.length})</div>
+        ${entityDiffs.map(d => `<div style="padding:10px 0;border-top:1px solid var(--border)">
+          <div class="mono" style="color:var(--ink-3);margin-bottom:4px">${esc(d.revision_code)} · ${esc(d.diff_kind)}</div>
+          <div>${d.old_value ? `<span class="val-old">${esc(d.old_value)}</span> → ` : ""}<span class="val-new">${esc(d.new_value)}</span></div>
+          <div style="font-size:12px;color:var(--ink-2);margin-top:3px">${esc(d.delta_summary)}</div>
+        </div>`).join("")}
+      </div>` : ""}
+
+      <div>
+        <div style="font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:8px">${esc(tr("drw_connected"))} (${outE.length + inE.length})</div>
+        ${outE.map(e => renderRel(e.target_id, e.edge_type, e.reason, "→")).join("")}
+        ${inE.slice(0, 80).map(e => renderRel(e.source_id, e.edge_type, e.reason, "←")).join("")}
+      </div>
+    `;
+    bodyEl.querySelectorAll(".rel-row").forEach(r => r.addEventListener("click", () => openDrawer(r.dataset.id)));
+
+    document.getElementById("drawer-backdrop").classList.add("open");
+    document.getElementById("dossier-drawer").classList.add("open");
+  }
+
+  function drawerBack() {
+    if (drawerHistory.length <= 1) return;
+    drawerHistory.pop();
+    openDrawer(drawerHistory[drawerHistory.length - 1], false);
+  }
+  function closeDrawer() {
+    drawerHistory = [];
+    document.getElementById("drawer-backdrop").classList.remove("open");
+    document.getElementById("dossier-drawer").classList.remove("open");
+  }
+
+  // ---------------- GLOBAL INSTANT SEARCH ----------------
+  function setupGlobalSearch() {
+    const inp = document.getElementById("global-search");
+    const dd = document.getElementById("search-dropdown");
+
+    document.addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        inp.focus();
+        inp.select();
+      } else if (e.key === "Escape") {
+        dd.classList.remove("open");
+        closeDrawer();
+      }
+    });
+    document.addEventListener("click", e => {
+      if (!e.target.closest(".search-wrap")) dd.classList.remove("open");
+    });
+
+    inp.addEventListener("input", () => {
+      const raw = inp.value.trim();
+      if (raw.length < 2) { dd.classList.remove("open"); return; }
+      const qNorm = normText(raw);
+      const qTokens = qNorm.split(/\s+/).filter(Boolean);
+      const qCompact = qNorm.replace(/[-_./\s]+/g, "");
+
+      const matches = [];
+      for (let i = 0; i < searchDocs.length; i++) {
+        const doc = searchDocs[i];
+        if (!doc.isDiff && !isVisibleAtSelectedRev(doc.node)) continue;
+        if (qTokens.every(t => doc.norm.includes(t)) || (qCompact.length >= 3 && doc.compact.includes(qCompact))) {
+          matches.push(doc);
+          if (matches.length >= 35) break;
+        }
+      }
+
+      if (!matches.length) {
+        dd.innerHTML = `<div style="padding:14px;color:var(--ink-3)">${curLang === "ar" ? "لا توجد نتائج لـ" : "No matches for"} "${esc(raw)}".</div>`;
+      } else {
+        dd.innerHTML = matches.map((m, idx) => {
+          if (m.isDiff) {
+            const d = m.diff;
+            return `<div class="s-item" data-diff-idx="${idx}">
+              <div style="display:flex;justify-content:space-between;gap:8px">
+                <span style="font-weight:500">${highlightText(d.entity_title, raw)}</span>
+                <span class="tag mono">${esc(d.revision_code)}</span>
+              </div>
+              <div style="font-size:12px;color:var(--ink-2);margin-top:2px">${highlightText(d.delta_summary, raw)}</div>
+            </div>`;
+          }
+          const n = m.node;
+          const pos = normText(n.body).indexOf(qTokens[0] || qNorm);
+          const snip = (n.body || "").slice(Math.max(0, pos - 50), Math.max(0, pos - 50) + 170);
+          return `<div class="s-item" data-node-id="${esc(n.node_id)}">
+            <div style="display:flex;justify-content:space-between;gap:8px">
+              <span style="font-weight:500">${highlightText(n.title.slice(0, 90), raw)}</span>
+              <span class="tag mono">${esc(n.node_type)}</span>
+            </div>
+            <div style="font-size:12px;color:var(--ink-2);margin-top:2px">${highlightText(snip, raw)}</div>
+            <div class="mono" style="color:var(--ink-3);margin-top:2px">${esc(n.source_file)} · ${esc(n.source_locator)}</div>
+          </div>`;
+        }).join("");
+
+        dd.querySelectorAll("[data-node-id]").forEach(el => {
+          el.addEventListener("click", () => {
+            dd.classList.remove("open");
+            openDrawer(el.dataset.nodeId);
+          });
+        });
+        dd.querySelectorAll("[data-diff-idx]").forEach(el => {
+          el.addEventListener("click", () => {
+            dd.classList.remove("open");
+            switchTab("versions");
+          });
+        });
+      }
+      dd.classList.add("open");
+    });
+  }
+
+  function toggleLang() {
+    curLang = curLang === "en" ? "ar" : "en";
+    document.documentElement.dir = curLang === "ar" ? "rtl" : "ltr";
+    document.documentElement.lang = curLang;
+    document.getElementById("btn-lang").textContent = curLang === "ar" ? "EN" : "عربي";
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    document.getElementById("btn-theme").textContent = curLang === "ar" ? (isDark ? "فاتح" : "داكن") : (isDark ? "Light" : "Dark");
+    document.getElementById("global-search").placeholder = tr("ph_global");
+    document.getElementById("boq-search").placeholder = tr("ph_boq");
+    document.getElementById("reader-search").placeholder = tr("ph_reader");
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      el.textContent = tr(k);
+    });
+    renderAllViews();
+    if (drawerHistory.length > 0) {
+      openDrawer(drawerHistory[drawerHistory.length - 1], false);
+    }
+  }
+
+  function toggleTheme() {
+    const html = document.documentElement;
+    const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    html.setAttribute("data-theme", next);
+    document.getElementById("btn-theme").textContent = curLang === "ar" ? (next === "dark" ? "فاتح" : "داكن") : (next === "dark" ? "Light" : "Dark");
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>
