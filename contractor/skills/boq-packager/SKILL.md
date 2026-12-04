@@ -1,0 +1,53 @@
+---
+name: boq-packager
+description: Parse any client Excel BOQ structure via Two-Pass Agentic Schema-Binding (preserving hierarchy, pinned pre-header notes, Preambles, parent headings, multi-column attributes, and Ditto inheritance), slice items by Make-vs-Buy strategy into Subcontract, Supply-Only, and Self-Perform packages, and generate sanitized zero-price-leak RFQ workbooks. Use when splitting any BOQ into trade packages or preparing subcontractor/supplier RFQs.
+license: MIT
+compatibility: Python 3.11+ with openpyxl and LibreOffice optional for formula verification.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# BOQ Packager & Sanitized RFQ Bundler (Zero-Hardcode v2.0)
+
+Adapts dynamically to any BOQ layout or language via Two-Pass Agentic Schema-Binding, confirms Make-vs-Buy and site Attendance via EITL checkpoints, and exports 100% conserved, price-leak-free RFQ workbooks.
+
+## When to Use
+
+- Slicing any client or consultant BOQ (Arabic, English, French, multi-tab, merged headers, or custom schedules) into trade-specific Subcontractor (`Supply & Apply`) and Supplier (`Supply Only`) RFQs.
+- Preserving pre-header free-issue notes, post-row MEP duty specs, parent headings, and `Ditto` context so subcontractors never price blind stubs.
+
+## Steps
+
+1. **Pass 1 - Structural Workbook X-Ray:**
+   Run `--probe-only` first to inspect all sheets, merged headers, column profiles, and top/mid/bottom row samples:
+
+   ```bash
+   uv run --no-project scripts/parse_boq_hierarchy.py --boq "<Client_BOQ.xlsx>" --probe-only
+   ```
+
+2. **Agent Brain & Pass 2 - Schema-Bound BOQ Parsing:**
+   Consult `references/schema-contract-spec.md` and `references/smm-classification-guide.md`. Synthesize `boq_schema.json` tailored to this exact workbook's columns, language tokens, and auxiliary sheets, then run:
+
+   ```bash
+   uv run --no-project scripts/parse_boq_hierarchy.py --boq "<Client_BOQ.xlsx>" --schema-json "boq_schema.json"
+   ```
+
+   Verify `reconciliation_diagnostics` (`RECONCILED_EXACT` on priced sheets).
+
+3. **EITL Gate 1 - BOQ Anomalies, Hidden Rows & Rate-Only Check:**
+   If `hidden_sheets`, `hidden_rows_count`, `rate_only_count`, or `formula_anomalies` are non-zero, ask the Engineer **one concise question** on handling hidden rows and `Rate Only` items.
+
+4. **EITL Gate 2 & 3 - Make-vs-Buy Strategy & Attendance Matrix:**
+   Consult `references/attendance-matrix.md`. Never assume self-perform vs. subcontract splits or site attendance defaults. Confirm each package mode (`SUBCONTRACT_SUPPLY_APPLY` | `SUPPLY_ONLY` | `SELF_PERFORM`) and explicit `attendance_matrix` (in the project's language) one checkpoint at a time.
+
+5. **Generate Sanitized RFQ Workbooks & Verify 100% Conservation:**
+
+   ```bash
+   uv run --no-project scripts/generate_rfq_packages.py --boq "<Client_BOQ.xlsx>" --schema-json "boq_schema.json" --plan-json "<packaging_plan.json>" --out-dir "<rfq_output_dir>" --db ".tender/tender_graph.db"
+   ```
+
+## Gotchas
+
+- `generate_rfq_packages.py` requires both `--schema-json` and an explicit Engineer-confirmed `attendance_matrix` inside `--plan-json`, and blocks execution (`exit 3/4`) if even 1 measured item is unassigned or duplicated.

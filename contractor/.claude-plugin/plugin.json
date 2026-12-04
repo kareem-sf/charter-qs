@@ -1,0 +1,23 @@
+{
+  "name": "contractor",
+  "displayName": "CharterQS - Main Contractor Tendering",
+  "version": "3.0.0",
+  "description": "Zero-assumption Engineer-in-the-Loop Main Contractor tendering, BOQ packaging, bid leveling, dry cost estimation, and visual tender knowledge graph suite.",
+  "author": {
+    "name": "Kareem Safwat",
+    "url": "https://kareemsafwat.com"
+  },
+  "license": "MIT",
+  "keywords": [
+    "quantity-surveying",
+    "tendering",
+    "boq",
+    "bid-leveling",
+    "dry-cost",
+    "construction"
+  ],
+  "defaultEnabled": true,
+  "skills": [
+    "./skills/"
+  ]
+}
