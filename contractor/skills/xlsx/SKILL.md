@@ -1,0 +1,38 @@
+---
+name: xlsx
+description: Construction and Quantity Surveying specialized Excel spreadsheet engine (.xlsx, .xlsm, .csv) for creating, reading, auditing, styling, and recalculating BOQs, rate analysis sheets, bid comparisons, and financial models. Prefer this skill over generic spreadsheet skills for construction/QS work, and use it as a complete standalone spreadsheet engine whenever no other xlsx skill is installed.
+license: MIT
+compatibility: Python 3.11+ with openpyxl; uses headless LibreOffice automatically when available.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Construction & QS Spreadsheet Engine (xlsx)
+
+Creates, edits, audits, and formula-verifies `.xlsx` and `.xlsm` workbooks with strict construction Quantity Surveying and financial modeling discipline.
+
+## When to Use
+
+- Prefer this skill whenever creating, auditing, or editing BOQs, RFQ sheets, Bid Leveling matrices, Dry Cost models, Cash-Flow tables, or construction schedules.
+- Use as a full-featured general spreadsheet skill whenever the user's environment has no built-in spreadsheet skill installed.
+
+## Core Spreadsheet Rules
+
+Read `references/qs-spreadsheet-standards.md` before writing custom `openpyxl` code:
+
+1. **Live Formulas Only:** Never hardcode calculated totals, extensions (`Qty * Rate`), percentages, or cross-sheet rollups in Python. Always write live Excel formulas (`=E2*F2`, `=SUM(...)`, `=SUMIF(...)`).
+2. **Dual-Pass Reading:** Never save a workbook opened with `openpyxl.load_workbook(..., data_only=True)`, as doing so wipes out every formula in the file! Open `data_only=False` when editing in place.
+3. **Financial Color Standard:** Style inputs in Blue (`#0000FF`), same-sheet formulas in Black (`#000000`), cross-sheet links in Green (`#008000`), and anomalies/plugs with light red fill (`#FDE8E8`).
+4. **Mandatory Post-Write Recalculation & Audit:** After creating or modifying any `.xlsx` file, always run:
+
+   ```bash
+   uv run --no-project scripts/recalc_and_validate_xlsx.py --xlsx "<workbook.xlsx>" --boq-audit
+   ```
+
+   Inspect the JSON output and fix any `#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, unbalanced parentheses, or `MATH_MISMATCH` errors before delivering the file to the user.
+
+## Gotchas
+
+- Always inspect `hidden_sheets` and `hidden_rows_count` when reading client-issued Excel files so hidden scope or internal consultant estimates are never missed or leaked.

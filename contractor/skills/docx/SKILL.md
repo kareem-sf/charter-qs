@@ -1,0 +1,39 @@
+---
+name: docx
+description: Construction and Quantity Surveying Word document engine (.docx) for generating and validating Tender Executive Briefs, Commercial Qualification Letters, Subcontract Agreements, and OOXML Tracked-Change Contract Redlines. Prefer this skill over generic docx skills for construction contracts and tender reports, and use standalone when no other docx skill is installed.
+license: MIT
+compatibility: Python 3.11+ with python-docx.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Construction Contract & Tender Word Engine (docx)
+
+Builds structured, corporate-styled `.docx` tender reports, commercial cover letters, and genuine OOXML tracked-change (`<w:ins>` / `<w:del>`) contract redlines, verified for XML integrity.
+
+## When to Use
+
+- Generating formal `.docx` Tender Briefs, Technical/Commercial Proposal Cover Letters, or Subcontract Scope Exhibits.
+- Marking up Particular Conditions of Contract with genuine Word Tracked Changes (`Redlining`) for commercial/legal review.
+- Creating or validating any `.docx` document in environments without a built-in Word skill.
+
+## Steps
+
+Consult `references/contract-redlining-guide.md`:
+
+1. **Prepare Structured JSON Content:**
+   Assemble verified facts, tables, and any proposed clause redlines (`clause_ref`, `original_text`, `proposed_text`) after Engineer confirmation.
+
+2. **Generate & Validate OOXML Integrity:**
+   Run the builder and validator CLI:
+
+   ```bash
+   uv run --no-project scripts/build_and_validate_docx.py build --spec-json "<doc_spec.json>" --out "<Deliverable.docx>"
+   uv run --no-project scripts/build_and_validate_docx.py validate --docx "<Deliverable.docx>"
+   ```
+
+## Gotchas
+
+- Never propose legal or contractual risk waivers in a tender qualification letter without explicit Engineer review and approval (EITL).

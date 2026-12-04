@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "python-pptx>=1.0.0",
+# ]
+# ///
+"""Build & Overflow-Audit Executive Tender Adjudication Presentations (.pptx)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.util import Inches, Pt
+
+
+def build_deck(spec_json: Path, out_pptx: Path) -> dict[str, Any]:
+    spec = json.loads(spec_json.read_text(encoding="utf-8-sig"))
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+
+    navy = RGBColor(0x1B, 0x36, 0x5D)
+    overflow_warnings: list[str] = []
+
+    # Title Slide
+    s0 = prs.slides.add_slide(prs.slide_layouts[6])
+    tb = s0.shapes.add_textbox(Inches(0.8), Inches(2.2), Inches(11.7), Inches(2.5))
+    tf = tb.text_frame
+    tf.word_wrap = True
+    p = tf.paragraphs[0]
+    p.text = spec.get("project_title", "Tender Adjudication Review")
+    p.font.size = Pt(34)
+    p.font.bold = True
+    p.font.color.rgb = navy
+    p2 = tf.add_paragraph()
+    p2.text = spec.get("subtitle", "Main Contractor Commercial & Dry Cost Summary")
+    p2.font.size = Pt(18)
+
+    for idx, slide_cfg in enumerate(spec.get("slides") or [], start=2):
+        sl = prs.slides.add_slide(prs.slide_layouts[6])
+        hdr = sl.shapes.add_textbox(Inches(0.6), Inches(0.4), Inches(12.1), Inches(0.8))
+        hp = hdr.text_frame.paragraphs[0]
+        hp.text = slide_cfg["title"]
+        hp.font.size = Pt(24)
+        hp.font.bold = True
+        hp.font.color.rgb = navy
+
+        bullets = slide_cfg.get("bullets") or []
+        if len(bullets) > 8 or sum(len(b) for b in bullets) > 950:
+            overflow_warnings.append(f"Slide {idx} ('{slide_cfg['title']}') exceeds dense-text threshold; consider splitting.")
+
+        body_box = sl.shapes.add_textbox(Inches(0.7), Inches(1.4), Inches(11.8), Inches(5.5))
+        btf = body_box.text_frame
+        btf.word_wrap = True
+        for b_i, btxt in enumerate(bullets):
+            bp = btf.paragraphs[0] if b_i == 0 else btf.add_paragraph()
+            bp.text = f"• {btxt}"
+            bp.font.size = Pt(16)
+            bp.space_after = Pt(10)
+
+    out_pptx.parent.mkdir(parents=True, exist_ok=True)
+    prs.save(str(out_pptx))
+    return {
+        "status": "ok",
+        "pptx_path": str(out_pptx),
+        "slides_count": len(prs.slides),
+        "overflow_warnings": overflow_warnings,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build Executive Tender Adjudication PowerPoint deck.")
+    parser.add_argument("--spec-json", required=True)
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args()
+    res = build_deck(Path(args.spec_json), Path(args.out))
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    if res["status"] != "ok":
+        sys.exit(3)
+
+
+if __name__ == "__main__":
+    # Emit UTF-8 regardless of the OS console code page (e.g. cp1252 on Windows).
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+    main()
