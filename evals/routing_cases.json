@@ -1,0 +1,137 @@
+{
+  "routing_eval_cases": [
+    {
+      "id": "R01",
+      "prompt": "I just received a new RFP, ITT, and BOQ for a hospital project. Help me review the tender conditions, bonds, and decide Go or No-Go.",
+      "expected_top_skills": [
+        "tender-brief",
+        "contractor-router"
+      ]
+    },
+    {
+      "id": "R02",
+      "prompt": "لخصلي كراسة الشروط والعطاء ده وقولي ندخل المناقصة ولا نعتذر عنها Go or No-Go",
+      "expected_top_skills": [
+        "tender-brief",
+        "contractor-router"
+      ]
+    },
+    {
+      "id": "R03",
+      "prompt": "Build an interactive visual HTML knowledge graph tender-map.html from our BOQ, DXF drawings, IFC model, and specs.",
+      "expected_top_skills": [
+        "tender-graph"
+      ]
+    },
+    {
+      "id": "R04",
+      "prompt": "Check cross-document discrepancies and contradictions between the BOQ, Specifications, and Drawings to prepare our pre-bid Consultant RFI log.",
+      "expected_top_skills": [
+        "tender-rfi-hunter"
+      ]
+    },
+    {
+      "id": "R05",
+      "prompt": "Split this client Excel BOQ into subcontractor Supply-and-Apply and material Supply-Only RFQ packages while resolving Ditto descriptions.",
+      "expected_top_skills": [
+        "boq-packager"
+      ]
+    },
+    {
+      "id": "R06",
+      "prompt": "Compare and level these 3 subcontractor quotations against the BOQ, strip VAT, plug missing items, and load scaffolding exclusions into a Bid Comparison Matrix.",
+      "expected_top_skills": [
+        "bid-leveler"
+      ]
+    },
+    {
+      "id": "R07",
+      "prompt": "Build first-principles unit rate analysis cards (Materials + Wastage + Crew Gang Productivity + Plant) and assemble the Master Dry Cost Excel workbook with Pareto 80/20.",
+      "expected_top_skills": [
+        "dry-cost-builder"
+      ]
+    },
+    {
+      "id": "R08",
+      "prompt": "Recalculate formulas and audit this spreadsheet .xlsx workbook for #REF! errors and financial color coding.",
+      "expected_top_skills": [
+        "xlsx"
+      ]
+    },
+    {
+      "id": "R09",
+      "prompt": "Triage this 400-page tender PDF, export 300-DPI crops for scanned pages, and run Post-Vision Decimal math verification on the supplier quote table.",
+      "expected_top_skills": [
+        "pdf",
+        "bid-leveler"
+      ]
+    },
+    {
+      "id": "R10",
+      "prompt": "Generate a Word .docx contract qualification letter with OOXML tracked-change redlines on the Particular Conditions.",
+      "expected_top_skills": [
+        "docx"
+      ]
+    },
+    {
+      "id": "R11",
+      "prompt": "Create a widescreen executive PowerPoint .pptx presentation for our Tender Adjudication and Bid Review committee meeting.",
+      "expected_top_skills": [
+        "pptx"
+      ]
+    },
+    {
+      "id": "R12",
+      "prompt": "Apply our construction company's corporate hex colors, Arabic/English name, and confidential header tagline across our RFQ Excel workbooks.",
+      "expected_top_skills": [
+        "company-branding"
+      ]
+    },
+    {
+      "id": "R13",
+      "prompt": "Where do I start? I pasted the CharterQS repository link and uploaded my tender files in plain construction language.",
+      "expected_top_skills": [
+        "contractor-router",
+        "tender-brief"
+      ]
+    },
+    {
+      "id": "R14",
+      "prompt": "Extract CAD DXF polyline lengths and BIM IFC element quantities and reconcile them against Client BOQ quantities to catch unmeasured lump-sum scope.",
+      "expected_top_skills": [
+        "qto-takeoff-verifier"
+      ]
+    },
+    {
+      "id": "R15",
+      "prompt": "Calculate site preliminaries, S-curve advance and retention cash-flow financing costs, spread OH&P markup, and write final selling rates back into the Client BOQ Excel file.",
+      "expected_top_skills": [
+        "commercial-closer"
+      ]
+    },
+    {
+      "id": "R16",
+      "prompt": "As the PQS Cost Consultant, evaluate 4 competing main contractor tender submissions against our Pre-Tender Estimate and flag front-loading unbalanced rates.",
+      "expected_top_skills": [
+        "tender-evaluation-report",
+        "consultant-router"
+      ]
+    },
+    {
+      "id": "R17",
+      "prompt": "We are an MEP specialist subcontractor pricing a Main Contractor RFQ Excel package; build our Supply plus Install rates and fill the RFQ workbook non-destructively.",
+      "expected_top_skills": [
+        "trade-quotation-builder",
+        "subcontractor-router"
+      ]
+    },
+    {
+      "id": "R18",
+      "prompt": "As the Real-Estate Developer and Employer, model our total project CapEx budget and monthly funding drawdown S-curve including advance recovery and retention.",
+      "expected_top_skills": [
+        "capex-feasibility-cashflow",
+        "client-router"
+      ]
+    }
+  ]
+}
