@@ -5,7 +5,7 @@ license: MIT
 compatibility: Python 3.11+ with pymupdf (fitz), pdfplumber, pypdf, reportlab.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 

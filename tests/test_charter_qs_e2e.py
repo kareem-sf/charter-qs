@@ -227,7 +227,7 @@ def test_repo_validation_and_sync_clean() -> None:
     proc = run_cli(REPO_ROOT / "scripts" / "validate_repo.py", [])
     res = json.loads(proc.stdout)
     assert res["status"] == "ok"
-    assert res["version"] == "3.0.0"
+    assert res["version"] == "0.0.1"
     assert res["skills_validated"] == 24
 
 

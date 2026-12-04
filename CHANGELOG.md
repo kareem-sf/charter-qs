@@ -1,6 +1,8 @@
 # Changelog
 
-## [3.0.0] - 2026-12-04
+## [0.0.1] - 2026-12-04
+
+First public release.
 
 ### Added
 - **Complete 4-Role Construction Ecosystem (`24` Self-Contained Skills)**: Expanded CharterQS from `12` Main Contractor skills to `24` self-contained skills across **`contractor/` (`14`)**, **`consultant/` (`4`)**, **`subcontractor/` (`3`)**, and **`client/` (`3`)** with native plugin manifests (`.claude-plugin`, `.cursor-plugin`, `gemini-extension.json`, `.agents`).
@@ -30,22 +32,3 @@
 - CI now verifies vendored-copy parity (`sync_skills.py --verify`) instead of silently rewriting it, adds a Windows job, and runs real headless-Chromium checks of the HTML hub.
 - The 25k-node FTS5 latency gate is judged on the median of three warm measurement rounds, so shared-runner noise no longer causes random failures while the thresholds stay unchanged.
 - Added `tests/test_role_packs_e2e.py` and `tests/test_tender_map_browser.py` (12 new tests covering the Consultant, Subcontractor and Client packs and every fix above).
-
-## [2.2.0] - 2026-12-04
-
-### Added
-- **Zero-Hardcode Schema-Bound PDF BOQ Table Extractor (`parse_pdf_boq_with_schema`)**: Extracts structured `BOQ_ITEM` hierarchies directly from PDF-only Schedules of Quantities with full `REV-00 -> REV-01+` Addendum diffing.
-- **4-Pass Renumbering-Resilient Addendum Alignment**: Absorbs mid-section item insertions, renumberings, and duplicate-item deletions with zero false hallucinations while preserving `STALE_PACKAGE_ALERT` triggers.
-- **Uncached Chained Formula & Multilingual Number Engine**: Evaluates `openpyxl` uncached arithmetic & cross-sheet formulas via safe AST/ref resolution and parses Eastern Arabic-Indic (`٠-٩`), Persian (`۰-۹`), BiDi marks, space/EU separators, and accounting parentheses negatives.
-- **Subcontractor Sabotage Defense & Print-Ready Landscape Workbooks**: Catches RFQ quantity tampering alongside extension fraud, and auto-computes multi-line row heights with A4 Landscape `fitToWidth=1` across all generated Excel deliverables.
-- **Cross-Platform User-Space Installer (`scripts/install_local.py`) & Artificial-Analysis Extreme Gauntlet (`evals/artificial_analysis_extreme_evals.py`)**.
-
-## [2.1.0] - 2026-12-04
-
-### Added
-- **100% Zero-Hardcode Two-Pass Agentic Schema-Binding** & **Minimalist Monochrome 6-Tab Project Intelligence Hub (`tender-map.html`)**.
-
-## [1.0.0] - 2026-12-03
-
-### Added
-- Initial public release of **CharterQS (`charter-qs`)** Main Contractor (`contractor/`) plugin & skill suite (12 self-contained skills).

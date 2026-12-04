@@ -1,4 +1,4 @@
-# CharterQS - Subcontractor Suite (`v3.0.0`)
+# CharterQS - Subcontractor Suite (`v0.0.1`)
 
 Specialist Trade Subcontractor Suite: Attendance & Back-to-Back Risk Auditor and Non-Destructive RFQ Quotation Builder.
 

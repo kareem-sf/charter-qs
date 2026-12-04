@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CharterQS v3.0 — World-Class Omnibus Torture Gauntlet & 4-Party Closed-Loop Simulation.
+"""CharterQS v0.0.1 — World-Class Omnibus Torture Gauntlet & 4-Party Closed-Loop Simulation.
 
 Tests 16 ultra-hard, zero-hardcode end-to-end engineering & commercial assertions across 5 Arenas:
 - Arena 1 (OMNI.01 - OMNI.03): Native Primavera P6 (.xer) & MS Project (.xml) Multi-Calendar CPM & DCMA 14-Point Forensics
@@ -1462,7 +1462,7 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
 
     passed_cnt = sum(1 for r in ev.results if r["passed"])
     summary = {
-        "suite": "CharterQS v3.0 World-Class Omnibus Torture Gauntlet & 4-Party Closed-Loop Simulation",
+        "suite": "CharterQS v0.0.1 World-Class Omnibus Torture Gauntlet & 4-Party Closed-Loop Simulation",
         "total_assertions": len(ev.results),
         "passed_assertions": passed_cnt,
         "pass_rate_pct": round(100.0 * passed_cnt / max(1, len(ev.results)), 2),

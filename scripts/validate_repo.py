@@ -26,7 +26,7 @@ def validate_all() -> dict[str, object]:
 
     pyproject_txt = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     m_ver = re.search(r'^version\s*=\s*"([^"]+)"', pyproject_txt, re.MULTILINE)
-    expected_version = m_ver.group(1) if m_ver else "3.0.0"
+    expected_version = m_ver.group(1) if m_ver else "0.0.1"
 
     manifest_files = [
         REPO_ROOT / ".claude-plugin" / "marketplace.json",

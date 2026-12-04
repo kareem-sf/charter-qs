@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["openpyxl>=3.1.2"]
 # ///
-"""CharterQS v3.0 Commercial Closer — Preliminaries, S-Curve Financing, Markup Spreader & Non-Destructive Client BOQ Write-Back."""
+"""CharterQS v0.0.1 Commercial Closer — Preliminaries, S-Curve Financing, Markup Spreader & Non-Destructive Client BOQ Write-Back."""
 
 from __future__ import annotations
 

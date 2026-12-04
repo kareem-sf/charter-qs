@@ -1,8 +1,8 @@
-# CharterQS v3.0 (Chartered-Grade Quantity Surveying & Construction Tendering Ecosystem)
+# CharterQS v0.0.1 (Chartered-Grade Quantity Surveying & Construction Tendering Ecosystem)
 
 > Open-source Engineer-in-the-Loop (EITL) AI skill & plugin ecosystem (`24` self-contained skills) covering all 4 construction roles: Main Contractor (`contractor/`), Consultant / PQS (`consultant/`), Subcontractor (`subcontractor/`), and Client / Employer (`client/`). Zero LLM assumptions, deterministic `Decimal` Python math, scalable from 1 BOQ sheet to 200 GB mega-projects.
 
-> **CharterQS v3.0 Zero-Hardcode Architecture:** Zero hardcoded column names, units, sheet names, or language regexes in Python. Every workflow runs **Pass 1 (`probe_tender_structure.py`)** -> **Agent LLM Schema Synthesis (`TenderIngestionContract` JSON)** -> **Pass 2 (`Decimal` + `CPM DCMA-14` + `CAD/IFC QTO` + `SQLite FTS5` + `LibreOffice`)**.
+> **CharterQS v0.0.1 Zero-Hardcode Architecture:** Zero hardcoded column names, units, sheet names, or language regexes in Python. Every workflow runs **Pass 1 (`probe_tender_structure.py`)** -> **Agent LLM Schema Synthesis (`TenderIngestionContract` JSON)** -> **Pass 2 (`Decimal` + `CPM DCMA-14` + `CAD/IFC QTO` + `SQLite FTS5` + `LibreOffice`)**.
 
 ## Quick AI Bootstrap (When User Pastes Repo URL in ChatGPT / Claude / Gemini)
 - Read [AGENTS.md](AGENTS.md) first, enforce 1-question-at-a-time EITL in the user's language (Arabic or English), never assume missing facts, and execute deterministic Python scripts in your built-in sandbox.

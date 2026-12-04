@@ -1,7 +1,7 @@
 {
   "name": "contractor",
   "displayName": "CharterQS - Main Contractor Tendering",
-  "version": "3.0.0",
+  "version": "0.0.1",
   "description": "Zero-assumption Engineer-in-the-Loop Main Contractor tendering, BOQ packaging, bid leveling, dry cost estimation, and visual tender knowledge graph suite.",
   "author": {
     "name": "Kareem Safwat",

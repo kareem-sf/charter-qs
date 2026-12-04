@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "charter-qs"
-version = "3.0.0"
+version = "0.0.1"
 description = "Chartered-grade Quantity Surveying & Construction Tendering Skills & Plugins"
 readme = "README.md"
 license = "MIT"

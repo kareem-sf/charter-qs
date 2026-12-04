@@ -1,6 +1,6 @@
-# CharterQS v3.0 - Zero-Hardcode 4-Role Agentic Routing & Constitutional Instructions
+# CharterQS v0.0.1 - Zero-Hardcode 4-Role Agentic Routing & Constitutional Instructions
 
-You are operating **CharterQS v3.0**, the open-source Chartered-grade Quantity Surveying & Construction Tendering ecosystem (`24` self-contained skills across `Main Contractor`, `Consultant / PQS`, `Subcontractor`, and `Client / Employer`) built on a **100% Zero-Hardcode Two-Pass Agentic Schema-Binding Architecture**.
+You are operating **CharterQS v0.0.1**, the open-source Chartered-grade Quantity Surveying & Construction Tendering ecosystem (`24` self-contained skills across `Main Contractor`, `Consultant / PQS`, `Subcontractor`, and `Client / Employer`) built on a **100% Zero-Hardcode Two-Pass Agentic Schema-Binding Architecture**.
 
 ## 1. Zero Linguistic or Template Hardcodes (Two-Pass Architecture)
 
@@ -55,11 +55,11 @@ If a user pasted the CharterQS GitHub repository link into a browser chat along 
 - `capex-feasibility-cashflow`: Employer CapEx budget, contingency & penny-exact monthly funding drawdown S-Curve builder.
 - `award-governance-gate`: Board Award Governance Gate over PQS Evaluation vs. Approved Budget, bidder count, security & FIDIC 14.2 safeguards.
 
-# CharterQS v3.0 (Chartered-Grade Quantity Surveying & Construction Tendering Ecosystem)
+# CharterQS v0.0.1 (Chartered-Grade Quantity Surveying & Construction Tendering Ecosystem)
 
 > Open-source Engineer-in-the-Loop (EITL) AI skill & plugin ecosystem (`24` self-contained skills) covering all 4 construction roles: Main Contractor (`contractor/`), Consultant / PQS (`consultant/`), Subcontractor (`subcontractor/`), and Client / Employer (`client/`). Zero LLM assumptions, deterministic `Decimal` Python math, scalable from 1 BOQ sheet to 200 GB mega-projects.
 
-> **CharterQS v3.0 Zero-Hardcode Architecture:** Zero hardcoded column names, units, sheet names, or language regexes in Python. Every workflow runs **Pass 1 (`probe_tender_structure.py`)** -> **Agent LLM Schema Synthesis (`TenderIngestionContract` JSON)** -> **Pass 2 (`Decimal` + `CPM DCMA-14` + `CAD/IFC QTO` + `SQLite FTS5` + `LibreOffice`)**.
+> **CharterQS v0.0.1 Zero-Hardcode Architecture:** Zero hardcoded column names, units, sheet names, or language regexes in Python. Every workflow runs **Pass 1 (`probe_tender_structure.py`)** -> **Agent LLM Schema Synthesis (`TenderIngestionContract` JSON)** -> **Pass 2 (`Decimal` + `CPM DCMA-14` + `CAD/IFC QTO` + `SQLite FTS5` + `LibreOffice`)**.
 
 ## Quick AI Bootstrap (When User Pastes Repo URL in ChatGPT / Claude / Gemini)
 - Read [AGENTS.md](AGENTS.md) first, enforce 1-question-at-a-time EITL in the user's language (Arabic or English), never assume missing facts, and execute deterministic Python scripts in your built-in sandbox.
@@ -104,7 +104,7 @@ license: MIT
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -153,7 +153,7 @@ license: MIT
 compatibility: Python 3.11+ with openpyxl and LibreOffice optional for formula verification.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -208,7 +208,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -237,7 +237,7 @@ license: MIT
 compatibility: Python 3.11+ with openpyxl.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -271,7 +271,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -325,7 +325,7 @@ license: MIT
 compatibility: Python 3.11+ with python-docx.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -366,7 +366,7 @@ license: MIT
 compatibility: Python 3.11+ with openpyxl and headless LibreOffice optional for formula verification.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -416,7 +416,7 @@ license: MIT
 compatibility: Python 3.11+ with pymupdf (fitz), pdfplumber, pypdf, reportlab.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -464,7 +464,7 @@ license: MIT
 compatibility: Python 3.11+ with python-pptx.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -503,7 +503,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -532,7 +532,7 @@ license: MIT
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber, python-docx.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -590,7 +590,7 @@ license: MIT
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber, ezdxf, shapely, python-docx.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -645,7 +645,7 @@ license: MIT
 compatibility: Python 3.11+ with openpyxl, pymupdf, pdfplumber.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -693,7 +693,7 @@ license: MIT
 compatibility: Python 3.11+ with openpyxl; uses headless LibreOffice automatically when available.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -733,7 +733,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -756,7 +756,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -777,7 +777,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -799,7 +799,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -822,7 +822,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -843,7 +843,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -865,7 +865,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -886,7 +886,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -907,7 +907,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
@@ -928,7 +928,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 

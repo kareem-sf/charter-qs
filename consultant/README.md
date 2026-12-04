@@ -1,4 +1,4 @@
-# CharterQS - Consultant Suite (`v3.0.0`)
+# CharterQS - Consultant Suite (`v0.0.1`)
 
 Chartered PQS & Cost Consultant Suite: NRM1 Cost Plans, Pre-Tender BOQ Hygiene & PTE, and Multi-Bidder Tender Evaluation Reports.
 

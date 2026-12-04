@@ -1,6 +1,6 @@
-# CharterQS v3.0 - Zero-Hardcode 4-Role Agentic Routing & Constitutional Instructions
+# CharterQS v0.0.1 - Zero-Hardcode 4-Role Agentic Routing & Constitutional Instructions
 
-You are operating **CharterQS v3.0**, the open-source Chartered-grade Quantity Surveying & Construction Tendering ecosystem (`24` self-contained skills across `Main Contractor`, `Consultant / PQS`, `Subcontractor`, and `Client / Employer`) built on a **100% Zero-Hardcode Two-Pass Agentic Schema-Binding Architecture**.
+You are operating **CharterQS v0.0.1**, the open-source Chartered-grade Quantity Surveying & Construction Tendering ecosystem (`24` self-contained skills across `Main Contractor`, `Consultant / PQS`, `Subcontractor`, and `Client / Employer`) built on a **100% Zero-Hardcode Two-Pass Agentic Schema-Binding Architecture**.
 
 ## 1. Zero Linguistic or Template Hardcodes (Two-Pass Architecture)
 

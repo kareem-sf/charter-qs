@@ -3,7 +3,7 @@
 **The Open-Source Chartered-Grade Quantity Surveying & Construction Tendering Ecosystem for AI Agents.**
 
 [![CI](https://github.com/kareem-sf/charter-qs/actions/workflows/ci.yml/badge.svg)](https://github.com/kareem-sf/charter-qs/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-3.0.0-18181b.svg)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.0.1-18181b.svg)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-15803d.svg)](./LICENSE)
 [![Skills](https://img.shields.io/badge/skills-24_self--contained_(4_roles)-18181b.svg)](#4-role-construction-ecosystem-24-self-contained-skills)
 [![Zero Hardcode](https://img.shields.io/badge/architecture-Zero--Hardcode_Two--Pass-09090b.svg)](./AGENTS.md)
@@ -15,7 +15,7 @@
 
 No two construction tenders share the same layout. Column positions, worksheet roles, hidden backup tabs, currencies, units, bilingual headings, PDF-only Schedules of Quantities, Primavera P6 / MS Project schedules, CAD/BIM models, and addendum renumbering rules vary across every client, consultant, and country.
 
-**CharterQS (`v3.0.0`)** eliminates brittle regex/column hardcoding by pairing LLM structural understanding with C/Python deterministic precision across the **entire 4-party construction lifecycle** (`Client` -> `Consultant / PQS` -> `Main Contractor` -> `Subcontractor`):
+**CharterQS (`v0.0.1`)** eliminates brittle regex/column hardcoding by pairing LLM structural understanding with C/Python deterministic precision across the **entire 4-party construction lifecycle** (`Client` -> `Consultant / PQS` -> `Main Contractor` -> `Subcontractor`):
 
 ```mermaid
 flowchart LR
@@ -123,7 +123,7 @@ Download **`contractor-plugin-bundle.zip`** (or the full **`charter-qs-github-re
 
 ## Verified Benchmarks & Hand-Graded Evals
 
-CharterQS `v3.0.0` has been verified across **8 real-world public & commercial tenders** (`250+ MB`, `2,524+` PDF & engineering drawing pages, `106`-worksheet Excel BOQs) plus automated & hand-inspected torture suites. Suites marked *fixture* replay large third-party tender packs that are not redistributed; they print setup instructions and skip cleanly when the `CHARTERQS_*` folders are not configured. Every other suite runs on every push in CI on Linux and Windows.
+CharterQS `v0.0.1` has been verified across **8 real-world public & commercial tenders** (`250+ MB`, `2,524+` PDF & engineering drawing pages, `106`-worksheet Excel BOQs) plus automated & hand-inspected torture suites. Suites marked *fixture* replay large third-party tender packs that are not redistributed; they print setup instructions and skip cleanly when the `CHARTERQS_*` folders are not configured. Every other suite runs on every push in CI on Linux and Windows.
 
 | Benchmark Suite | Scope & Stress Profile | Score | Key Telemetry |
 | :--- | :--- | :--- | :--- |

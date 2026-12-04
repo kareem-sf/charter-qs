@@ -4,7 +4,7 @@
 1. Verifies local `gh` authentication (opening your native browser via `gh auth login` if needed).
 2. Creates the Public repository `charter-qs` (if not yet created) with description, homepage, and 10 topics.
 3. Pushes every commit on `main` one-by-one in chronological order (oldest first).
-4. Pushes annotated tag `v3.0.0`, packages all 4 role-pack `.zip` bundles, and publishes GitHub Release `v3.0.0`.
+4. Pushes annotated tag `v0.0.1`, packages all 4 role-pack `.zip` bundles, and publishes GitHub Release `v0.0.1`.
 """
 
 from __future__ import annotations
@@ -112,9 +112,9 @@ def main() -> None:
         run(["git", "push", "origin", f"{sha}:refs/heads/main"])
         time.sleep(1.0)
 
-    # 4. Push v3.0.0 tag & publish Release with all 4 role-pack plugin bundles
-    print("\n[Step 3] Pushing tag v3.0.0 and publishing GitHub Release assets...")
-    run(["git", "push", "origin", "v3.0.0"])
+    # 4. Push v0.0.1 tag & publish Release with all 4 role-pack plugin bundles
+    print("\n[Step 3] Pushing tag v0.0.1 and publishing GitHub Release assets...")
+    run(["git", "push", "origin", "v0.0.1"])
 
     with tempfile.TemporaryDirectory() as td:
         tpath = Path(td)
@@ -122,13 +122,13 @@ def main() -> None:
         for role in ROLES:
             assets.append(str(build_role_bundle(role, tpath)))
 
-        rel_chk = subprocess.run(["gh", "release", "view", "v3.0.0", "-R", repo_slug], cwd=str(REPO_ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace")
+        rel_chk = subprocess.run(["gh", "release", "view", "v0.0.1", "-R", repo_slug], cwd=str(REPO_ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace")
         if rel_chk.returncode != 0:
             run(
                 [
-                    "gh", "release", "create", "v3.0.0", *assets,
+                    "gh", "release", "create", "v0.0.1", *assets,
                     "-R", repo_slug,
-                    "--title", "CharterQS v3.0.0 — 4-Role Construction QS & Tendering Ecosystem",
+                    "--title", "CharterQS v0.0.1 — 4-Role Construction QS & Tendering Ecosystem",
                     "--notes-file", "CHANGELOG.md",
                 ],
                 check=False,

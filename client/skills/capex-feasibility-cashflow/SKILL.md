@@ -5,7 +5,7 @@ license: MIT
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
   author: Kareem Safwat
-  version: "3.0.0"
+  version: "0.0.1"
   domain: quantity-surveying
 ---
 
