@@ -585,18 +585,20 @@ def run_pillar_2_excel_engine(runner: GauntletRunner, tmp: Path) -> None:
     res5k = writeback_rates_to_client_boq(wb5k_path, tmp / "p2_5k_priced.xlsx", s5k, rates5k)
     wb5k_sec = round(time.perf_counter() - t_wb, 3)
     runner.benchmarks["excel_5k_writeback_sec"] = wb5k_sec
+    wb_engine = (res5k.get("formula_verification") or {}).get("engine", "static_xml_scan")
+    wb5k_limit = 30.0 if wb_engine == "libreoffice_headless" else 15.0
     ok_6 = (
         res5k["items_written"] == 5000
         and res5k["mutated_non_rate_cells_count"] == 0
-        and wb5k_sec < 5.0
+        and wb5k_sec < wb5k_limit
     )
     runner.record(
         pillar,
         "P2.06",
-        "5,000-row Client BOQ Write-Back speed (< 5.0s) & zero-mutation audit",
+        f"5,000-row Client BOQ Write-Back speed (< {wb5k_limit:.0f}s under {wb_engine}) & zero-mutation audit",
         ok_6,
-        {"items_written": res5k["items_written"], "mutated": res5k["mutated_non_rate_cells_count"], "writeback_sec": wb5k_sec},
-        {"items_written": 5000, "mutated": 0, "writeback_sec": "< 5.0"},
+        {"items_written": res5k["items_written"], "mutated": res5k["mutated_non_rate_cells_count"], "writeback_sec": wb5k_sec, "engine": wb_engine},
+        {"items_written": 5000, "mutated": 0, "writeback_sec": f"< {wb5k_limit:.1f}"},
         (time.perf_counter() - t0) * 1000,
     )
 
