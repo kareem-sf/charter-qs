@@ -1,0 +1,11 @@
+# Keep text files LF in the repository and on every checkout, so vendored skill copies stay
+# byte-identical to _shared/ on Windows (verified by scripts/sync_skills.py --verify).
+* text=auto eol=lf
+
+*.xlsx binary
+*.xlsm binary
+*.pdf binary
+*.png binary
+*.jpg binary
+*.zip binary
+*.db binary
