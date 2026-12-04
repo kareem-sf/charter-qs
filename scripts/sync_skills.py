@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Vendor canonical _shared/*.py modules and companion CLIs into each skill's scripts/ folder across all 4 Role Packs."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import shutil
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SHARED_DIR = REPO_ROOT / "_shared"
+
+SKILL_SHARED_MAP: dict[str, list[str]] = {
+    # Main Contractor (14 skills)
+    "contractor/skills/tender-graph": ["qs_graph_db.py", "qs_excel_engine.py", "qs_pdf_vision.py", "qs_schedule_engine.py"],
+    "contractor/skills/tender-brief": ["qs_graph_db.py", "qs_excel_engine.py", "qs_pdf_vision.py", "qs_schedule_engine.py"],
+    "contractor/skills/tender-rfi-hunter": ["qs_graph_db.py", "qs_excel_engine.py", "qs_pdf_vision.py", "qs_schedule_engine.py"],
+    "contractor/skills/qto-takeoff-verifier": ["qs_graph_db.py", "qs_excel_engine.py"],
+    "contractor/skills/boq-packager": ["qs_graph_db.py", "qs_excel_engine.py"],
+    "contractor/skills/bid-leveler": ["qs_graph_db.py", "qs_excel_engine.py", "qs_pdf_vision.py"],
+    "contractor/skills/dry-cost-builder": ["qs_graph_db.py", "qs_excel_engine.py"],
+    "contractor/skills/commercial-closer": ["qs_graph_db.py", "qs_excel_engine.py"],
+    "contractor/skills/xlsx": ["qs_excel_engine.py"],
+    "contractor/skills/pdf": ["qs_excel_engine.py", "qs_pdf_vision.py"],
+    # Consultant / PQS (4 skills)
+    "consultant/skills/cost-plan-nrm": ["qs_excel_engine.py"],
+    "consultant/skills/pte-and-boq-auditor": ["qs_excel_engine.py"],
+    "consultant/skills/tender-evaluation-report": ["qs_excel_engine.py"],
+    # Subcontractor (3 skills)
+    "subcontractor/skills/scope-and-attendance-auditor": ["qs_excel_engine.py"],
+    "subcontractor/skills/trade-quotation-builder": ["qs_excel_engine.py"],
+    # Client / Employer (3 skills)
+    "client/skills/capex-feasibility-cashflow": ["qs_excel_engine.py"],
+    "client/skills/award-governance-gate": ["qs_excel_engine.py"],
+}
+
+COMPANION_CLI_VENDORS = [
+    ("contractor/skills/xlsx/scripts/recalc_and_validate_xlsx.py", "contractor/skills/bid-leveler/scripts/recalc_and_validate_xlsx.py"),
+    ("contractor/skills/pdf/scripts/pdf_triage_and_crop.py", "contractor/skills/bid-leveler/scripts/pdf_triage_and_crop.py"),
+    ("contractor/skills/boq-packager/scripts/parse_boq_hierarchy.py", "contractor/skills/dry-cost-builder/scripts/parse_boq_hierarchy.py"),
+    ("contractor/skills/tender-graph/scripts/probe_tender_structure.py", "contractor/skills/tender-brief/scripts/probe_tender_structure.py"),
+    ("contractor/skills/tender-graph/scripts/probe_tender_structure.py", "contractor/skills/tender-rfi-hunter/scripts/probe_tender_structure.py"),
+    ("contractor/skills/tender-graph/scripts/ingest_tender.py", "contractor/skills/tender-brief/scripts/ingest_tender.py"),
+    ("contractor/skills/tender-graph/scripts/ingest_tender.py", "contractor/skills/tender-rfi-hunter/scripts/ingest_tender.py"),
+]
+
+
+def sha256_bytes(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def sync(verify_only: bool = False) -> int:
+    drift: list[str] = []
+    copied = 0
+    for skill_rel, modules in SKILL_SHARED_MAP.items():
+        target_scripts = REPO_ROOT / skill_rel / "scripts"
+        target_scripts.mkdir(parents=True, exist_ok=True)
+        for mod in modules:
+            src = SHARED_DIR / mod
+            dst = target_scripts / mod
+            if verify_only:
+                if not dst.exists() or sha256_bytes(src) != sha256_bytes(dst):
+                    drift.append(f"{skill_rel}/scripts/{mod}")
+            else:
+                shutil.copy2(src, dst)
+                copied += 1
+
+    for src_rel, dst_rel in COMPANION_CLI_VENDORS:
+        src = REPO_ROOT / src_rel
+        dst = REPO_ROOT / dst_rel
+        if verify_only:
+            if not dst.exists() or sha256_bytes(src) != sha256_bytes(dst):
+                drift.append(dst_rel)
+        else:
+            shutil.copy2(src, dst)
+            copied += 1
+
+    if verify_only:
+        if drift:
+            print(f"[FAIL] Vendored modules out of sync: {drift}", file=sys.stderr)
+            return 1
+        print("[OK] All vendored skill modules and companion CLIs match canonical sources byte-for-byte.")
+        return 0
+
+    print(f"[OK] Vendored {copied} self-contained script copies across all 4 role packs.")
+    return 0
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Sync or verify vendored modules across all skills.")
+    parser.add_argument("--verify", action="store_true")
+    args = parser.parse_args()
+    sys.exit(sync(verify_only=args.verify))
+
+
+if __name__ == "__main__":
+    # Emit UTF-8 regardless of the OS console code page (e.g. cp1252 on Windows).
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+    main()

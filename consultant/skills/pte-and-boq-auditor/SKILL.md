@@ -1,0 +1,20 @@
+---
+name: pte-and-boq-auditor
+description: Pre-publication unpriced BOQ hygiene auditor, hidden IPC and PTE rate-leak sanitizer, and duplicate-item detector for Cost Consultants. Use before issuing tender BOQs to bidders to eliminate hidden backup sheets, leaked internal rates, and broken formulas.
+license: MIT
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "3.0.0"
+  domain: quantity-surveying
+---
+
+# Pre-Publication BOQ Hygiene & PTE Leak Auditor
+
+Audits unpriced tender BOQs before release to contractors and strips hidden legacy IPC/cost tabs and leaked Pre-Tender Estimate (`PTE`) rates.
+
+## Workflow
+
+1. Probe the workbook structure and prepare the `WorkbookSchemaContract` JSON.
+2. Run `scripts/audit_unpriced_boq_and_pte.py --boq <Draft_BOQ.xlsx> --schema-json <schema.json> --export-clean-unpriced Sanitized_Unpriced_BOQ.xlsx`.
+3. Resolve any `duplicate_section_item_codes` or `EXCEL_FORMULA_ERROR` alerts prior to tender publication.

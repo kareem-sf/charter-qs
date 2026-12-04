@@ -1,0 +1,56 @@
+{
+  "name": "charter-qs",
+  "interface": {
+    "displayName": "CharterQS Construction Tendering & Quantity Surveying Ecosystem"
+  },
+  "plugins": [
+    {
+      "name": "contractor",
+      "source": {
+        "source": "local",
+        "path": "./contractor"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "NONE"
+      },
+      "category": "Engineering"
+    },
+    {
+      "name": "consultant",
+      "source": {
+        "source": "local",
+        "path": "./consultant"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "NONE"
+      },
+      "category": "Engineering"
+    },
+    {
+      "name": "subcontractor",
+      "source": {
+        "source": "local",
+        "path": "./subcontractor"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "NONE"
+      },
+      "category": "Engineering"
+    },
+    {
+      "name": "client",
+      "source": {
+        "source": "local",
+        "path": "./client"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "NONE"
+      },
+      "category": "Engineering"
+    }
+  ]
+}
