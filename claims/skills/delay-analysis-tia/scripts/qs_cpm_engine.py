@@ -1,0 +1,620 @@
+#!/usr/bin/env python3
+"""CharterQS calendar-aware CPM engine for Primavera P6 `.xer` schedules (Claims pack).
+
+Deterministic forward / backward pass in integer working minutes on each activity's own P6 calendar
+(weekly work periods + dated exceptions), honouring the project's SCHEDOPTIONS:
+- `sched_calendar_on_relationship_lag`: rcal_Predecessor / rcal_Successor / rcal_24Hour / rcal_ProjDefault
+- `sched_float_type`: FT_FF (finish float), FT_SF (start float), FT_SmallestFloat
+- `sched_use_project_end_date_for_float`: late finish of open ends = project must-finish-by date when set
+- `sched_retained_logic`: progressed activities keep logic for the remaining duration (progress override
+  is reported, not modelled)
+
+Every scheduling input (data date, calendars, durations, lags, constraints) is read from the file;
+nothing is assumed. The engine is verified against the early/late dates and total float that P6 itself
+stored in the same XER (see `compare_with_p6`).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+XER_DT = "%Y-%m-%d %H:%M"
+EXCEL_EPOCH = date(1899, 12, 30)
+
+
+class ScheduleError(ValueError):
+    """Raised when the network cannot be scheduled (loops, missing calendars)."""
+
+
+# ---------------------------------------------------------------------------------------------
+# XER reader
+# ---------------------------------------------------------------------------------------------
+def read_xer_tables(path: Path) -> dict[str, list[dict[str, str]]]:
+    tables: dict[str, list[dict[str, str]]] = {}
+    cur: str | None = None
+    fields: list[str] = []
+    raw = Path(path).read_bytes()
+    for enc in ("utf-8", "cp1252", "latin-1"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    for line in text.splitlines():
+        if line.startswith("%T"):
+            cur = line.split("\t", 1)[1].strip()
+            tables[cur] = []
+        elif line.startswith("%F") and cur:
+            fields = line.split("\t")[1:]
+        elif line.startswith("%R") and cur:
+            tables[cur].append(dict(zip(fields, line.split("\t")[1:])))
+    return tables
+
+
+def parse_dt(s: str | None) -> datetime | None:
+    s = (s or "").strip()
+    if not s:
+        return None
+    for fmt in (XER_DT, "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s, fmt)
+        except ValueError:
+            continue
+    raise ScheduleError(f"Unrecognised XER date/time '{s}'.")
+
+
+def fmt_dt(d: datetime | None) -> str:
+    return d.strftime(XER_DT) if d else ""
+
+
+# ---------------------------------------------------------------------------------------------
+# Calendars
+# ---------------------------------------------------------------------------------------------
+_PERIOD_RE = re.compile(r"s\|(\d{1,2}):(\d{2})\|f\|(\d{1,2}):(\d{2})")
+
+
+def _periods(blob: str) -> list[tuple[int, int]]:
+    out = []
+    for h1, m1, h2, m2 in _PERIOD_RE.findall(blob):
+        s, e = int(h1) * 60 + int(m1), int(h2) * 60 + int(m2)
+        if e == 0:
+            e = 24 * 60  # "f|00:00" ends at midnight
+        if e > s:
+            out.append((s, e))
+    return sorted(out)
+
+
+def _split_top(blob: str, start: int) -> list[tuple[str, str]]:
+    """Return (head, body) of each '(0||head(body))' node nested directly inside blob[start:]."""
+    nodes = []
+    i, depth, node_start = start, 0, None
+    while i < len(blob):
+        ch = blob[i]
+        if ch == "(":
+            if depth == 0:
+                node_start = i
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0 and node_start is not None:
+                nodes.append(blob[node_start:i + 1])
+            if depth < 0:
+                break
+        i += 1
+    out = []
+    for n in nodes:
+        m = re.match(r"\(0\|\|([^()]*\([^()]*\))", n)
+        if m:
+            out.append((m.group(1), n[m.end():]))
+    return out
+
+
+@dataclass
+class WorkCalendar:
+    """Working periods per ISO weekday (Mon=1..Sun=7) plus dated exceptions (empty list = non-working)."""
+
+    clndr_id: str
+    name: str
+    week: dict[int, list[tuple[int, int]]]
+    exceptions: dict[date, list[tuple[int, int]]] = field(default_factory=dict)
+    hours_per_day: float = 8.0
+
+    @classmethod
+    def from_xer(cls, row: dict[str, str]) -> "WorkCalendar":
+        data = (row.get("clndr_data") or "").replace("\x7f", "")
+        week: dict[int, list[tuple[int, int]]] = {d: [] for d in range(1, 8)}
+        exceptions: dict[date, list[tuple[int, int]]] = {}
+        m = data.find("DaysOfWeek()")
+        if m >= 0:
+            body_start = data.find("(", m + len("DaysOfWeek()"))
+            for head, body in _split_top(data, body_start + 1):
+                dm = re.match(r"(\d)\(\)", head)
+                if dm:
+                    p6_day = int(dm.group(1))  # P6: 1=Sunday .. 7=Saturday
+                    iso = 7 if p6_day == 1 else p6_day - 1
+                    week[iso] = _periods(body)
+        m = data.find("Exceptions()")
+        if m >= 0:
+            body_start = data.find("(", m + len("Exceptions()"))
+            for head, body in _split_top(data, body_start + 1):
+                dm = re.search(r"d\|(\d+)", head)
+                if dm:
+                    exceptions[EXCEL_EPOCH + timedelta(days=int(dm.group(1)))] = _periods(body)
+        hpd = float(row.get("day_hr_cnt") or 0) or 8.0
+        return cls(str(row.get("clndr_id")), str(row.get("clndr_name") or ""), week, exceptions, hpd)
+
+    @classmethod
+    def continuous(cls) -> "WorkCalendar":
+        return cls("24H", "24 Hour", {d: [(0, 1440)] for d in range(1, 8)}, {}, 24.0)
+
+    def periods(self, d: date) -> list[tuple[int, int]]:
+        if d in self.exceptions:
+            return self.exceptions[d]
+        return self.week[d.isoweekday()]
+
+    def _has_work(self) -> bool:
+        return any(self.week.values()) or any(self.exceptions.values())
+
+    # -- snapping ---------------------------------------------------------------------------
+    def next_start(self, t: datetime) -> datetime:
+        """Earliest working instant >= t that can start work (a period end rolls to the next period)."""
+        if not self._has_work():
+            raise ScheduleError(f"Calendar {self.clndr_id} has no working time.")
+        d = t.date()
+        mins = t.hour * 60 + t.minute
+        for _ in range(3660):
+            for s, e in self.periods(d):
+                if e > mins:
+                    return datetime.combine(d, datetime.min.time()) + timedelta(minutes=max(s, mins))
+            d += timedelta(days=1)
+            mins = 0
+        raise ScheduleError(f"No working time within 10 years after {t} on calendar {self.clndr_id}.")
+
+    def prev_end(self, t: datetime) -> datetime:
+        """Latest working instant <= t that can end work (a period start rolls back to the previous period)."""
+        d = t.date()
+        mins = t.hour * 60 + t.minute
+        for _ in range(3660):
+            for s, e in reversed(self.periods(d)):
+                if s < mins:
+                    return datetime.combine(d, datetime.min.time()) + timedelta(minutes=min(e, mins))
+            d -= timedelta(days=1)
+            mins = 24 * 60
+        raise ScheduleError(f"No working time within 10 years before {t} on calendar {self.clndr_id}.")
+
+    # -- arithmetic -------------------------------------------------------------------------
+    def add(self, t: datetime, minutes: int) -> datetime:
+        """Move forward `minutes` of working time from t. Zero returns t unchanged."""
+        if minutes < 0:
+            return self.sub(t, -minutes)
+        if minutes == 0:
+            return t
+        cur = self.next_start(t)
+        left = minutes
+        d = cur.date()
+        mins = cur.hour * 60 + cur.minute
+        for _ in range(400000):
+            for s, e in self.periods(d):
+                if e <= mins:
+                    continue
+                a = max(s, mins)
+                span = e - a
+                if span >= left:
+                    return datetime.combine(d, datetime.min.time()) + timedelta(minutes=a + left)
+                left -= span
+            d += timedelta(days=1)
+            mins = 0
+        raise ScheduleError("Duration too long to schedule.")
+
+    def sub(self, t: datetime, minutes: int) -> datetime:
+        """Move backward `minutes` of working time from t. Zero returns t unchanged."""
+        if minutes < 0:
+            return self.add(t, -minutes)
+        if minutes == 0:
+            return t
+        cur = self.prev_end(t)
+        left = minutes
+        d = cur.date()
+        mins = cur.hour * 60 + cur.minute
+        for _ in range(400000):
+            for s, e in reversed(self.periods(d)):
+                if s >= mins:
+                    continue
+                b = min(e, mins)
+                span = b - s
+                if span >= left:
+                    return datetime.combine(d, datetime.min.time()) + timedelta(minutes=b - left)
+                left -= span
+            d -= timedelta(days=1)
+            mins = 24 * 60
+        raise ScheduleError("Duration too long to schedule.")
+
+    def work_between(self, a: datetime, b: datetime) -> int:
+        """Signed working minutes from a to b."""
+        if b < a:
+            return -self.work_between(b, a)
+        total = 0
+        d = a.date()
+        while d <= b.date():
+            day0 = datetime.combine(d, datetime.min.time())
+            lo = (a - day0).total_seconds() / 60 if d == a.date() else 0
+            hi = (b - day0).total_seconds() / 60 if d == b.date() else 24 * 60
+            for s, e in self.periods(d):
+                total += max(0, min(e, hi) - max(s, lo))
+            d += timedelta(days=1)
+        return int(round(total))
+
+
+def build_calendars(tables: dict[str, list[dict[str, str]]]) -> dict[str, WorkCalendar]:
+    cals = {}
+    for row in tables.get("CALENDAR", []):
+        cal = WorkCalendar.from_xer(row)
+        if not cal._has_work() and row.get("base_clndr_id"):
+            continue
+        cals[cal.clndr_id] = cal
+    # Project/resource calendars with no own data inherit their base calendar
+    for row in tables.get("CALENDAR", []):
+        cid = str(row.get("clndr_id"))
+        if cid not in cals and row.get("base_clndr_id") in cals:
+            cals[cid] = cals[str(row["base_clndr_id"])]
+    return cals
+
+
+# ---------------------------------------------------------------------------------------------
+# Network
+# ---------------------------------------------------------------------------------------------
+@dataclass
+class Activity:
+    task_id: str
+    code: str
+    name: str
+    cal: WorkCalendar
+    task_type: str
+    status: str
+    remaining_min: int
+    original_min: int
+    act_start: datetime | None = None
+    act_end: datetime | None = None
+    cstr_type: str = ""
+    cstr_date: datetime | None = None
+    es: datetime | None = None
+    ef: datetime | None = None
+    ls: datetime | None = None
+    lf: datetime | None = None
+    total_float_min: int | None = None
+    p6: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def is_level_of_effort(self) -> bool:
+        return self.task_type in ("TT_LOE", "TT_WBS")
+
+    @property
+    def is_start_milestone(self) -> bool:
+        return self.task_type == "TT_Mile"
+
+    @property
+    def is_finish_milestone(self) -> bool:
+        return self.task_type == "TT_FinMile"
+
+
+@dataclass
+class Link:
+    pred: str
+    succ: str
+    kind: str  # FS, SS, FF, SF
+    lag_min: int
+
+
+@dataclass
+class Network:
+    project: dict[str, str]
+    options: dict[str, str]
+    calendars: dict[str, WorkCalendar]
+    acts: dict[str, Activity]
+    links: list[Link]
+    data_date: datetime
+    project_start: datetime | None
+    must_finish_by: datetime | None
+
+
+def _hours_to_min(v: str | None) -> int:
+    return int(round(float(v or 0) * 60))
+
+
+SCHED_OPTION_KEYS = ("sched_calendar_on_relationship_lag", "sched_float_type", "sched_use_project_end_date_for_float")
+
+
+def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[str, str] | None = None) -> Network:
+    """Load one project. Scheduling options come from the XER's SCHEDOPTIONS; if the file has none, the agent
+    must state them in `option_overrides` (cited from the scheduling specification or confirmed by the Engineer)."""
+    t = read_xer_tables(path)
+    projects = t.get("PROJECT", [])
+    if not projects:
+        raise ScheduleError("XER has no PROJECT table.")
+    proj = next((p for p in projects if proj_id is None or p.get("proj_id") == proj_id), projects[0])
+    pid = proj.get("proj_id")
+    opts = dict(next((o for o in t.get("SCHEDOPTIONS", []) if o.get("proj_id") == pid), {}))
+    opts.update({k: str(v) for k, v in (option_overrides or {}).items()})
+    missing = [k for k in SCHED_OPTION_KEYS if not opts.get(k)]
+    if missing:
+        raise ScheduleError(f"[ZERO_ASSUMPTION_GATE] The XER has no SCHEDOPTIONS for {missing}; state them in the "
+                            "schedule contract (`scheduling_options`) from the project's scheduling specification.")
+    cals = build_calendars(t)
+    acts: dict[str, Activity] = {}
+    for r in t.get("TASK", []):
+        if r.get("proj_id") != pid:
+            continue
+        cal = cals.get(str(r.get("clndr_id"))) or cals.get(str(proj.get("clndr_id")))
+        if cal is None:
+            raise ScheduleError(f"Activity {r.get('task_code')} references missing calendar {r.get('clndr_id')}.")
+        a = Activity(
+            task_id=r["task_id"], code=r.get("task_code", ""), name=r.get("task_name", ""), cal=cal,
+            task_type=r.get("task_type", "TT_Task"), status=r.get("status_code", "TK_NotStart"),
+            remaining_min=_hours_to_min(r.get("remain_drtn_hr_cnt")),
+            original_min=_hours_to_min(r.get("target_drtn_hr_cnt")),
+            act_start=parse_dt(r.get("act_start_date")), act_end=parse_dt(r.get("act_end_date")),
+            cstr_type=r.get("cstr_type", ""), cstr_date=parse_dt(r.get("cstr_date")),
+        )
+        a.p6 = {k: r.get(k, "") for k in ("early_start_date", "early_end_date", "late_start_date", "late_end_date",
+                                           "total_float_hr_cnt", "free_float_hr_cnt", "driving_path_flag")}
+        acts[a.task_id] = a
+    links = []
+    for p in t.get("TASKPRED", []):
+        if p.get("task_id") in acts and p.get("pred_task_id") in acts:
+            links.append(Link(p["pred_task_id"], p["task_id"], p.get("pred_type", "PR_FS").replace("PR_", ""),
+                              _hours_to_min(p.get("lag_hr_cnt"))))
+    dd = parse_dt(proj.get("last_recalc_date")) or parse_dt(proj.get("plan_start_date"))
+    if dd is None:
+        raise ScheduleError("Project has neither a data date (last_recalc_date) nor a planned start.")
+    return Network(proj, opts, cals, acts, links, dd, parse_dt(proj.get("plan_start_date")),
+                   parse_dt(proj.get("plan_end_date")) if opts["sched_use_project_end_date_for_float"] == "Y" else None)
+
+
+def _lag_cal(net: Network, pred: Activity, succ: Activity) -> WorkCalendar:
+    mode = net.options["sched_calendar_on_relationship_lag"]
+    if mode == "rcal_Successor":
+        return succ.cal
+    if mode == "rcal_24Hour":
+        return WorkCalendar.continuous()
+    if mode == "rcal_ProjDefault":
+        return net.calendars.get(str(net.project.get("clndr_id")), pred.cal)
+    return pred.cal
+
+
+def driving_links(net: Network) -> list[Link]:
+    """Links that drive dates: none touching level-of-effort / WBS-summary activities (their dates are
+    derived afterwards), none between two completed activities (history, not logic)."""
+    out = []
+    for ln in net.links:
+        p, s = net.acts[ln.pred], net.acts[ln.succ]
+        if p.is_level_of_effort or s.is_level_of_effort:
+            continue
+        if p.status == "TK_Complete" and s.status == "TK_Complete":
+            continue
+        out.append(ln)
+    return out
+
+
+def topo_order(net: Network, links: list[Link] | None = None) -> list[str]:
+    links = driving_links(net) if links is None else links
+    succs: dict[str, list[str]] = {k: [] for k in net.acts}
+    indeg = {k: 0 for k in net.acts}
+    for ln in links:
+        succs[ln.pred].append(ln.succ)
+        indeg[ln.succ] += 1
+    queue = [k for k, v in indeg.items() if v == 0]
+    order = []
+    while queue:
+        k = queue.pop()
+        order.append(k)
+        for s in succs[k]:
+            indeg[s] -= 1
+            if indeg[s] == 0:
+                queue.append(s)
+    if len(order) != len(net.acts):
+        loop = [net.acts[k].code for k, v in indeg.items() if v > 0][:10]
+        raise ScheduleError(f"Logic loop detected involving: {loop}")
+    return order
+
+
+def schedule(net: Network) -> dict[str, Any]:
+    """Run the forward and backward pass in place. Returns a summary."""
+    dlinks = driving_links(net)
+    order = [k for k in topo_order(net, dlinks) if not net.acts[k].is_level_of_effort]
+    preds: dict[str, list[Link]] = {k: [] for k in net.acts}
+    succs: dict[str, list[Link]] = {k: [] for k in net.acts}
+    for ln in dlinks:
+        preds[ln.succ].append(ln)
+        succs[ln.pred].append(ln)
+    start_floor = max(d for d in (net.data_date, net.project_start) if d is not None)
+
+    # ---- forward pass -------------------------------------------------------------------
+    for k in order:
+        a = net.acts[k]
+        cal = a.cal
+        if a.status == "TK_Complete" and a.act_start and a.act_end:
+            a.es, a.ef = a.act_start, a.act_end
+            continue
+        dur = 0 if a.is_start_milestone or a.is_finish_milestone else a.remaining_min
+        if a.status == "TK_Active" and a.act_start:
+            # P6 reports the remaining early start (not the actual start) as early_start for in-progress work.
+            rs = cal.next_start(net.data_date)
+            ef_floor_a: datetime | None = None
+            for ln in preds[k]:  # retained logic on the remaining work
+                p = net.acts[ln.pred]
+                lc = _lag_cal(net, p, a)
+                if ln.kind == "FS":
+                    rs = max(rs, cal.next_start(lc.add(p.ef, ln.lag_min)))
+                elif ln.kind == "FF":
+                    req = lc.add(p.ef, ln.lag_min)
+                    ef_floor_a = req if ef_floor_a is None else max(ef_floor_a, req)
+            a.es = rs
+            a.ef = cal.add(rs, dur) if dur else rs
+            if ef_floor_a is not None:
+                a.ef = max(a.ef, ef_floor_a)
+            continue
+        es = cal.next_start(start_floor)
+        ef_floor: datetime | None = None
+        for ln in preds[k]:
+            p = net.acts[ln.pred]
+            lc = _lag_cal(net, p, a)
+            if ln.kind == "FS":
+                es = max(es, cal.next_start(lc.add(p.ef, ln.lag_min)))
+            elif ln.kind == "SS":
+                es = max(es, cal.next_start(lc.add(p.es, ln.lag_min)))
+            elif ln.kind == "FF":
+                req = lc.add(p.ef, ln.lag_min)
+                ef_floor = req if ef_floor is None else max(ef_floor, req)
+            elif ln.kind == "SF":
+                req = lc.add(p.es, ln.lag_min)
+                ef_floor = req if ef_floor is None else max(ef_floor, req)
+        if a.cstr_type in ("CS_MSOA", "CS_MSO", "CS_MANDSTART") and a.cstr_date:
+            es = cal.next_start(a.cstr_date) if a.cstr_type == "CS_MANDSTART" else max(es, cal.next_start(a.cstr_date))
+        if ef_floor is not None and dur:
+            es = max(es, cal.next_start(cal.sub(ef_floor, dur)))
+        if a.is_finish_milestone:
+            # A finish milestone sits at the finish of its driving predecessor (no roll to next start).
+            drivers = [lc_ef for lc_ef in (
+                _lag_cal(net, net.acts[ln.pred], a).add(net.acts[ln.pred].ef, ln.lag_min)
+                for ln in preds[k] if ln.kind in ("FS", "FF")) ]
+            fin = max(drivers) if drivers else cal.prev_end(es)
+            if ef_floor is not None:
+                fin = max(fin, ef_floor)
+            a.es = a.ef = max(fin, cal.prev_end(cal.next_start(start_floor))) if not drivers else fin
+            continue
+        a.es = es
+        a.ef = cal.add(es, dur) if dur else es
+        if ef_floor is not None and not dur:
+            a.ef = max(a.ef, ef_floor)
+        if a.cstr_type in ("CS_MEOA", "CS_MEO", "CS_MANDFIN") and a.cstr_date:
+            if a.ef < a.cstr_date or a.cstr_type == "CS_MANDFIN":
+                a.ef = cal.prev_end(a.cstr_date) if dur else a.cstr_date
+                a.es = cal.sub(a.ef, dur) if dur else a.ef
+
+    project_ef = max(a.ef for a in net.acts.values() if a.ef is not None)
+    proj_lf = net.must_finish_by if net.must_finish_by is not None else project_ef
+
+    # ---- backward pass ------------------------------------------------------------------
+    for k in reversed(order):
+        a = net.acts[k]
+        cal = a.cal
+        dur = 0 if a.is_start_milestone or a.is_finish_milestone else (
+            a.remaining_min if a.status != "TK_Complete" else 0)
+        lf = cal.prev_end(proj_lf)
+        ls_cap: datetime | None = None
+        for ln in succs[k]:
+            s = net.acts[ln.succ]
+            lc = _lag_cal(net, a, s)
+            if ln.kind == "FS":
+                lf = min(lf, cal.prev_end(lc.sub(s.ls, ln.lag_min)))
+            elif ln.kind == "FF":
+                lf = min(lf, cal.prev_end(lc.sub(s.lf, ln.lag_min)))
+            elif ln.kind == "SS":
+                req = lc.sub(s.ls, ln.lag_min)
+                ls_cap = req if ls_cap is None else min(ls_cap, req)
+            elif ln.kind == "SF":
+                req = lc.sub(s.lf, ln.lag_min)
+                ls_cap = req if ls_cap is None else min(ls_cap, req)
+        if a.cstr_type in ("CS_MEOB", "CS_MEO", "CS_MANDFIN") and a.cstr_date:
+            lf = min(lf, cal.prev_end(a.cstr_date))
+        if ls_cap is not None and dur:
+            lf = min(lf, cal.prev_end(cal.add(ls_cap, dur)))
+        if a.is_start_milestone:
+            ls = cal.next_start(lf) if not ls_cap else min(cal.next_start(lf), cal.next_start(ls_cap))
+            # a start milestone is late-scheduled at the late start of what it drives
+            starts = [(_lag_cal(net, a, net.acts[ln.succ]).sub(net.acts[ln.succ].ls, ln.lag_min)) for ln in succs[k] if ln.kind in ("FS", "SS")]
+            if starts:
+                ls = min(starts)
+            a.ls = a.lf = ls
+        else:
+            if ls_cap is not None and not dur:
+                lf = min(lf, ls_cap)
+            a.lf = lf
+            a.ls = cal.sub(lf, dur) if dur else lf
+        if a.cstr_type in ("CS_MSOB", "CS_MSO", "CS_MANDSTART") and a.cstr_date and dur:
+            if a.ls > a.cstr_date:
+                a.ls = cal.next_start(a.cstr_date)
+                a.lf = cal.add(a.ls, dur)
+
+    # ---- level of effort: spans from its predecessors' dates to its successors' dates ----------
+    for a in net.acts.values():
+        if not a.is_level_of_effort:
+            continue
+        starts, ends, lstarts, lends = [], [], [], []
+        for ln in net.links:
+            if ln.succ == a.task_id and not net.acts[ln.pred].is_level_of_effort:
+                p = net.acts[ln.pred]
+                starts.append(p.es if ln.kind == "SS" else p.ef)
+                lstarts.append(p.ls if ln.kind == "SS" else p.lf)
+            if ln.pred == a.task_id and not net.acts[ln.succ].is_level_of_effort:
+                q = net.acts[ln.succ]
+                ends.append(q.ef if ln.kind == "FF" else q.es)
+                lends.append(q.lf if ln.kind == "FF" else q.ls)
+        if a.status == "TK_Complete" and a.act_start and a.act_end:
+            a.es, a.ef, a.ls, a.lf = a.act_start, a.act_end, a.act_start, a.act_end
+            continue
+        es = a.act_start if a.act_start else (min(starts) if starts else a.cal.next_start(start_floor))
+        a.es = a.cal.next_start(es) if not a.act_start else es
+        a.ef = max(ends) if ends else a.es
+        a.ls = a.cal.next_start(min(lstarts)) if lstarts else a.es
+        a.lf = max(lends) if lends else a.ef
+
+    ftype = net.options["sched_float_type"]
+    for a in net.acts.values():
+        if a.status == "TK_Complete":
+            a.total_float_min = None
+            continue
+        ff = a.cal.work_between(a.ef, a.lf)
+        sf = a.cal.work_between(a.es, a.ls)
+        a.total_float_min = ff if ftype == "FT_FF" else sf if ftype == "FT_SF" else min(ff, sf)
+    return {"project_early_finish": fmt_dt(project_ef), "late_finish_basis": fmt_dt(proj_lf),
+            "activities": len(net.acts), "relationships": len(net.links),
+            "float_type": ftype, "lag_calendar": net.options["sched_calendar_on_relationship_lag"],
+            "data_date": fmt_dt(net.data_date)}
+
+
+def compare_with_p6(net: Network) -> dict[str, Any]:
+    """Compare engine dates/float against the values P6 stored in the XER (independent oracle)."""
+    fields = (("es", "early_start_date"), ("ef", "early_end_date"), ("ls", "late_start_date"), ("lf", "late_end_date"))
+    checked = 0
+    mism: list[dict[str, Any]] = []
+    per_field = {f: 0 for f, _ in fields}
+    per_field["total_float"] = 0
+    equivalent = 0
+    for a in net.acts.values():
+        if a.status == "TK_Complete":
+            continue
+        row_bad = {}
+        for f, col in fields:
+            p6v = a.p6.get(col, "")
+            if not p6v:
+                continue
+            checked += 1
+            if getattr(a, f) != parse_dt(p6v):
+                gap = a.cal.work_between(getattr(a, f), parse_dt(p6v))
+                if gap == 0:
+                    # same working instant shown differently (e.g. 17:00 vs next day 07:00)
+                    equivalent += 1
+                    continue
+                per_field[f] += 1
+                row_bad[f] = {"engine": fmt_dt(getattr(a, f)), "p6": p6v, "working_minutes_apart": gap}
+        tf = a.p6.get("total_float_hr_cnt", "")
+        if tf != "" and a.total_float_min is not None:
+            checked += 1
+            if abs(float(tf) * 60 - a.total_float_min) > 0.5:
+                per_field["total_float"] += 1
+                row_bad["total_float_hr"] = {"engine": a.total_float_min / 60, "p6": float(tf)}
+        if row_bad:
+            mism.append({"code": a.code, "name": a.name[:60], **row_bad})
+    return {"values_checked": checked, "mismatched_values": sum(per_field.values()), "mismatch_by_field": per_field,
+            "same_working_instant_different_clock_label": equivalent,
+            "activities_with_mismatch": len(mism), "sample_mismatches": mism[:25]}
+
+
+def critical_path(net: Network, float_threshold_min: int = 0) -> list[str]:
+    acts = [a for a in net.acts.values() if a.total_float_min is not None and a.total_float_min <= float_threshold_min]
+    return [a.code for a in sorted(acts, key=lambda x: (x.es, x.ef))]

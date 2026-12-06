@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vendor canonical _shared/*.py modules and companion CLIs into each skill's scripts/ folder across all 4 Role Packs."""
+"""Vendor canonical _shared/*.py modules and companion CLIs into each skill's scripts/ folder across all Role Packs."""
 
 from __future__ import annotations
 
@@ -30,10 +30,16 @@ SKILL_SHARED_MAP: dict[str, list[str]] = {
     "consultant/skills/tender-evaluation-report": ["qs_excel_engine.py"],
     "consultant/skills/interim-valuation-certifier": ["qs_excel_engine.py"],
     "consultant/skills/variation-and-final-account": ["qs_excel_engine.py"],
-    # Subcontractor (3 skills)
+    # Subcontractor
     "subcontractor/skills/scope-and-attendance-auditor": ["qs_excel_engine.py"],
     "subcontractor/skills/trade-quotation-builder": ["qs_excel_engine.py"],
-    # Client / Employer (3 skills)
+    "subcontractor/skills/subcontract-payment-application": ["qs_excel_engine.py"],
+    "subcontractor/skills/subcontract-terms-risk-review": ["qs_excel_engine.py"],
+    # Claims & Disputes
+    "claims/skills/delay-analysis-tia": ["qs_excel_engine.py"],
+    "claims/skills/delay-quantum": ["qs_excel_engine.py"],
+    "claims/skills/notice-time-bar-tracker": ["qs_excel_engine.py"],
+    # Client / Employer
     "client/skills/capex-feasibility-cashflow": ["qs_excel_engine.py"],
     "client/skills/award-governance-gate": ["qs_excel_engine.py"],
     "client/skills/change-control-board": ["qs_excel_engine.py"],
@@ -51,6 +57,12 @@ COMPANION_CLI_VENDORS = [
     ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "consultant/skills/variation-and-final-account/scripts/qs_contract_ledger.py"),
     ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "client/skills/change-control-board/scripts/qs_contract_ledger.py"),
     ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "client/skills/drawdown-and-retention-ledger/scripts/qs_contract_ledger.py"),
+    # Subcontractor: schema-bound RFQ reader and LibreOffice value reconciler (canonical copy lives in the owning skill)
+    ("subcontractor/skills/trade-quotation-builder/scripts/qs_rfq_contract.py", "subcontractor/skills/scope-and-attendance-auditor/scripts/qs_rfq_contract.py"),
+    ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "subcontractor/skills/trade-quotation-builder/scripts/qs_commercial_xlsx.py"),
+    ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "claims/skills/delay-analysis-tia/scripts/qs_commercial_xlsx.py"),
+    ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "claims/skills/delay-quantum/scripts/qs_commercial_xlsx.py"),
+    ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "claims/skills/notice-time-bar-tracker/scripts/qs_commercial_xlsx.py"),
 ]
 
 
@@ -91,7 +103,7 @@ def sync(verify_only: bool = False) -> int:
         print("[OK] All vendored skill modules and companion CLIs match canonical sources byte-for-byte.")
         return 0
 
-    print(f"[OK] Vendored {copied} self-contained script copies across all 4 role packs.")
+    print(f"[OK] Vendored {copied} self-contained script copies across all role packs.")
     return 0
 
 

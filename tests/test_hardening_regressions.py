@@ -978,7 +978,7 @@ def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Pa
 def _build_tfidf_router() -> tuple[dict[str, dict[str, float]], dict[str, dict[str, float]], Any]:
     docs: dict[str, list[str]] = {}
     descs: dict[str, list[str]] = {}
-    for role in ("contractor", "consultant", "subcontractor", "client"):
+    for role in sorted({p.parent.parent.parent.name for p in REPO_ROOT.glob("*/skills/*/SKILL.md")}):
         for sdir in sorted((REPO_ROOT / role / "skills").iterdir()):
             if sdir.is_dir() and (sdir / "SKILL.md").exists():
                 raw = (sdir / "SKILL.md").read_text(encoding="utf-8-sig")

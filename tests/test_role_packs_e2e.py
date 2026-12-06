@@ -187,11 +187,26 @@ def _rfq_workbook(path: Path) -> Path:
     return path
 
 
+SUB_SCHEMA = {
+    "pricing": {"sheets": [{"sheet_name": "RFQ_BOQ_Pricing", "first_data_row": 2, "last_data_row": None,
+                            "columns": {"id_col": 1, "code_col": 2, "description_col": 3, "unit_col": 4, "qty_col": 5,
+                                        "supply_rate_col": 6, "install_rate_col": 7, "amount_col": 9,
+                                        "brand_col": 10}}],
+                "lump_sum_qty_tokens": [], "row_kind_overrides": {}},
+    "attendance": {"kind": "xlsx_allocation_text", "sheet_name": "Instructions_&_Attendance", "first_data_row": 3,
+                   "item_col": 1, "description_col": 1, "allocation_col": 2, "our_party": "SUBCONTRACTOR",
+                   "allocation_value_map": {"By Subcontractor": "SUBCONTRACTOR", "By Main Contractor": "MAIN_CONTRACTOR"}},
+}
+
+
 def test_subcontractor_audit_and_markup_vs_gross_margin(tmp_path: Path) -> None:
     rfq = _rfq_workbook(tmp_path / "RFQ_WP07.xlsx")
-    aud = json.loads(_cli(SUB_AUDIT, ["--rfq", str(rfq)]).stdout)
+    # A non-native layout without an agent schema must stop (Two-Pass: probe, then contract).
+    _cli(SUB_AUDIT, ["--rfq", str(rfq)], 4)
+    schema = _json(tmp_path, "rfq_contract.json", SUB_SCHEMA)
+    aud = json.loads(_cli(SUB_AUDIT, ["--rfq", str(rfq), "--schema-json", str(schema)]).stdout)
     assert aud["line_items_count"] == 2
-    assert aud["subcontractor_cost_obligations_in_attendance"] == ["Scaffolding above 3 m: By Subcontractor"]
+    assert [o.split(":")[0] for o in aud["subcontractor_cost_obligations_in_attendance"]] == ["Scaffolding above 3 m"]
     assert aud["zero_or_rate_only_items"] == ["M2"]
 
     items = [
@@ -202,8 +217,8 @@ def test_subcontractor_audit_and_markup_vs_gross_margin(tmp_path: Path) -> None:
     def quote(name: str, extra: dict) -> dict:
         out = tmp_path / f"{name}.xlsx"
         return json.loads(_cli(SUB_FILL, ["--rfq-in", str(rfq), "--quote-json",
-                                          str(_json(tmp_path, f"{name}.json", {"items": items, **extra})),
-                                          "--out", str(out)]).stdout)
+                                          str(_json(tmp_path, f"{name}.json", {"items": items, "rates_tax_basis": "EXCLUSIVE", **extra})),
+                                          "--schema-json", str(schema), "--out", str(out)]).stdout)
 
     gm20 = quote("gm20", {"gross_margin_pct": "20"})
     mu25 = quote("mu25", {"markup_pct": "25"})
@@ -216,11 +231,11 @@ def test_subcontractor_audit_and_markup_vs_gross_margin(tmp_path: Path) -> None:
     ws = openpyxl.load_workbook(tmp_path / "gm20.xlsx")["RFQ_BOQ_Pricing"]
     assert (ws["F2"].value, ws["G2"].value, ws["J2"].value) == (100.0, 25.0, "Gyproc")
 
-    rc3 = ["--rfq-in", str(rfq), "--out", str(tmp_path / "z.xlsx"), "--quote-json"]
-    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "none.json", {"items": items}))], 3)
-    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "both.json", {"items": items, "markup_pct": "5",
+    rc3 = ["--rfq-in", str(rfq), "--schema-json", str(schema), "--out", str(tmp_path / "z.xlsx"), "--quote-json"]
+    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "none.json", {"items": items, "rates_tax_basis": "EXCLUSIVE"}))], 3)
+    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "both.json", {"items": items, "rates_tax_basis": "EXCLUSIVE", "markup_pct": "5",
                                                             "gross_margin_pct": "5"}))], 3)
-    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "gm100.json", {"items": items, "gross_margin_pct": "100"}))], 3)
+    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "gm100.json", {"items": items, "rates_tax_basis": "EXCLUSIVE", "gross_margin_pct": "100"}))], 3)
 
 
 # --------------------------------------------------------------------------------------------

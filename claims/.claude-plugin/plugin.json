@@ -1,0 +1,10 @@
+{
+  "name": "claims",
+  "version": "0.0.1",
+  "description": "Claims & Disputes Suite: P6 Time Impact Analysis on a CPM engine verified against P6 stored dates, cited Head Office Overhead / Prolongation / Measured-Mile Quantum, and Contractual Notice Time-Bar Register.",
+  "author": {
+    "name": "Kareem Safwat"
+  },
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "skills": "./skills/"
+}

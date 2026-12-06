@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""CharterQS Cross-Platform User-Space Skill Installer across All 4 Role Packs (24 Self-Contained Skills)."""
+"""CharterQS Cross-Platform User-Space Skill Installer across every registered Role Pack."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import stat
@@ -11,7 +12,10 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ROLE_PACKS = ("contractor", "consultant", "subcontractor", "client")
+ROLE_PACKS = tuple(
+    str(p["source"]).strip().removeprefix("./").strip("/")
+    for p in json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8")).get("plugins", [])
+)
 
 AGENT_REL_PATHS = {
     "agents": Path(".agents") / "skills",
@@ -81,7 +85,7 @@ def install_to_dir(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Install CharterQS self-contained skills into user-space Agent folders.")
     parser.add_argument("--target", choices=[*AGENT_REL_PATHS.keys(), "all"], default="agents")
-    parser.add_argument("--role", choices=[*ROLE_PACKS, "all"], default="all", help="Role pack to install (default: all 24 skills)")
+    parser.add_argument("--role", choices=[*ROLE_PACKS, "all"], default="all", help="Role pack to install (default: every registered role pack)")
     parser.add_argument("--workspace", help="Install into a specific project workspace folder instead of ~")
     parser.add_argument("--dest", help="Explicit custom destination directory")
     parser.add_argument("--list", action="store_true", help="List available CharterQS skills and exit")

@@ -196,6 +196,94 @@
         "drawdown-and-retention-ledger",
         "client-router"
       ]
+    },
+    {
+      "id": "R30",
+      "prompt": "We are the electrical subcontractor. Review this subcontract order for pay-when-paid, back-to-back retention, set-off and liquidated damages before we sign.",
+      "expected_top_skills": [
+        "subcontract-terms-risk-review",
+        "subcontractor-router"
+      ]
+    },
+    {
+      "id": "R31",
+      "prompt": "راجع شروط عقد مقاول الباطن ده وطلعلي شرط الدفع عند القبض وحجز الضمان والغرامات قبل ما نوقع",
+      "expected_top_skills": [
+        "subcontract-terms-risk-review",
+        "subcontractor-router"
+      ]
+    },
+    {
+      "id": "R32",
+      "prompt": "The main contractor sent a PDF schedule of attendances with tick boxes. Who pays for scaffolding, hoisting and skips?",
+      "expected_top_skills": [
+        "scope-and-attendance-auditor",
+        "subcontractor-router"
+      ]
+    },
+    {
+      "id": "R33",
+      "prompt": "Prepare our monthly interim payment application to the main contractor with retention, materials on site and agreed variations.",
+      "expected_top_skills": [
+        "subcontract-payment-application",
+        "subcontractor-router"
+      ]
+    },
+    {
+      "id": "R34",
+      "prompt": "جهز المستخلص الشهري لمقاول الباطن مع حجز الضمان والمواد بالموقع والأوامر التغييرية المعتمدة",
+      "expected_top_skills": [
+        "subcontract-payment-application",
+        "subcontractor-router"
+      ]
+    },
+    {
+      "id": "R35",
+      "prompt": "Insert the delay fragnet for the late access instruction into our Primavera P6 XER and calculate the extension of time to completion.",
+      "expected_top_skills": [
+        "delay-analysis-tia",
+        "claims-router"
+      ]
+    },
+    {
+      "id": "R36",
+      "prompt": "أدخل حدث التأخير في برنامج بريمافيرا واحسب مدة تمديد المدة المستحقة على المسار الحرج",
+      "expected_top_skills": [
+        "delay-analysis-tia",
+        "claims-router"
+      ]
+    },
+    {
+      "id": "R37",
+      "prompt": "Calculate our head office overhead claim using Eichleay and Hudson for 235 days of employer delay.",
+      "expected_top_skills": [
+        "delay-quantum",
+        "claims-router"
+      ]
+    },
+    {
+      "id": "R27",
+      "prompt": "احسب التعويض عن مصاريف المركز الرئيسي بمعادلة إيكلي وهدسون عن فترة الإطالة",
+      "expected_top_skills": [
+        "delay-quantum",
+        "claims-router"
+      ]
+    },
+    {
+      "id": "R28",
+      "prompt": "When is the notice of claim due for this event and are any of our claims already time-barred?",
+      "expected_top_skills": [
+        "notice-time-bar-tracker",
+        "claims-router"
+      ]
+    },
+    {
+      "id": "R29",
+      "prompt": "متى آخر موعد لإخطار المطالبة وهل سقطت أي مطالبة بفوات المهلة التعاقدية",
+      "expected_top_skills": [
+        "notice-time-bar-tracker",
+        "claims-router"
+      ]
     }
   ]
 }
