@@ -28,12 +28,16 @@ SKILL_SHARED_MAP: dict[str, list[str]] = {
     "consultant/skills/cost-plan-nrm": ["qs_excel_engine.py"],
     "consultant/skills/pte-and-boq-auditor": ["qs_excel_engine.py"],
     "consultant/skills/tender-evaluation-report": ["qs_excel_engine.py"],
+    "consultant/skills/interim-valuation-certifier": ["qs_excel_engine.py"],
+    "consultant/skills/variation-and-final-account": ["qs_excel_engine.py"],
     # Subcontractor (3 skills)
     "subcontractor/skills/scope-and-attendance-auditor": ["qs_excel_engine.py"],
     "subcontractor/skills/trade-quotation-builder": ["qs_excel_engine.py"],
     # Client / Employer (3 skills)
     "client/skills/capex-feasibility-cashflow": ["qs_excel_engine.py"],
     "client/skills/award-governance-gate": ["qs_excel_engine.py"],
+    "client/skills/change-control-board": ["qs_excel_engine.py"],
+    "client/skills/drawdown-and-retention-ledger": ["qs_excel_engine.py"],
 }
 
 COMPANION_CLI_VENDORS = [
@@ -44,6 +48,9 @@ COMPANION_CLI_VENDORS = [
     ("contractor/skills/tender-graph/scripts/probe_tender_structure.py", "contractor/skills/tender-rfi-hunter/scripts/probe_tender_structure.py"),
     ("contractor/skills/tender-graph/scripts/ingest_tender.py", "contractor/skills/tender-brief/scripts/ingest_tender.py"),
     ("contractor/skills/tender-graph/scripts/ingest_tender.py", "contractor/skills/tender-rfi-hunter/scripts/ingest_tender.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "consultant/skills/variation-and-final-account/scripts/qs_contract_ledger.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "client/skills/change-control-board/scripts/qs_contract_ledger.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "client/skills/drawdown-and-retention-ledger/scripts/qs_contract_ledger.py"),
 ]
 
 
