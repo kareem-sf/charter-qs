@@ -82,7 +82,17 @@ def close_commercial_bid(
     for it in dry_items:
         kind = str(it.get("row_kind") or "MEASURED_ITEM").upper()
         if kind == "PROVISIONAL_SUM":
-            prov_sum_total += (to_decimal(it.get("dry_amount")) or Decimal("0.00")).quantize(Decimal("0.01"))
+            ps_val = to_decimal(it.get("dry_amount"))
+            if ps_val is None:
+                # Zero-Blank Gate: an unvalued PS (e.g. "contingency equal to 10% of the total") is never
+                # silently carried at 0. The Engineer must state the amount (an explicit "0" is accepted).
+                print(
+                    f"[FAIL] Zero-Blank Gate: provisional sum {it.get('master_boq_id')} has no dry_amount. "
+                    "Confirm its value with the Engineer (EITL) and pass it explicitly.",
+                    file=sys.stderr,
+                )
+                sys.exit(3)
+            prov_sum_total += ps_val.quantize(Decimal("0.01"))
         elif kind == "MEASURED_ITEM":
             q = to_decimal(it.get("quantity"))
             dr = to_decimal(it.get("dry_unit_rate"))
