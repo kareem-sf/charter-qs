@@ -12,7 +12,8 @@ a fix that an agentic eval already proved necessary.
 - Raw files are cached **outside the repo** in `/home/user/qs-corpus/<case-id>/` (third-party files are
   never committed). The repo stores only the manifest: source URL, retrieval date, SHA-256, licence
   note, and the ground truth.
-- Register every file in `evals/agentic/corpus.json`.
+- Each agent registers its files in `evals/agentic/corpus/<agent>.json`; the lead merges them into
+  `evals/agentic/corpus.json`.
 
 ## 2. Ground truth must come from outside CharterQS
 Acceptable oracles, strongest first:
