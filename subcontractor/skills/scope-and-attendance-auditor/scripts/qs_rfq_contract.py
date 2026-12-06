@@ -109,8 +109,9 @@ def native_contract(wb: Any) -> dict[str, Any] | None:
             ],
             "lump_sum_qty_tokens": [],
             "row_kind_overrides": {},
-            # The native RFQ header states "(Excl. Tax)" on the rate columns (boq-packager output).
-            "native_rates_tax_basis": "EXCLUSIVE",
+            # The tax basis of the rates is never assumed from the layout: these header cells are shown to the
+            # agent, who cites them (or asks the Engineer) for the `rates_tax_basis` Fact.
+            "rates_tax_basis_evidence_cells": [f"{NATIVE_SHEET}!F1", f"{NATIVE_SHEET}!G1"],
         }
     }
     if NATIVE_ATT_SHEET in wb.sheetnames:
@@ -155,6 +156,9 @@ def read_pricing_rows(wb_f: Any, wb_v: Any, contract: dict[str, Any]) -> tuple[l
         raise AgentSchemaRequired("[AGENT_SCHEMA_REQUIRED] contract.pricing.sheets must list at least one priced sheet.")
     lump_tokens = {norm_text(t) for t in (pricing.get("lump_sum_qty_tokens") or []) if norm_text(t)}
     overrides = {str(k).strip(): str(v).strip().upper() for k, v in (pricing.get("row_kind_overrides") or {}).items()}
+    blank_kind = str(pricing.get("blank_qty_kind") or "").strip().upper()
+    if blank_kind and blank_kind not in ROW_KINDS:
+        raise ValueError(f"blank_qty_kind {blank_kind!r} is not one of {list(ROW_KINDS)}")
     bad_kinds = sorted({v for v in overrides.values() if v not in ROW_KINDS})
     if bad_kinds:
         raise ValueError(f"row_kind_overrides uses unknown kinds {bad_kinds}; allowed: {list(ROW_KINDS)}")
@@ -176,7 +180,10 @@ def read_pricing_rows(wb_f: Any, wb_v: Any, contract: dict[str, Any]) -> tuple[l
         amt_c = _col(cols, "amount_col")
         if not id_c or not qty_c or not rate_cols:
             raise ValueError(f"Sheet '{sname}': columns.id_col/code_col, qty_col and at least one rate column are required.")
-        first = int(spec.get("first_data_row") or 1)
+        if spec.get("first_data_row") is None:
+            raise AgentSchemaRequired(f"[AGENT_SCHEMA_REQUIRED] Sheet '{sname}': first_data_row must be stated in the "
+                                      "contract (read it from the probe); there is no default header depth.")
+        first = int(spec["first_data_row"])
         last = int(spec.get("last_data_row") or ws_f.max_row)
         for r in range(first, min(last, ws_f.max_row) + 1):
             code = str(ws_v.cell(r, id_c).value if ws_v.cell(r, id_c).value is not None else "").strip()
@@ -195,12 +202,17 @@ def read_pricing_rows(wb_f: Any, wb_v: Any, contract: dict[str, Any]) -> tuple[l
             elif isinstance(qraw, str) and norm_text(qraw) in lump_tokens:
                 kind = "LUMP_SUM"
                 qdec = Decimal("1")
+            elif isinstance(qraw, str) and qraw.strip() and qdec is None:
+                # A quantity token the contract does not map (e.g. "Item", "Sum", "Rate"): never guessed.
+                kind = "UNCLASSIFIED"
+                tok = qraw.strip()
+                unmapped_qty_tokens[tok] = unmapped_qty_tokens.get(tok, 0) + 1
+                flags.append(f"QTY_TOKEN_UNMAPPED:{tok}")
+            elif blank_kind:
+                kind = blank_kind  # the contract's own, cited rule for rows with a blank or zero quantity
             else:
-                kind = "RATE_ONLY"
-                if isinstance(qraw, str) and qraw.strip() and qdec is None:
-                    tok = qraw.strip()
-                    unmapped_qty_tokens[tok] = unmapped_qty_tokens.get(tok, 0) + 1
-                    flags.append(f"QTY_TOKEN_UNMAPPED:{tok}")
+                kind = "UNCLASSIFIED"
+                flags.append("QTY_BLANK_KIND_NOT_DECLARED")
             if kind == "LUMP_SUM" and qdec is None:
                 qdec = Decimal("1")
             pre_rate = None

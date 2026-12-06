@@ -11,18 +11,21 @@ metadata:
 
 # Delay Quantum (حساب التعويض المالي عن التأخير)
 
-The engine has no built-in formula. You write each method as named inputs (value plus citation) and ordered steps (`mul`, `div`, `add`, `sub`, each with an optional `round_dp` where the method or the Engineer rounds). Recipes for the common methods are in `references/quantum-recipes.md`. This keeps every number traceable and lets the claim follow the rounding convention of the jurisdiction or the source it relies on.
+The engine has no built-in formula and never chooses a method. You write each method the contract, the governing law or the Engineer prescribes as named inputs and ordered steps (`mul`, `div`, `add`, `sub`). Step patterns for published methods are in `references/quantum-recipes.md`; they are patterns only, not values.
+
+## The Fact Rule
+
+Every value that changes a number is a Fact: `{"value", "source"}` with a document source (`file`, `locator`) or an engineer source (`question`, `answer`, `confirmed_at`). A bare value is refused. A missing Fact stops the run with exit 3 and a `NEEDS_ENGINEER` envelope: first look for the fact in the documents and cite it; only if it is not written there, ask the Engineer `ask_now` (one question, in their language), record the answer and re-run.
 
 ## Workflow
 
 1. Take the accepted delay days from `../delay-analysis-tia/SKILL.md` and the cost records (audited accounts, overhead pools, site cost ledgers, labour timesheets).
-2. Ask the Engineer one A/B/C question to choose the method(s): the contract or governing law may prescribe one, and some courts reject formula methods.
-3. Write the `QuantumContract`: `currency` and `methods[]` with `method`, `basis`, `citation`, `inputs` (`value`, `citation`, `label`), `steps` (`name`, `op`, `args`, `round_dp`, `label`) and optional `result_step` (defaults to the last step). Percentages are entered as fractions (7.0% as 0.07).
+2. Ask the Engineer one A/B/C question to choose the method(s) unless the contract prescribes one: some courts reject formula methods.
+3. Write the `QuantumContract`, all Facts:
+   - `currency` and `currency_decimals`.
+   - `methods[]`: `method` (a label), `basis` (text), `formula_source` (where the method is defined), `inputs` (`{"name": {"value", "source", "label"}}`), `steps` (`name`, `op`, `args`, `round`, `label`) and `result_step`.
+   - Each step's `round` is a Fact: `{"decimals", "mode"}` (`ROUND_HALF_UP`, `ROUND_DOWN` or `ROUND_UP`) or `"NONE"`, cited to the printed figures of the source or confirmed by the Engineer. Percentages are entered as fractions (7.0% as 0.07).
 4. Run `scripts/compute_delay_quantum.py --config-json <quantum.json> --out Delay_Quantum.xlsx`.
-   - Exit 3 names the uncited, missing or non-numeric input, the unknown reference, or a division by zero.
+   - Exit 3 without an envelope: an unknown reference, a step used before it is computed, or a division by zero.
    - Exit 5 means the LibreOffice recalculation of the workbook disagreed with the Decimal engine.
-5. Present each method's result with its sheet: every input cell is cited and every step is a live `=ROUND()` formula a reviewer can audit.
-
-## Rounding Discipline
-
-Published worked examples often round intermediate ratios or daily rates (for example a billing ratio to 6 decimals and a daily rate to whole currency units). Match the rounding of the source you cite and state it in the step `label`. Never round silently.
+5. Present each method's result with its sheet: every input cell is cited and every step is a live `ROUND`, `ROUNDDOWN` or `ROUNDUP` formula. `method_relied_on` is `NOT_CHOSEN`: which method the claim relies on is the Engineer's decision.

@@ -1113,11 +1113,22 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
         )
         sub_aud_res = json.loads(p_sub_aud.stdout)
 
+        # Round 2: every pricing input is a sourced Fact (bare values exit 3 before any rate is computed).
+        def _sub_eng(v: object, q: str) -> dict:
+            return {"value": v, "source": {"type": "engineer", "question": q, "answer": str(v),
+                                           "confirmed_at": "2026-12-06T10:00:00Z"}}
+
+        sub_facts = {
+            "markup_pct": _sub_eng("15.0", "What markup on cost applies?"),
+            "rates_tax_basis": _sub_eng("EXCLUSIVE", "Are the RFQ rates inclusive or exclusive of tax?"),
+            "rounding": {"decimals": _sub_eng(2, "Decimals for rates?"), "mode": _sub_eng("ROUND_HALF_UP", "Rounding mode?")},
+        }
+        sub_bu = {"type": "document", "file": "Alpha_MEP_Buildup.xlsx", "locator": "Sheet 'Rates'"}
         inc_sub_cfg = loop_dir / "sub_incomplete.json"
         inc_sub_cfg.write_text(
             json.dumps({
-                "markup_pct": "15.0",
-                "items": [{"master_boq_id": mep_ids[0], "supply_dry_cost": "38000", "install_dry_cost": "6000"}],
+                **sub_facts,
+                "items": [{"master_boq_id": mep_ids[0], "supply_dry_cost": "38000", "install_dry_cost": "6000", "source": sub_bu}],
             }),
             encoding="utf-8",
         )
@@ -1129,11 +1140,11 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
         alpha_sub_cfg = loop_dir / "alpha_mep_quote.json"
         alpha_sub_cfg.write_text(
             json.dumps({
-                "markup_pct": "15.0",
+                **sub_facts,
                 "items": [
-                    {"master_boq_id": mep_ids[0], "supply_dry_cost": "36000.00", "install_dry_cost": "6000.00", "proposed_brand": "Systemair / Eurovent"},
-                    {"master_boq_id": mep_ids[1], "supply_dry_cost": "190.00", "install_dry_cost": "80.00", "proposed_brand": "Mueller / Armaflex"},
-                    {"master_boq_id": mep_ids[2], "supply_dry_cost": "14000.00", "install_dry_cost": "3500.00", "proposed_brand": "Bender / Schneider"},
+                    {"master_boq_id": mep_ids[0], "supply_dry_cost": "36000.00", "install_dry_cost": "6000.00", "proposed_brand": "Systemair / Eurovent", "source": sub_bu},
+                    {"master_boq_id": mep_ids[1], "supply_dry_cost": "190.00", "install_dry_cost": "80.00", "proposed_brand": "Mueller / Armaflex", "source": sub_bu},
+                    {"master_boq_id": mep_ids[2], "supply_dry_cost": "14000.00", "install_dry_cost": "3500.00", "proposed_brand": "Bender / Schneider", "source": sub_bu},
                 ],
             }),
             encoding="utf-8",

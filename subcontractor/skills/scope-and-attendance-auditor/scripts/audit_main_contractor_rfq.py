@@ -22,7 +22,10 @@ Attendance contract kinds:
    "allocation_col", "allocation_value_map": {"By Subcontractor": "SUBCONTRACTOR", ...}}
 - `xlsx_tickbox_columns`: {"sheet_name", "first_data_row", "item_col", "description_col",
    "party_columns": [{"col": 3, "party": "MAIN_CONTRACTOR"}], "ticked_values": ["X"]}
-Every kind takes "our_party" (default "SUBCONTRACTOR").
+Every kind takes "our_party" as a Fact ({"value": <party label>, "source": ...}): which party label is us is
+read from the document or confirmed by the Engineer, never assumed (missing -> exit 3 with one question).
+Findings are reported, never silently dropped: rows read as section headings, ticks outside every party column
+(AMBIGUOUS_TICK_POSITION) and UNCLASSIFIED pricing rows are listed with citations.
 """
 
 from __future__ import annotations
@@ -48,12 +51,14 @@ from qs_excel_engine import (  # noqa: E402
     auto_fit_columns,
     probe_workbook_structure,
 )
+from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
 from qs_rfq_contract import AgentSchemaRequired, load_contract, norm_text, read_pricing_rows  # noqa: E402
 
 UNALLOCATED = "UNALLOCATED"
 MULTIPLE = "MULTIPLE_ALLOCATED"
 NO_BOXES = "NO_ALLOCATION_BOXES"
 UNMAPPED = "UNMAPPED_ALLOCATION_TEXT"
+AMBIGUOUS = "AMBIGUOUS_TICK_POSITION"
 
 
 # ----------------------------------------------------------------------------------------------
@@ -117,7 +122,8 @@ def _group_lines(words: list[tuple], tol: float = 2.5) -> list[list[tuple]]:
     return [sorted(ln, key=lambda w: w[0]) for ln in lines]
 
 
-def extract_pdf_tickbox_attendance(pdf_path: Path, spec: dict[str, Any]) -> list[dict[str, Any]]:
+def extract_pdf_tickbox_attendance(pdf_path: Path, spec: dict[str, Any],
+                                   headings: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     import pymupdf
 
     ticked = {str(g) for g in (spec.get("ticked_glyphs") or [])}
@@ -181,6 +187,12 @@ def extract_pdf_tickbox_attendance(pdf_path: Path, spec: dict[str, Any]) -> list
                         last_item["description"] += " " + desc_text  # continuation across a page break
                     elif rwords:
                         section = " ".join(w[4] for w in sorted(rwords, key=lambda w: (w[1], w[0]))).strip()
+                        if headings is not None:
+                            headings.append({"text": section, "page": int(pno),
+                                             "reason": "full-width merged row" if section_break(row, tab)
+                                             else "no tick box and no description text" if heading_like
+                                             else "no tick box and no item label",
+                                             "citation": f"[{pdf_path.name} - Page {pno} - '{section[:60]}']"})
                     continue
                 cite = f"[{pdf_path.name} - Page {pno} - Item {item_label or '?'}]"
                 if not glyph_words:
@@ -197,11 +209,13 @@ def extract_pdf_tickbox_attendance(pdf_path: Path, spec: dict[str, Any]) -> list
                     ly = (lvl[0][1] + lvl[0][3]) / 2.0
                     parties: list[str] = []
                     unassigned = 0
+                    unassigned_ticked = 0
                     for g in lvl:
                         gx = _center(g[:4])[0]
                         hit = [k for k in party_keys if col_x[k][0] - 0.5 <= gx <= col_x[k][1] + 0.5]
                         if not hit:
                             unassigned += 1
+                            unassigned_ticked += int(g[4] in ticked)
                             continue
                         if g[4] in ticked:
                             parties.append(hit[0][2:])
@@ -216,7 +230,8 @@ def extract_pdf_tickbox_attendance(pdf_path: Path, spec: dict[str, Any]) -> list
                         description = f"{parent_desc} :: {sub_text}".strip(" :")
                     else:
                         label, description = item_label, desc_text
-                    alloc = UNALLOCATED if not parties else (parties[0] if len(parties) == 1 else MULTIPLE)
+                    alloc = (AMBIGUOUS if unassigned_ticked else UNALLOCATED if not parties
+                             else parties[0] if len(parties) == 1 else MULTIPLE)
                     rec = {
                         "item": label,
                         "description": description,
@@ -224,6 +239,7 @@ def extract_pdf_tickbox_attendance(pdf_path: Path, spec: dict[str, Any]) -> list
                         "allocation": alloc,
                         "ticked_parties": parties,
                         "unassigned_glyphs": unassigned,
+                        "unassigned_ticked_glyphs": unassigned_ticked,
                         "citation": f"[{pdf_path.name} - Page {pno} - Item {label or '?'}]",
                     }
                     out.append(rec)
@@ -249,13 +265,13 @@ def extract_xlsx_attendance(xlsx_path: Path, spec: dict[str, Any]) -> list[dict[
     first = int(spec.get("first_data_row") or 0)
     if not first:
         hdr_vals = {norm_text(v) for v in (spec.get("header_cell_values") or [])}
-        for r in range(1, ws.max_row + 1):
-            if norm_text(ws.cell(r, item_c).value) in hdr_vals:
-                first = r + 1
-                break
-    if not first:
-        wb.close()
-        return []
+        rows = [r for r in range(1, ws.max_row + 1) if hdr_vals and norm_text(ws.cell(r, item_c).value) in hdr_vals]
+        if len(rows) != 1:
+            wb.close()
+            raise AgentSchemaRequired(
+                f"[AGENT_SCHEMA_REQUIRED] attendance header_cell_values match {len(rows)} rows {rows[:10]} in column "
+                f"{item_c} of '{sname}': declare first_data_row (and last_data_row) explicitly.")
+        first = rows[0] + 1
     last = int(spec.get("last_data_row") or ws.max_row)
     out: list[dict[str, Any]] = []
     vmap = {norm_text(k): str(v) for k, v in (spec.get("allocation_value_map") or {}).items()}
@@ -304,7 +320,8 @@ def numbering_gaps(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 # ----------------------------------------------------------------------------------------------
-def build_risk_register(out_xlsx: Path, att_rows: list[dict[str, Any]], our_party: str) -> None:
+def build_risk_register(out_xlsx: Path, att_rows: list[dict[str, Any]], our_party: str,
+                        ledger: list[dict[str, Any]]) -> None:
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Attendance_Risk_Register"
@@ -318,6 +335,7 @@ def build_risk_register(out_xlsx: Path, att_rows: list[dict[str, Any]], our_part
         risk = (
             "PRICE: obligation allocated to us" if alloc == our_party
             else "RFI: no party allocated" if alloc in (UNALLOCATED, NO_BOXES, UNMAPPED)
+            else "RFI: tick outside every party column" if alloc == AMBIGUOUS
             else "RFI: conflicting allocation" if alloc == MULTIPLE
             else "OK: by others"
         )
@@ -328,7 +346,19 @@ def build_risk_register(out_xlsx: Path, att_rows: list[dict[str, Any]], our_part
                 ws.cell(ws.max_row, c).fill = FILL_ALERT
         ws.cell(ws.max_row, 3).alignment = Alignment(wrap_text=True)
     auto_fit_columns(ws)
+    pv = wb.create_sheet("Provenance")
+    pv.append(["Field", "Value", "Source"])
+    for e in ledger:
+        src = e["source"]
+        pv.append([e["field"], e["value"], f"{src.get('file')} - {src.get('locator')}" if src.get("type") == "document"
+                   else f"Engineer: Q '{src.get('question')}' A '{src.get('answer')}' at {src.get('confirmed_at')}"])
     wb.save(str(out_xlsx))
+
+
+def _party_labels(spec: dict[str, Any]) -> list[str]:
+    labels = [str(pc.get("party")) for pc in spec.get("party_columns") or []]
+    labels += [str(v) for v in (spec.get("allocation_value_map") or {}).values()]
+    return sorted({x for x in labels if x and x != "None"})
 
 
 def audit(rfq: Path, schema_json: Path | None, out_xlsx: Path | None) -> dict[str, Any]:
@@ -365,25 +395,37 @@ def audit(rfq: Path, schema_json: Path | None, out_xlsx: Path | None) -> dict[st
                 for r in pricing_rows if "PREFILLED_BY_MAIN_CONTRACTOR" in r.flags
             ],
             "rate_cells_with_formulas": [f"{r.sheet}!{c}" for r in pricing_rows for c in r.rate_cells_with_formulas],
+            "unclassified_items": [{"line_key": r.line_key, "description": r.description[:120], "qty_raw": r.qty_raw,
+                                    "flags": r.flags, "citation": r.citation(rfq.name)}
+                                   for r in pricing_rows if r.row_kind == "UNCLASSIFIED"],
             **diag,
         }
 
     att_rows: list[dict[str, Any]] = []
+    headings: list[dict[str, Any]] = []
     att_spec = contract.get("attendance")
-    our_party = str((att_spec or {}).get("our_party") or "SUBCONTRACTOR")
+    fb = FactBook({"our_party": (att_spec or {}).get("our_party")})
+    our_party = ""
     if att_spec:
+        labels = _party_labels(att_spec)
+        if labels:  # with no party map every row is UNMAPPED and no row can be ours: nothing to ask
+            our_party = str(fb.get("our_party", Question(
+                "attendance.our_party", "Which allocation label is us decides which attendance rows we must price.",
+                f"Which party in this attendance schedule is us? Options: {', '.join(labels)}",
+                f"أي طرف في جدول الخدمات هو نحن؟ الخيارات: {', '.join(labels)}"), kind="enum", choices=labels) or "")
+            fb.require_complete()
         kind = att_spec.get("kind")
         if kind == "pdf_tickbox_table":
             if not is_pdf:
                 raise ValueError("pdf_tickbox_table attendance requires a .pdf --rfq input.")
-            att_rows = extract_pdf_tickbox_attendance(rfq, att_spec)
+            att_rows = extract_pdf_tickbox_attendance(rfq, att_spec, headings)
         elif kind in ("xlsx_allocation_text", "xlsx_tickbox_columns"):
             att_rows = extract_xlsx_attendance(rfq, att_spec)
         else:
             raise ValueError(f"Unknown attendance kind '{kind}'.")
         alloc_counts = Counter(r["allocation"] for r in att_rows)
         result["attendance"] = {
-            "our_party": our_party,
+            "our_party": our_party or None,
             "rows_count": len(att_rows),
             "allocation_counts": dict(sorted(alloc_counts.items())),
             "allocated_to_our_party": [r for r in att_rows if r["allocation"] == our_party],
@@ -391,6 +433,8 @@ def audit(rfq: Path, schema_json: Path | None, out_xlsx: Path | None) -> dict[st
             "no_allocation_boxes": [r for r in att_rows if r["allocation"] == NO_BOXES],
             "conflicting_multiple_allocation": [r for r in att_rows if r["allocation"] == MULTIPLE],
             "unmapped_allocation_text": [r for r in att_rows if r["allocation"] == UNMAPPED],
+            "ambiguous_tick_position": [r for r in att_rows if r["allocation"] == AMBIGUOUS],
+            "rows_read_as_section_headings": headings,
             "numbering_anomalies": numbering_gaps(att_rows),
         }
 
@@ -403,22 +447,25 @@ def audit(rfq: Path, schema_json: Path | None, out_xlsx: Path | None) -> dict[st
 
     # One EITL question, highest commercial exposure first
     att = result.get("attendance") or {}
-    open_att = len(att.get("unallocated", [])) + len(att.get("no_allocation_boxes", [])) + len(att.get("unmapped_allocation_text", []))
+    open_att = (len(att.get("unallocated", [])) + len(att.get("no_allocation_boxes", []))
+                + len(att.get("unmapped_allocation_text", [])) + len(att.get("ambiguous_tick_position", [])))
     if att.get("conflicting_multiple_allocation"):
         q = (f"{len(att['conflicting_multiple_allocation'])} attendance item(s) are ticked for more than one party. "
              "A) Raise RFI to the Main Contractor  B) Price them ourselves  C) Exclude them in our offer qualifications")
     elif open_att:
         q = (f"{open_att} of {att.get('rows_count', 0)} attendance items have no party allocated. "
              "A) Raise one consolidated RFI before pricing  B) Price as ours where we need them  C) Exclude them in our qualifications")
-    elif result.get("pricing", {}).get("unmapped_qty_tokens"):
-        q = (f"Quantity cells contain unmapped tokens {list(result['pricing']['unmapped_qty_tokens'])}. "
-             "A) Treat as lump sum (qty 1)  B) Treat as rate-only  C) Ask the Main Contractor")
+    elif result.get("pricing", {}).get("unclassified_items"):
+        u = result["pricing"]["unclassified_items"]
+        q = (f"{len(u)} pricing row(s) cannot be classified from the RFQ (first: {u[0]['line_key']} {u[0]['citation']}). "
+             "A) Lump sum  B) Rate only  C) Ask the Main Contractor")
     else:
         q = ""
     result["eitl_next_question"] = q
 
+    result["provenance"] = fb.ledger()
     if out_xlsx and att_rows:
-        build_risk_register(out_xlsx, att_rows, our_party)
+        build_risk_register(out_xlsx, att_rows, our_party, fb.ledger())
         result["risk_register_xlsx"] = str(out_xlsx)
     return result
 
@@ -440,6 +487,8 @@ def main() -> None:
     except AgentSchemaRequired as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(4)
+    except NeedsEngineer as err:
+        emit_needs_engineer(err)
     print(json.dumps(res, ensure_ascii=False, indent=2, default=str))
 
 

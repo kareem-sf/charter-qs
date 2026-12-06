@@ -31,14 +31,14 @@ SKILL_SHARED_MAP: dict[str, list[str]] = {
     "consultant/skills/interim-valuation-certifier": ["qs_excel_engine.py"],
     "consultant/skills/variation-and-final-account": ["qs_excel_engine.py"],
     # Subcontractor
-    "subcontractor/skills/scope-and-attendance-auditor": ["qs_excel_engine.py"],
-    "subcontractor/skills/trade-quotation-builder": ["qs_excel_engine.py"],
-    "subcontractor/skills/subcontract-payment-application": ["qs_excel_engine.py"],
-    "subcontractor/skills/subcontract-terms-risk-review": ["qs_excel_engine.py"],
+    "subcontractor/skills/scope-and-attendance-auditor": ["qs_excel_engine.py", "qs_eitl.py"],
+    "subcontractor/skills/trade-quotation-builder": ["qs_excel_engine.py", "qs_eitl.py"],
+    "subcontractor/skills/subcontract-payment-application": ["qs_excel_engine.py", "qs_eitl.py"],
+    "subcontractor/skills/subcontract-terms-risk-review": ["qs_excel_engine.py", "qs_eitl.py"],
     # Claims & Disputes
-    "claims/skills/delay-analysis-tia": ["qs_excel_engine.py"],
-    "claims/skills/delay-quantum": ["qs_excel_engine.py"],
-    "claims/skills/notice-time-bar-tracker": ["qs_excel_engine.py"],
+    "claims/skills/delay-analysis-tia": ["qs_excel_engine.py", "qs_eitl.py"],
+    "claims/skills/delay-quantum": ["qs_excel_engine.py", "qs_eitl.py"],
+    "claims/skills/notice-time-bar-tracker": ["qs_excel_engine.py", "qs_eitl.py"],
     # Client / Employer
     "client/skills/capex-feasibility-cashflow": ["qs_excel_engine.py"],
     "client/skills/award-governance-gate": ["qs_excel_engine.py"],

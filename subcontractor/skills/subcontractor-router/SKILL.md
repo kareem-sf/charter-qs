@@ -18,6 +18,7 @@ Guides MEP, Facade, Fit-Out, Waterproofing, and Infrastructure specialist subcon
 - Probe the received files first. Never ask a question whose answer is written in the inquiry or the subcontract.
 - One A/B/C question per turn, in the Engineer's language. Never ask the Engineer to run commands or edit JSON.
 - Every margin, VAT basis, retention, payment period and status filter comes from a cited document `[File - Page/Sheet/Row]` or an explicit Engineer confirmation. Nothing is defaulted.
+- Every engine reads values only as Facts (`{"value", "source"}`, a cited document or a recorded Engineer answer). When one is missing it exits 3 with a `NEEDS_ENGINEER` envelope: ask its `ask_now` only, then re-run. Keyword hits in the terms review are proposals until the Engineer confirms them.
 - All arithmetic runs in the bundled scripts (Decimal plus live Excel formulas reconciled in LibreOffice), never in prose.
 
 ## Stage Routing
