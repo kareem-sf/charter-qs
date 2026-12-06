@@ -1,0 +1,10 @@
+{
+  "name": "charter-qs-supplier",
+  "version": "0.0.1",
+  "description": "Material Supplier & Manufacturer Suite: RFQ quotation pricing with definitional unit conversion, delivery-term responsibilities, validity, lead time and price basis as cited facts; index-linked price adjustment (FIDIC 13.8-style) reproduced penny-exact; required-on-site and latest order dates from a P6 / MS Project programme.",
+  "author": {
+    "name": "Kareem Safwat"
+  },
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "skills": "./skills/"
+}
