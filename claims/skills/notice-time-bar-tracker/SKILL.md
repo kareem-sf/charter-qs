@@ -11,18 +11,23 @@ metadata:
 
 # Notice & Time-Bar Tracker (سجل الإخطارات والمهل التعاقدية)
 
-There is no default notice period in this skill. FIDIC, NEC, JCT, national standard forms and bespoke subcontracts all differ, and many amend the standard periods. Every rule comes from the contract in front of you.
+There is no default notice period in this skill. FIDIC, NEC, JCT, national standard forms and bespoke subcontracts all differ, and many amend the standard periods. Every rule comes from the contract in front of you or from the Engineer.
+
+## The Fact Rule
+
+Every value that changes a number is a Fact: `{"value", "source"}` with a document source (`file`, `locator`) or an engineer source (`question`, `answer`, `confirmed_at`). A bare value is refused. A missing Fact stops the run with exit 3 and a `NEEDS_ENGINEER` envelope: first look for the fact in the documents and cite it; only if it is not written there, ask the Engineer `ask_now` (one question, in their language), record the answer and re-run.
 
 ## Workflow
 
-1. Read the conditions (and the particular conditions, which often change the periods). For each notice obligation record:
-   - `rule_id` (the clause number), `description`, `trigger` (the event date field the clause counts from, for example `awareness_date` or `end_of_effects_date`), `period`, `unit` (`CALENDAR_DAYS` or `WORKING_DAYS`), `condition_precedent` (true only when the clause says the claim fails or the employer is discharged), `consequence`, `citation`.
-   - For working days, a cited `calendars` entry with `weekend_isoweekdays` (Monday = 1) and `holidays`.
-   - Optional `applies_to_events` to limit a rule to some events.
-2. Record each event with its trigger dates and a citation (site diary, instruction, letter), and each notice already sent in `submissions[]` with its date and letter reference.
-3. Set `as_of_date` (today, confirmed by the Engineer).
+1. Read the conditions (and the particular conditions, which often change the periods). For each notice obligation record a rule with `rule_id` (the clause number) and `trigger` (the event date field the clause counts from, for example `awareness_date`), and these Facts:
+   - `period`, `unit` (`CALENDAR_DAYS` or `WORKING_DAYS`), `condition_precedent` (true only when the clause says the claim fails or the employer is discharged) and `applies_to_events` (`ALL` or a list).
+   - `day_count`: `TRIGGER_DAY_EXCLUDED` or `TRIGGER_DAY_INCLUDED` (is the trigger day day 1?).
+   - `rollover`: `NO_ROLLOVER`, `NEXT_WORKING_DAY` or `PREVIOUS_WORKING_DAY` for a calendar-day deadline that falls on a non-working day (needs a calendar).
+   - `calendar` for working days, naming a `calendars` entry whose `weekend_isoweekdays` (Monday = 1) and `holidays` are Facts.
+2. Record each event's trigger dates as Facts (site diary, instruction, letter), or `NOT_YET_OCCURRED` when the trigger has not happened. Record every event and rule pair in `submissions[]` with its date Fact, or `NOT_SUBMITTED` confirmed by the Engineer. An absent record is never read as "not sent".
+3. Set `as_of_date` as a Fact.
 4. Run `scripts/track_notice_time_bars.py --config-json <notices.json> --out Notice_Register.xlsx`.
-   - Exit 3 names the uncited period, missing unit, unknown rule or bad date.
+   - Exit 3 without an envelope: an unknown rule, calendar or event, or a date that cannot be read.
    - Exit 5 means the LibreOffice recalculation of the deadline formulas disagreed with the engine.
 
 ## Reading the Register
@@ -32,4 +37,4 @@ There is no default notice period in this skill. FIDIC, NEC, JCT, national stand
 - `OUTSTANDING`: due in `days_remaining` days. The script's `eitl_next_question` names the most urgent one.
 - `TRIGGER_NOT_YET_OCCURRED`: the clause counts from a date that has not happened (for example end of continuing effects).
 
-Deadlines follow the Excel `WORKDAY.INTL` convention for working days and simple date addition for calendar days ("not later than N days after" the trigger). If the clause counts differently (for example excluding the trigger day differently, or "within N days of receipt"), state the trigger date accordingly and cite it.
+Deadline formulas use `WORKDAY.INTL` for working days and for rollover, and date addition for calendar days, with the stated day count. The register shows the day count and rollover of each row, and a `Provenance` sheet lists every Fact.

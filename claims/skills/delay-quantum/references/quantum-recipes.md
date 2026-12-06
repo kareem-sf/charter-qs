@@ -1,11 +1,11 @@
 # Quantum Recipes
 
-Each recipe is a step list for the `QuantumContract`. Input names are suggestions; every input still needs its own citation. `round_dp` values shown follow the CMAA worked example ("Calculation and Recovery of Home Office Overhead"); change them to the convention of the source you rely on.
+Each recipe is a step pattern for the `QuantumContract`. Input names are suggestions; every input is a Fact with its own source. "round N" below marks where the CMAA worked example ("Calculation and Recovery of Home Office Overhead") prints a rounded figure. It is not a default: each step's `round` is a Fact (decimals and mode, or `"NONE"`) cited to the source you rely on, or confirmed by the Engineer.
 
 ## Head office overhead (time based)
 
 **Eichleay (original)**
-1. `ratio = div(contract_billings, total_company_billings_actual_period)` (CMAA rounds to 6 dp)
+1. `ratio = div(contract_billings, total_company_billings_actual_period)` round 6 in the CMAA example
 2. `allocable_overhead = mul(ratio, total_company_overhead_actual_period)` round 0
 3. `daily_rate = div(allocable_overhead, actual_days_of_performance)` round 0
 4. `hooh = mul(daily_rate, delay_days)` round 0

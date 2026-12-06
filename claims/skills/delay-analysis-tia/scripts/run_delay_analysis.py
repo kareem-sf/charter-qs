@@ -3,25 +3,32 @@
 # requires-python = ">=3.11"
 # dependencies = ["openpyxl>=3.1.2"]
 # ///
-"""CharterQS Time Impact Analysis (TIA) on a Primavera P6 `.xer` programme.
+"""CharterQS delay analysis on Primavera P6 `.xer` programmes: Time Impact Analysis or contemporaneous windows.
 
-Pass 1 (`--probe`): schedules the unimpacted network with the calendar-aware CPM engine, proves it
-reproduces the early/late dates and total float that P6 stored in the same file, and lists calendars,
-scheduling options, candidate key dates (finish milestones / open ends) and the longest path.
+Pass 1 (`--probe`): schedules each programme with the calendar-aware CPM engine, proves it reproduces the
+early/late dates and total float P6 stored in the same file, and lists the data date, calendars, scheduling
+options (progress semantics included), candidate key dates and the lowest-float activities. Nothing is chosen.
 
-Pass 2 (`--contract-json`): inserts each agent-written, citation-backed delay fragnet into the network,
-reschedules, and reports the delay to the Engineer-chosen key activity individually and cumulatively, in
-calendar days and in working days of that activity's calendar. Results go to `TIA_Report.xlsx` with live
-date-difference formulas reconciled through LibreOffice.
+Pass 2 (`--contract-json`): every value that changes a number is a Fact (`qs_eitl`): the analysis method,
+the key activity, the critical-float threshold, the reporting precision and rounding of the delay, fragnet
+durations, calendars and lags, and the Engineer's acceptance when P6's dates are not reproduced. A missing
+Fact stops the run with exit 3 and one question; nothing is defaulted.
 
-Exit codes: 3 = Zero-Assumption gate (missing / unknown input), 4 = agent contract required,
-5 = unimpacted network does not reproduce P6 or workbook reconciliation mismatch.
+  * TIA_PROSPECTIVE: inserts each cited fragnet into the update, reschedules, and reports the delay to the
+    key activity individually and cumulatively.
+  * WINDOWS_CONTEMPORANEOUS: schedules two or more updates of the same project (ordered by their data dates),
+    measures the key activity's movement in each window, and lists the critical-path activities of the
+    opening update that slipped during the window. Causation is not assigned: that is the Engineer's call.
+
+Results go to `Delay_Analysis.xlsx` (live formulas reconciled through LibreOffice) with a `Provenance` sheet.
+
+Exit codes: 3 = NEEDS_ENGINEER / zero-assumption gate, 4 = agent contract required,
+5 = Engineer rejected an unreproduced programme, or workbook reconciliation mismatch.
 """
 
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import sys
 from datetime import datetime
@@ -33,10 +40,11 @@ import openpyxl
 from openpyxl.styles import Alignment
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from qs_commercial_xlsx import q2, reconcile_cells  # noqa: E402
+from qs_commercial_xlsx import ROUNDING_MODES, Rounding, reconcile_cells  # noqa: E402
 from qs_cpm_engine import (  # noqa: E402
     Activity,
     Link,
+    MissingOptions,
     Network,
     ScheduleError,
     compare_with_p6,
@@ -45,7 +53,14 @@ from qs_cpm_engine import (  # noqa: E402
     load_network,
     schedule,
 )
+from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
 from qs_excel_engine import FILL_ALERT, FILL_INPUT, FILL_NAVY, FONT_HEADER, auto_fit_columns  # noqa: E402
+
+METHODS = ("TIA_PROSPECTIVE", "WINDOWS_CONTEMPORANEOUS")
+ACCEPT = ("ACCEPT_UNREPRODUCED_PROGRAMME", "REJECT")
+PROGRESS_OPTION_KEYS = ("sched_calendar_on_relationship_lag", "sched_float_type", "sched_use_project_end_date_for_float",
+                        "sched_retained_logic", "sched_progress_override", "sched_lag_early_start_flag",
+                        "sched_use_expect_end_flag", "sched_outer_depend_type")
 
 
 class GateError(ValueError):
@@ -61,42 +76,156 @@ def _by_code(net: Network) -> dict[str, Activity]:
     return {a.code: a for a in net.acts.values()}
 
 
-def probe(xer: Path, overrides: dict[str, str] | None) -> dict[str, Any]:
-    net = load_network(xer, option_overrides=overrides)
+def _doc(xer: Path, locator: str) -> dict[str, str]:
+    return {"type": "document", "file": xer.name, "locator": locator}
+
+
+def _sub(fb: FactBook, obj: Any, key: str, field: str, why: str, en: str, ar: str, **kw: Any) -> Any:
+    """Read one Fact nested in a list item (fragnet activity, link) into the master FactBook."""
+    sub = FactBook({key: obj.get(key)} if isinstance(obj, dict) and obj.get(key) is not None else {})
+    val = sub.get(key, Question(field, why, en, ar), **kw)
+    fb.used.extend(sub.used)
+    fb.missing.extend(sub.missing)
+    return val
+
+
+# --------------------------------------------------------------------------------------------
+# Pass 1
+# --------------------------------------------------------------------------------------------
+def probe(xer: Path, overrides: dict[str, str] | None, proj_id: str | None) -> dict[str, Any]:
+    net = load_network(xer, proj_id=proj_id, option_overrides=overrides)
     summ = schedule(net)
     cmp_ = compare_with_p6(net)
     has_succ = {ln.pred for ln in net.links}
     candidates = [
         {"code": a.code, "name": a.name, "type": a.task_type, "early_finish": fmt_dt(a.ef),
-         "total_float_hr": round(a.total_float_min / 60, 2) if a.total_float_min is not None else None}
+         "total_float_hr": round(a.total_float_min / 60, 2) if a.total_float_min is not None else None,
+         "source": _doc(xer, f"TASK task_code={a.code}")}
         for a in net.acts.values()
         if a.is_finish_milestone or (a.task_id not in has_succ and not a.is_level_of_effort)
     ]
     cals = [{"clndr_id": c.clndr_id, "name": c.name, "hours_per_day": c.hours_per_day,
              "weekly_working_minutes": {str(d): sum(e - s for s, e in p) for d, p in c.week.items()},
              "exceptions": len(c.exceptions)} for c in {id(c): c for c in net.calendars.values()}.values()]
+    open_acts = sorted((a for a in net.acts.values() if a.total_float_min is not None),
+                       key=lambda a: (a.total_float_min, a.ef))
     return {
-        "file": xer.name, "project": net.project.get("proj_short_name"), "schedule": summ,
-        "p6_reproduction": cmp_, "scheduling_options": {k: net.options.get(k) for k in (
-            "sched_calendar_on_relationship_lag", "sched_float_type", "sched_use_project_end_date_for_float",
-            "sched_retained_logic", "sched_progress_override")},
+        "file": xer.name, "project": net.project.get("proj_short_name"), "proj_id": net.project.get("proj_id"),
+        "data_date": {"value": fmt_dt(net.data_date), "source": _doc(xer, "PROJECT last_recalc_date")},
+        "schedule": summ, "p6_reproduction": cmp_,
+        "scheduling_options": {k: {"value": net.options.get(k), "source": _doc(xer, f"SCHEDOPTIONS {k}")}
+                               for k in PROGRESS_OPTION_KEYS if net.options.get(k) is not None},
         "calendars": cals, "key_date_candidates": sorted(candidates, key=lambda x: x["early_finish"])[-40:],
-        "longest_path_zero_float": critical_path(net)[:200],
+        "lowest_float_activities": [{"code": a.code, "total_float_hr": round(a.total_float_min / 60, 2)}
+                                    for a in open_acts[:200]],
+        "note": "No threshold is applied here: the critical-float threshold is a Fact for Pass 2.",
     }
 
 
-def _apply_fragnet(net: Network, frag: dict[str, Any]) -> None:
+# --------------------------------------------------------------------------------------------
+# Facts
+# --------------------------------------------------------------------------------------------
+def _common_facts(fb: FactBook, contract: dict[str, Any], key_candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    f: dict[str, Any] = {}
+    f["key"] = fb.get("facts.key_activity_code", Question(
+        "facts.key_activity_code", "the delay is measured to this activity (contract or sectional completion)",
+        "Which activity represents the contractual completion date the delay is measured to?",
+        "ما هو النشاط الذي يمثل تاريخ الإنجاز التعاقدي الذي يُقاس التأخير إليه؟"), kind="text", candidates=key_candidates)
+    f["threshold_h"] = fb.get("facts.critical_float_threshold_hours", Question(
+        "facts.critical_float_threshold_hours", "decides which activities are reported as critical",
+        "At or below how many hours of total float is an activity critical for this analysis?",
+        "عند أي عدد من ساعات الفائض الكلي أو أقل يُعد النشاط حرجًا في هذا التحليل؟"), kind="decimal")
+    dec = fb.get("facts.delay_reporting.decimals", Question(
+        "facts.delay_reporting.decimals", "the precision the delay is stated in",
+        "To how many decimal places is the delay to be stated (days)?",
+        "إلى كم منزلة عشرية يُذكر التأخير (بالأيام)؟"), kind="int", minimum=Decimal(0), maximum=Decimal(6))
+    mode = fb.get("facts.delay_reporting.rounding_mode", Question(
+        "facts.delay_reporting.rounding_mode", "how part-days are rounded",
+        "How is a part-day of delay rounded?", "كيف يُقرَّب جزء اليوم من التأخير؟"),
+        kind="enum", choices=sorted(ROUNDING_MODES))
+    f["rounding"] = Rounding(dec, mode) if dec is not None and mode is not None else None
+    return f
+
+
+def _acceptance(fb: FactBook, contract: dict[str, Any], label: str) -> str | None:
+    val = fb.get("facts.unreproduced_programme_acceptance", Question(
+        "facts.unreproduced_programme_acceptance",
+        f"the engine does not reproduce every date P6 stored in {label}, so the analysis rests on the Engineer",
+        "The engine does not reproduce every date P6 stored in this programme. Proceed on it?",
+        "المحرك لا يعيد إنتاج كل التواريخ المخزنة في هذا البرنامج. هل نتابع عليه؟",
+        options=[{"value": v} for v in ACCEPT]), kind="enum", choices=ACCEPT)
+    raw = (contract.get("facts") or {}).get("unreproduced_programme_acceptance") or {}
+    if val is not None and (raw.get("source") or {}).get("type") != "engineer":
+        fb.used.pop()
+        fb.missing.append({"field": "facts.unreproduced_programme_acceptance",
+                           "reason": "'facts.unreproduced_programme_acceptance' can only be the Engineer's decision",
+                           "question": Question("facts.unreproduced_programme_acceptance",
+                                                "only the Engineer can accept an unreproduced programme",
+                                                "Proceed on a programme the engine does not fully reproduce?",
+                                                "هل نتابع على برنامج لا يعيد المحرك إنتاجه بالكامل؟",
+                                                [{"value": v} for v in ACCEPT]).as_dict()})
+        return None
+    return val
+
+
+def _day_minutes(fb: FactBook, k: Activity, xer: Path) -> int | None:
+    if k.cal.hours_per_day is not None:
+        fb.used.append({"field": "key_calendar.hours_per_day", "value": str(k.cal.hours_per_day),
+                        "source": _doc(xer, f"CALENDAR clndr_id={k.cal.clndr_id} day_hr_cnt")})
+        return int(round(k.cal.hours_per_day * 60))
+    hpd = fb.get("facts.working_day_hours", Question(
+        "facts.working_day_hours", f"calendar {k.cal.name} states no hours per day, needed to express working days",
+        f"How many working hours make one working day on calendar '{k.cal.name}'?",
+        f"كم ساعة عمل تشكّل يوم عمل واحدًا في التقويم '{k.cal.name}'؟"), kind="decimal", minimum=Decimal("0.01"))
+    return int(hpd * 60) if hpd is not None else None
+
+
+def _scheduling_overrides(fb: FactBook, contract: dict[str, Any]) -> dict[str, str] | None:
+    raw = contract.get("scheduling_options") or {}
+    out: dict[str, str] = {}
+    for k in raw:
+        v = fb.get(f"scheduling_options.{k}", Question(
+            f"scheduling_options.{k}", "the XER does not state this scheduling option",
+            f"What is the scheduling option '{k}' in the project's scheduling specification?",
+            f"ما قيمة خيار الجدولة '{k}' في مواصفات الجدولة للمشروع؟"), kind="text")
+        if v is not None:
+            out[k] = str(v)
+    return out or None
+
+
+# --------------------------------------------------------------------------------------------
+# TIA
+# --------------------------------------------------------------------------------------------
+def _apply_fragnet(fb: FactBook, net: Network, frag: dict[str, Any], idx: int, read_facts: bool) -> None:
     codes = _by_code(net)
     eid = str(frag.get("event_id") or "")
-    _gate(bool(eid), "each fragnet needs an event_id.")
-    _gate(bool(str(frag.get("citation") or "").strip()), f"fragnet {eid} needs a citation (notice, instruction, record).")
+    _gate(bool(eid), f"fragnet #{idx} needs an event_id.")
+    book = fb if read_facts else FactBook({})
+    src = frag.get("source")
+    if read_facts:
+        if not isinstance(src, dict) or src.get("type") not in ("document", "engineer"):
+            fb.missing.append({"field": f"fragnets[{eid}].source",
+                               "reason": f"'fragnets[{eid}].source' must cite the notice/instruction/record",
+                               "question": Question(f"fragnets[{eid}].source", "the event must be traceable",
+                                                    f"Which notice, instruction or record evidences delay event {eid}?",
+                                                    f"ما الإشعار أو السجل الذي يثبت حدث التأخير {eid}؟").as_dict()})
+    pending: set[str] = set()  # activities whose facts are still missing
     for i, fa in enumerate(frag.get("activities") or []):
         code = str(fa.get("code") or "")
-        _gate(code and code not in codes, f"fragnet {eid} activity code '{code}' is empty or already exists.")
-        cal = net.calendars.get(str(fa.get("calendar_id")))
-        _gate(cal is not None, f"fragnet {eid} activity {code}: calendar_id '{fa.get('calendar_id')}' is not in the XER.")
-        _gate("duration_hours" in fa, f"fragnet {eid} activity {code}: duration_hours is required.")
-        mins = int(round(float(Decimal(str(fa["duration_hours"])) * 60)))
+        _gate(bool(code) and code not in codes, f"fragnet {eid} activity code '{code}' is empty or already exists.")
+        cid = _sub(book, fa, "calendar_id", f"fragnets[{eid}].activities[{code}].calendar_id",
+                   "the fragnet activity's working time", f"Which calendar does fragnet activity {code} work to?",
+                   f"ما التقويم الذي يعمل عليه نشاط الشبكة الفرعية {code}؟", kind="text")
+        hrs = _sub(book, fa, "duration_hours", f"fragnets[{eid}].activities[{code}].duration_hours",
+                   "the fragnet activity's duration", f"What is the duration in working hours of fragnet activity {code}?",
+                   f"ما مدة نشاط الشبكة الفرعية {code} بساعات العمل؟", kind="decimal", minimum=Decimal(0))
+        cal = net.calendars.get(str(cid)) if cid is not None else None
+        if cid is not None:
+            _gate(cal is not None, f"fragnet {eid} activity {code}: calendar_id '{cid}' is not in the XER.")
+        if cal is None or hrs is None:
+            pending.add(code)
+            continue
+        mins = int(hrs * 60)
         tid = f"FRAG::{eid}::{i}"
         act = Activity(task_id=tid, code=code, name=str(fa.get("name") or code), cal=cal,
                        task_type="TT_Mile" if mins == 0 else "TT_Task", status="TK_NotStart",
@@ -105,153 +234,321 @@ def _apply_fragnet(net: Network, frag: dict[str, Any]) -> None:
         codes[code] = act
     for ln in frag.get("links") or []:
         p, s = codes.get(str(ln.get("pred"))), codes.get(str(ln.get("succ")))
-        _gate(p is not None and s is not None, f"fragnet {eid} link {ln.get('pred')} -> {ln.get('succ')} references an unknown activity code.")
-        kind = str(ln.get("type") or "").upper()
-        _gate(kind in ("FS", "SS", "FF", "SF"), f"fragnet {eid} link type must be FS/SS/FF/SF.")
-        _gate("lag_hours" in ln, f"fragnet {eid} link {ln.get('pred')} -> {ln.get('succ')}: lag_hours is required (0 if none).")
-        net.links.append(Link(p.task_id, s.task_id, kind, int(round(float(Decimal(str(ln["lag_hours"])) * 60)))))
+        tag = f"fragnets[{eid}].links[{ln.get('pred')}->{ln.get('succ')}]"
+        kind = _sub(book, ln, "type", f"{tag}.type", "the logic tie", f"What relationship type ties {tag}?",
+                    f"ما نوع العلاقة في {tag}؟", kind="enum", choices=("FS", "SS", "FF", "SF"))
+        lag = _sub(book, ln, "lag_hours", f"{tag}.lag_hours", "the lag on the tie",
+                   f"What lag (working hours) applies to {tag}?", f"ما التأخير الزمني (ساعات عمل) في {tag}؟",
+                   kind="decimal")
+        if kind is None or lag is None or {str(ln.get("pred")), str(ln.get("succ"))} & pending:
+            continue
+        _gate(p is not None and s is not None, f"fragnet {eid} link {ln.get('pred')} -> {ln.get('succ')} "
+              "references an unknown activity code.")
+        net.links.append(Link(p.task_id, s.task_id, kind, int(lag * 60)))
 
 
-def _key_finish(net: Network, key_code: str) -> Activity:
-    a = _by_code(net).get(key_code)
-    _gate(a is not None, f"key_activity_code '{key_code}' is not in the programme.")
-    return a
-
-
-def run_tia(xer: Path, contract: dict[str, Any]) -> dict[str, Any]:
-    overrides = contract.get("scheduling_options") or None
-    key = str(contract.get("key_activity_code") or "")
-    _gate(bool(key), "key_activity_code is required (the contract completion / sectional completion activity).")
-    frags = contract.get("fragnets") or []
-    _gate(bool(frags), "at least one fragnet is required.")
-
-    base = load_network(xer, option_overrides=overrides)
+def run_tia(xer: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
+    fb = FactBook(contract)
+    overrides = _scheduling_overrides(fb, contract)
+    fb.require_complete()
+    proj_id = None
+    if (contract.get("facts") or {}).get("proj_id") is not None:
+        proj_id = fb.get("facts.proj_id", Question("facts.proj_id", "the XER holds several projects",
+                                                   "Which project in the XER is the programme under analysis?",
+                                                   "أي مشروع في ملف XER هو البرنامج محل التحليل؟"), kind="text")
+    base = load_network(xer, proj_id=proj_id, option_overrides=overrides)
     schedule(base)
     repro = compare_with_p6(base)
-    base_key = _key_finish(base, key)
-    scenarios: list[dict[str, Any]] = []
+    has_succ = {ln.pred for ln in base.links}
+    cands = [{"value": a.code, "source": _doc(xer, f"TASK task_code={a.code} ({a.name})")}
+             for a in base.acts.values() if a.is_finish_milestone or (a.task_id not in has_succ and not a.is_level_of_effort)]
+    f = _common_facts(fb, contract, cands[:12])
+    frags = contract.get("fragnets") or []
+    _gate(bool(frags), "at least one fragnet is required for a TIA.")
+    probe_net = load_network(xer, proj_id=proj_id, option_overrides=overrides)
+    for i, fr in enumerate(frags):
+        _apply_fragnet(fb, probe_net, fr, i, read_facts=True)
+    if repro["mismatched_values"]:
+        acc = _acceptance(fb, contract, xer.name)
+    else:
+        acc = None
+    base_key = _by_code(base).get(f["key"]) if f["key"] else None
+    if f["key"]:
+        _gate(base_key is not None, f"key_activity_code '{f['key']}' is not in the programme.")
+    day_min = _day_minutes(fb, base_key, xer) if base_key is not None else None
+    fb.require_complete()
+    if acc == "REJECT":
+        return {"status": "PROGRAMME_REJECTED_BY_ENGINEER", "p6_reproduction": repro}, fb
+    rnd: Rounding = f["rounding"]
+    thr_min = int(f["threshold_h"] * 60)
 
     def run(name: str, chosen: list[dict[str, Any]]) -> dict[str, Any]:
-        net = load_network(xer, option_overrides=overrides)
-        for f in chosen:
-            _apply_fragnet(net, f)
+        net = load_network(xer, proj_id=proj_id, option_overrides=overrides)
+        for i, fr in enumerate(chosen):
+            _apply_fragnet(fb, net, fr, i, read_facts=False)
         schedule(net)
-        k = _key_finish(net, key)
+        k = _by_code(net)[f["key"]]
         wd_min = k.cal.work_between(base_key.ef, k.ef)
+        crit = set(critical_path(net, thr_min))
         return {
-            "scenario": name, "fragnets": [f["event_id"] for f in chosen],
+            "scenario": name, "fragnets": [fr["event_id"] for fr in chosen],
             "key_early_finish": fmt_dt(k.ef), "key_early_finish_dt": k.ef,
-            "delay_calendar_days": q2(Decimal(int((k.ef - base_key.ef).total_seconds())) / Decimal(86400)),
-            "delay_working_days": q2(Decimal(wd_min) / Decimal(int(round(k.cal.hours_per_day * 60)))),
-            "delay_working_hours": q2(Decimal(wd_min) / Decimal(60)),
-            "key_total_float_hr": q2(Decimal(k.total_float_min) / Decimal(60)) if k.total_float_min is not None else None,
-            "critical_fragnet_activities": [a.code for a in net.acts.values() if a.task_id.startswith("FRAG::")
-                                            and a.total_float_min is not None and a.total_float_min <= 0],
-            "citations": [f.get("citation") for f in chosen],
+            "delay_calendar_days": rnd.q(Decimal(int((k.ef - base_key.ef).total_seconds())) / Decimal(86400)),
+            "delay_working_days": rnd.q(Decimal(wd_min) / Decimal(day_min)),
+            "delay_working_hours": Decimal(wd_min) / Decimal(60),
+            "key_total_float_hr": Decimal(k.total_float_min) / Decimal(60) if k.total_float_min is not None else None,
+            "critical_fragnet_activities": [a.code for a in net.acts.values()
+                                            if a.task_id.startswith("FRAG::") and a.code in crit],
+            "sources": [fr.get("source") for fr in chosen],
         }
 
+    scenarios: list[dict[str, Any]] = []
     if len(frags) > 1:
-        for f in frags:
-            scenarios.append(run(f"Individual: {f.get('event_id')}", [f]))
+        for fr in frags:
+            scenarios.append(run(f"Individual: {fr.get('event_id')}", [fr]))
     scenarios.append(run("Cumulative: all fragnets", frags))
-    return {"key_activity": {"code": key, "name": base_key.name, "unimpacted_early_finish": fmt_dt(base_key.ef),
-                             "unimpacted_dt": base_key.ef, "calendar": base_key.cal.name,
-                             "hours_per_day": base_key.cal.hours_per_day},
-            "p6_reproduction": repro, "scenarios": scenarios}
+    return {"method": "TIA_PROSPECTIVE", "data_date": fmt_dt(base.data_date),
+            "key_activity": {"code": f["key"], "name": base_key.name, "unimpacted_early_finish": fmt_dt(base_key.ef),
+                             "unimpacted_dt": base_key.ef, "calendar": base_key.cal.name},
+            "rounding": rnd.as_dict(), "critical_float_threshold_hours": str(f["threshold_h"]),
+            "p6_reproduction": repro, "scenarios": scenarios}, fb
 
 
-def write_report(out: Path, res: dict[str, Any], contract: dict[str, Any], xer_name: str) -> list[tuple[str, str, Decimal]]:
+# --------------------------------------------------------------------------------------------
+# Windows (contemporaneous period analysis)
+# --------------------------------------------------------------------------------------------
+def _finish(a: Activity) -> datetime:
+    return a.act_end if a.status == "TK_Complete" and a.act_end is not None else a.ef
+
+
+def run_windows(xers: list[Path], contract: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
+    fb = FactBook(contract)
+    _gate(len(xers) >= 2, "a windows analysis needs at least two updates of the same project.")
+    overrides = _scheduling_overrides(fb, contract)
+    fb.require_complete()
+    nets: list[tuple[Path, Network, dict[str, Any]]] = []
+    for x in xers:
+        n = load_network(x, option_overrides=overrides)
+        schedule(n)
+        nets.append((x, n, compare_with_p6(n)))
+    nets.sort(key=lambda t: t[1].data_date)
+    names = {t[1].project.get("proj_short_name") for t in nets}
+    dds = [t[1].data_date for t in nets]
+    _gate(len(set(dds)) == len(dds), "two updates share the same data date; a window needs distinct data dates.")
+    first = nets[0][1]
+    has_succ = {ln.pred for ln in first.links}
+    cands = [{"value": a.code, "source": _doc(nets[0][0], f"TASK task_code={a.code} ({a.name})")}
+             for a in first.acts.values() if a.is_finish_milestone or (a.task_id not in has_succ and not a.is_level_of_effort)]
+    f = _common_facts(fb, contract, cands[:12])
+    same = fb.get("facts.updates_are_same_project", Question(
+        "facts.updates_are_same_project", f"the files carry project names {sorted(map(str, names))}",
+        "Are these files successive updates of the same project programme?",
+        "هل هذه الملفات تحديثات متتالية لبرنامج المشروع نفسه؟"), kind="bool")
+    unrepro = [x.name for x, _, r in nets if r["mismatched_values"]]
+    acc = _acceptance(fb, contract, ", ".join(unrepro)) if unrepro else None
+    keys = [(_by_code(n).get(f["key"]) if f["key"] else None) for _, n, _ in nets]
+    if f["key"]:
+        missing_in = [x.name for (x, _, _), k in zip(nets, keys) if k is None]
+        _gate(not missing_in, f"key activity '{f['key']}' is missing from {missing_in}.")
+    day_min = _day_minutes(fb, keys[0], nets[0][0]) if keys[0] is not None else None
+    fb.require_complete()
+    _gate(same is True, "the Engineer did not confirm the files are updates of the same project.")
+    if acc == "REJECT":
+        return {"status": "PROGRAMME_REJECTED_BY_ENGINEER", "p6_reproduction": {x.name: r for x, _, r in nets}}, fb
+    rnd: Rounding = f["rounding"]
+    thr_min = int(f["threshold_h"] * 60)
+    windows = []
+    for i in range(len(nets) - 1):
+        (xa, na, _), (xb, nb, _) = nets[i], nets[i + 1]
+        ka, kb = keys[i], keys[i + 1]
+        fa, fbn = _finish(ka), _finish(kb)
+        wmin = ka.cal.work_between(fa, fbn)
+        crit_a = critical_path(na, thr_min)
+        by_a = _by_code(na)
+        by_b = _by_code(nb)
+        movers = []
+        for code in crit_a:
+            a = by_a[code]
+            b = by_b.get(a.code)
+            if b is None:
+                movers.append({"code": a.code, "change": "DELETED_IN_NEXT_UPDATE"})
+                continue
+            slip = a.cal.work_between(_finish(a), _finish(b))
+            if slip > 0:
+                movers.append({"code": a.code, "name": a.name, "finish_opening": fmt_dt(_finish(a)),
+                               "finish_closing": fmt_dt(_finish(b)), "slip_working_hours": str(Decimal(slip) / 60)})
+        windows.append({
+            "window": f"{fmt_dt(na.data_date)} -> {fmt_dt(nb.data_date)}", "opening_update": xa.name,
+            "closing_update": xb.name, "key_finish_opening": fmt_dt(fa), "key_finish_closing": fmt_dt(fbn),
+            "key_finish_opening_dt": fa, "key_finish_closing_dt": fbn,
+            "delay_calendar_days": rnd.q(Decimal(int((fbn - fa).total_seconds())) / Decimal(86400)),
+            "delay_working_days": rnd.q(Decimal(wmin) / Decimal(day_min)),
+            "critical_activities_opening": len(crit_a), "critical_path_slippers": movers[:200],
+        })
+    return {"method": "WINDOWS_CONTEMPORANEOUS", "key_activity": {"code": f["key"], "name": keys[0].name},
+            "rounding": rnd.as_dict(), "critical_float_threshold_hours": str(f["threshold_h"]),
+            "updates": [{"file": x.name, "data_date": fmt_dt(n.data_date), "p6_reproduction": r} for x, n, r in nets],
+            "windows": windows,
+            "causation": "NOT_ASSIGNED: the windows measure movement; attributing it to events is the Engineer's call."}, fb
+
+
+# --------------------------------------------------------------------------------------------
+# Report
+# --------------------------------------------------------------------------------------------
+def _hdr(ws: Any, row: int, n: int) -> None:
+    for c in range(1, n + 1):
+        ws.cell(row, c).font = FONT_HEADER
+        ws.cell(row, c).fill = FILL_NAVY
+
+
+def write_report(out: Path, res: dict[str, Any], contract: dict[str, Any], ledger: list[dict[str, Any]],
+                 label: str) -> list[tuple[str, str, Decimal]]:
+    rnd = Rounding(res["rounding"]["decimals"], res["rounding"]["mode"])
     wb = openpyxl.Workbook()
     ws = wb.active
-    ws.title = "TIA_Summary"
-    ws.append(["Programme", xer_name])
-    ws.append(["Key activity", f"{res['key_activity']['code']} {res['key_activity']['name']}"])
-    ws.append(["Unimpacted early finish", res["key_activity"]["unimpacted_dt"]])
-    ws["B3"].number_format = "yyyy-mm-dd hh:mm"
-    ws.append(["P6 reproduction (mismatched values / checked)",
-               f"{res['p6_reproduction']['mismatched_values']} / {res['p6_reproduction']['values_checked']}"])
-    ws.append([])
-    hdr = ["Scenario", "Fragnets", "Impacted early finish", "Delay (calendar days)", "Delay (working days, engine)",
-           "Delay (working hours, engine)", "Critical fragnet activities", "Citations"]
-    ws.append(hdr)
-    for c in range(1, len(hdr) + 1):
-        ws.cell(6, c).font = FONT_HEADER
-        ws.cell(6, c).fill = FILL_NAVY
     expected: list[tuple[str, str, Decimal]] = []
-    for i, sc in enumerate(res["scenarios"], start=7):
-        ws.cell(i, 1, sc["scenario"])
-        ws.cell(i, 2, ", ".join(sc["fragnets"]))
-        ws.cell(i, 3, sc["key_early_finish_dt"]).number_format = "yyyy-mm-dd hh:mm"
-        ws.cell(i, 4, f"=ROUND(C{i}-$B$3,2)")
-        ws.cell(i, 5, float(sc["delay_working_days"]))
-        ws.cell(i, 6, float(sc["delay_working_hours"]))
-        ws.cell(i, 7, ", ".join(sc["critical_fragnet_activities"]))
-        ws.cell(i, 8, " | ".join(str(c) for c in sc["citations"])).alignment = Alignment(wrap_text=True)
-        if sc["delay_working_hours"] > 0:
-            for c in (4, 5, 6):
-                ws.cell(i, c).fill = FILL_ALERT
-        expected.append(("TIA_Summary", f"D{i}", sc["delay_calendar_days"]))
-    auto_fit_columns(ws)
-
-    fl = wb.create_sheet("Fragnet_Log")
-    fl.append(["Event", "Description", "Citation", "Activity", "Name", "Calendar", "Duration (h)", "Links"])
-    for c in range(1, 9):
-        fl.cell(1, c).font = FONT_HEADER
-        fl.cell(1, c).fill = FILL_NAVY
-    for f in contract.get("fragnets") or []:
-        links = "; ".join(f"{ln['pred']} {ln['type']} {ln['succ']} lag {ln['lag_hours']}h" for ln in f.get("links") or [])
-        for a in f.get("activities") or []:
-            fl.append([f.get("event_id"), f.get("description", ""), f.get("citation", ""), a.get("code"), a.get("name"),
-                       a.get("calendar_id"), float(Decimal(str(a.get("duration_hours")))), links])
-            fl.cell(fl.max_row, 7).fill = FILL_INPUT
-    auto_fit_columns(fl)
+    if res["method"] == "TIA_PROSPECTIVE":
+        ws.title = "TIA_Summary"
+        ws.append(["Programme", label])
+        ws.append(["Key activity", f"{res['key_activity']['code']} {res['key_activity']['name']}"])
+        ws.append(["Unimpacted early finish", res["key_activity"]["unimpacted_dt"]])
+        ws["B3"].number_format = "yyyy-mm-dd hh:mm"
+        ws.append(["P6 reproduction (mismatched values / checked)",
+                   f"{res['p6_reproduction']['mismatched_values']} / {res['p6_reproduction']['values_checked']}"])
+        ws.append([])
+        hdr = ["Scenario", "Fragnets", "Impacted early finish", "Delay (calendar days)", "Delay (working days)",
+               "Delay (working hours)", "Critical fragnet activities", "Sources"]
+        ws.append(hdr)
+        _hdr(ws, 6, len(hdr))
+        for i, sc in enumerate(res["scenarios"], start=7):
+            ws.cell(i, 1, sc["scenario"])
+            ws.cell(i, 2, ", ".join(sc["fragnets"]))
+            ws.cell(i, 3, sc["key_early_finish_dt"]).number_format = "yyyy-mm-dd hh:mm"
+            ws.cell(i, 4, "=" + rnd.xl(f"C{i}-$B$3"))
+            ws.cell(i, 5, float(sc["delay_working_days"]))
+            ws.cell(i, 6, float(sc["delay_working_hours"]))
+            ws.cell(i, 7, ", ".join(sc["critical_fragnet_activities"]))
+            ws.cell(i, 8, json.dumps(sc["sources"], ensure_ascii=False)).alignment = Alignment(wrap_text=True)
+            if sc["delay_working_hours"] > 0:
+                for c in (4, 5, 6):
+                    ws.cell(i, c).fill = FILL_ALERT
+            expected.append(("TIA_Summary", f"D{i}", sc["delay_calendar_days"]))
+        auto_fit_columns(ws)
+        fl = wb.create_sheet("Fragnet_Log")
+        fl.append(["Event", "Description", "Source", "Activity", "Name", "Calendar", "Duration (h)"])
+        _hdr(fl, 1, 7)
+        for fr in contract.get("fragnets") or []:
+            for a in fr.get("activities") or []:
+                fl.append([fr.get("event_id"), fr.get("description", ""), json.dumps(fr.get("source"), ensure_ascii=False),
+                           a.get("code"), a.get("name"), str(a["calendar_id"]["value"]),
+                           float(Decimal(str(a["duration_hours"]["value"])))])
+                fl.cell(fl.max_row, 7).fill = FILL_INPUT
+        auto_fit_columns(fl)
+    else:
+        ws.title = "Windows_Summary"
+        ws.append(["Key activity", f"{res['key_activity']['code']} {res['key_activity']['name']}"])
+        ws.append([])
+        hdr = ["Window", "Opening update", "Closing update", "Key finish (opening)", "Key finish (closing)",
+               "Delay (calendar days)", "Delay (working days)", "Critical-path activities that slipped"]
+        ws.append(hdr)
+        _hdr(ws, 3, len(hdr))
+        for i, w in enumerate(res["windows"], start=4):
+            ws.cell(i, 1, w["window"])
+            ws.cell(i, 2, w["opening_update"])
+            ws.cell(i, 3, w["closing_update"])
+            ws.cell(i, 4, w["key_finish_opening_dt"]).number_format = "yyyy-mm-dd hh:mm"
+            ws.cell(i, 5, w["key_finish_closing_dt"]).number_format = "yyyy-mm-dd hh:mm"
+            ws.cell(i, 6, "=" + rnd.xl(f"E{i}-D{i}"))
+            ws.cell(i, 7, float(w["delay_working_days"]))
+            ws.cell(i, 8, ", ".join(m["code"] for m in w["critical_path_slippers"][:60]))
+            expected.append(("Windows_Summary", f"F{i}", w["delay_calendar_days"]))
+        auto_fit_columns(ws)
+    pv = wb.create_sheet("Provenance")
+    pv.append(["Fact", "Value", "Source type", "File / Question", "Locator / Answer"])
+    _hdr(pv, 1, 5)
+    for e in ledger:
+        s = e["source"]
+        pv.append([e["field"], e["value"], s.get("type"), s.get("file") or s.get("question"),
+                   s.get("locator") or s.get("answer")])
+    auto_fit_columns(pv)
     wb.save(str(out))
     return expected
 
 
+def _options_question(err: MissingOptions) -> NeedsEngineer:
+    return NeedsEngineer([{"field": f"scheduling_options.{k}",
+                           "reason": f"'scheduling_options.{k}' is not stated in the XER",
+                           "question": Question(f"scheduling_options.{k}", "the CPM result depends on this P6 option",
+                                                f"The XER does not state the scheduling option '{k}'. What does the "
+                                                "project's scheduling specification set it to?",
+                                                f"ملف XER لا يذكر خيار الجدولة '{k}'. ما قيمته في مواصفات الجدولة للمشروع؟"
+                                                ).as_dict()} for k in err.keys])
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Time Impact Analysis on a P6 XER with a verified CPM engine.")
-    ap.add_argument("--xer", required=True)
+    ap = argparse.ArgumentParser(description="TIA or contemporaneous windows analysis on P6 XER updates.")
+    ap.add_argument("--xer", action="append", required=True, help="Programme update (repeat for windows).")
     ap.add_argument("--probe", action="store_true")
     ap.add_argument("--contract-json")
-    ap.add_argument("--options-json", help="Scheduling options when the XER has no SCHEDOPTIONS table (probe only).")
-    ap.add_argument("--out-xlsx", default="TIA_Report.xlsx")
+    ap.add_argument("--options-json", help="Probe only: scheduling options the XER lacks, as {key: {value, source}} facts.")
+    ap.add_argument("--proj-id", help="Probe only: which project of a multi-project XER to schedule.")
+    ap.add_argument("--out-xlsx", default="Delay_Analysis.xlsx")
     args = ap.parse_args()
-    xer = Path(args.xer)
+    xers = [Path(x) for x in args.xer]
+    contract: dict[str, Any] = {}
     try:
         if args.probe:
-            ov = json.loads(Path(args.options_json).read_text(encoding="utf-8")) if args.options_json else None
-            print(json.dumps(probe(xer, ov), ensure_ascii=False, indent=2, default=str))
+            raw = json.loads(Path(args.options_json).read_text(encoding="utf-8")) if args.options_json else {}
+            fbp = FactBook({"scheduling_options": raw})
+            ov = _scheduling_overrides(fbp, {"scheduling_options": raw})
+            fbp.require_complete()
+            print(json.dumps([probe(x, ov, args.proj_id) for x in xers], ensure_ascii=False, indent=2, default=str))
             return
         if not args.contract_json:
-            print("[AGENT_SCHEMA_REQUIRED] Run --probe, choose the key activity, write cited fragnets, pass --contract-json.",
-                  file=sys.stderr)
+            print("[AGENT_SCHEMA_REQUIRED] Run --probe, then write the contract: cited facts (method, key activity, "
+                  "critical-float threshold, delay reporting) and cited fragnets; pass --contract-json.", file=sys.stderr)
             sys.exit(4)
         contract = json.loads(Path(args.contract_json).read_text(encoding="utf-8-sig"))
-        res = run_tia(xer, contract)
+        fb0 = FactBook(contract)
+        method = fb0.get("facts.analysis_method", Question(
+            "facts.analysis_method", "the method decides what is measured; CharterQS never chooses it",
+            "Which delay-analysis method applies (as the contract or the Engineer requires)?",
+            "ما طريقة تحليل التأخير المطلوبة (حسب العقد أو المهندس)؟",
+            [{"value": m} for m in METHODS]), kind="enum", choices=METHODS)
+        fb0.require_complete()
+        if method == "TIA_PROSPECTIVE":
+            _gate(len(xers) == 1, "a TIA runs on one update (pass a single --xer).")
+            res, fb = run_tia(xers[0], contract)
+        else:
+            res, fb = run_windows(xers, contract)
+        ledger = fb0.ledger() + fb.ledger()
+    except NeedsEngineer as err:
+        emit_needs_engineer(err, language=contract.get("language"))
+        return
+    except MissingOptions as err:
+        emit_needs_engineer(_options_question(err), language=contract.get("language"))
+        return
     except (GateError, ScheduleError) as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(3)
 
-    repro = res["p6_reproduction"]
-    accept = contract.get("accept_unreproduced_baseline_citation")
-    if repro["mismatched_values"] and not accept:
-        print(json.dumps({"status": "UNIMPACTED_BASELINE_NOT_REPRODUCED", "p6_reproduction": repro,
-                          "eitl_next_question": "The engine does not reproduce the dates P6 stored in this programme, so a TIA "
-                          "on it would not be defensible. A) Re-export the XER after scheduling in P6  B) Run the TIA in P6 "
-                          "and use CharterQS only to document it  C) Proceed anyway with the Engineer's written acceptance"},
-                         ensure_ascii=False, indent=2, default=str))
+    if res.get("status") == "PROGRAMME_REJECTED_BY_ENGINEER":
+        print(json.dumps({**res, "provenance": ledger}, ensure_ascii=False, indent=2, default=str))
         sys.exit(5)
     out = Path(args.out_xlsx)
-    expected = write_report(out, res, contract, xer.name)
-    rec = reconcile_cells(out, expected)
-    for sc in res["scenarios"]:
+    expected = write_report(out, res, contract, ledger, ", ".join(x.name for x in xers))
+    rec = reconcile_cells(out, expected, res["rounding"]["decimals"])
+    for sc in res.get("scenarios", []):
         sc.pop("key_early_finish_dt", None)
-    res["key_activity"].pop("unimpacted_dt", None)
+    for w in res.get("windows", []):
+        w.pop("key_finish_opening_dt", None)
+        w.pop("key_finish_closing_dt", None)
+    res.get("key_activity", {}).pop("unimpacted_dt", None)
     status = "ok" if rec["status"] in ("ok", "NOT_VERIFIED") else "RECONCILIATION_MISMATCH"
     print(json.dumps({"status": status, "report_xlsx": str(out), **res, "formula_verification": rec,
-                      "eitl_next_question": "Confirm the delay events are excusable and the key date is the contractual "
-                      "completion date. A) Excusable and compensable  B) Excusable, not compensable  C) Review causation first"},
+                      "provenance": ledger,
+                      "eitl_next_question": "Is each delay event excusable, and is it compensable? "
+                      "A) Excusable and compensable  B) Excusable, not compensable  C) Review causation first"},
                      ensure_ascii=False, indent=2, default=str))
     if status != "ok":
         sys.exit(5)

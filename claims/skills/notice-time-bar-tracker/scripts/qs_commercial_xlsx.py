@@ -6,7 +6,8 @@
 """CharterQS commercial workbook helpers: penny-exact Decimal rounding and LibreOffice value reconciliation.
 
 Every deliverable that carries live Excel formulas is recalculated headlessly by LibreOffice and each
-formula result named by the caller is compared with the deterministic Decimal engine at 0.00 tolerance.
+formula result named by the caller is compared with the deterministic Decimal engine at half a unit of
+the reporting precision the caller states.
 A workbook whose formulas disagree with the engine is reported as `MISMATCH`, never silently shipped.
 """
 
@@ -16,7 +17,7 @@ import shutil
 import subprocess
 import tempfile
 from datetime import date, datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, ROUND_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +25,6 @@ import openpyxl
 
 from qs_excel_engine import EXCEL_ERROR_TOKENS, find_soffice, to_decimal
 
-CENT = Decimal("0.01")
 EXCEL_EPOCH = datetime(1899, 12, 30)
 
 
@@ -34,13 +34,33 @@ def excel_serial(val: date | datetime) -> Decimal:
     return Decimal(int((dt - EXCEL_EPOCH).total_seconds())) / Decimal(86400)
 
 
-def q2(val: Decimal) -> Decimal:
-    """Commercial cent rounding (ROUND_HALF_UP), never binary float rounding."""
-    return val.quantize(CENT, rounding=ROUND_HALF_UP)
+# Rounding is a Fact (the contract, the bill's stated precision or the Engineer), never a built-in choice.
+# Only modes that a live Excel formula reproduces exactly are offered, so the workbook and the engine agree.
+ROUNDING_MODES = {"ROUND_HALF_UP": (ROUND_HALF_UP, "ROUND"), "ROUND_DOWN": (ROUND_DOWN, "ROUNDDOWN"),
+                  "ROUND_UP": (ROUND_UP, "ROUNDUP")}
 
 
-def qn(val: Decimal, dp: int) -> Decimal:
-    return val.quantize(Decimal(1).scaleb(-dp), rounding=ROUND_HALF_UP)
+class Rounding:
+    """Quantiser built from two Facts: the number of decimals and the rounding mode."""
+
+    def __init__(self, decimals: int, mode: str) -> None:
+        if mode not in ROUNDING_MODES:
+            raise ValueError(f"[ZERO_ASSUMPTION_GATE] rounding mode {mode!r} is not one of {sorted(ROUNDING_MODES)}.")
+        if not isinstance(decimals, int) or decimals < 0 or decimals > 6:
+            raise ValueError(f"[ZERO_ASSUMPTION_GATE] rounding decimals {decimals!r} must be a whole number 0..6.")
+        self.decimals = decimals
+        self.mode = mode
+        self.step = Decimal(1).scaleb(-decimals)
+
+    def q(self, val: Decimal) -> Decimal:
+        return val.quantize(self.step, rounding=ROUNDING_MODES[self.mode][0])
+
+    def xl(self, expr: str) -> str:
+        """The same rounding as a live Excel formula fragment."""
+        return f"{ROUNDING_MODES[self.mode][1]}({expr},{self.decimals})"
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"decimals": self.decimals, "mode": self.mode}
 
 
 def req_dec(cfg: dict[str, Any], key: str, ctx: str = "") -> Decimal:
@@ -51,9 +71,9 @@ def req_dec(cfg: dict[str, Any], key: str, ctx: str = "") -> Decimal:
     return val
 
 
-def opt_dec(cfg: dict[str, Any], key: str, default: Decimal | None = None) -> Decimal | None:
-    val = to_decimal(cfg.get(key))
-    return default if val is None else val
+def opt_dec(cfg: dict[str, Any], key: str) -> Decimal | None:
+    """A numeric value if present, else None. There is no default: the caller decides what absence means."""
+    return to_decimal(cfg.get(key))
 
 
 def recalc_values(xlsx_path: Path, timeout_sec: int = 180) -> tuple[Any | None, str]:
@@ -87,11 +107,16 @@ def recalc_values(xlsx_path: Path, timeout_sec: int = 180) -> tuple[Any | None, 
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def reconcile_cells(xlsx_path: Path, expected: list[tuple[str, str, Decimal]]) -> dict[str, Any]:
-    """Compare LibreOffice-recalculated cell values against Decimal engine values (0.00 tolerance)."""
+def reconcile_cells(xlsx_path: Path, expected: list[tuple[str, str, Decimal]], decimals: int) -> dict[str, Any]:
+    """Compare LibreOffice-recalculated cell values with the Decimal engine values.
+
+    `decimals` is the reporting precision the result is stated in (a Fact, e.g. the currency's minor unit);
+    the comparison tolerance is half of one unit in that last place, so any visible difference is a mismatch.
+    """
     wb, engine = recalc_values(xlsx_path)
     if wb is None:
         return {"status": "NOT_VERIFIED", "engine": engine, "checked": 0, "mismatches": []}
+    tol = Decimal(1).scaleb(-decimals) / 2
     mismatches: list[dict[str, str]] = []
     errors: list[dict[str, str]] = []
     for sname in wb.sheetnames:
@@ -103,10 +128,9 @@ def reconcile_cells(xlsx_path: Path, expected: list[tuple[str, str, Decimal]]) -
     for sheet, cell, exp in expected:
         got_raw = wb[sheet][cell].value
         got = excel_serial(got_raw) if isinstance(got_raw, (date, datetime)) else to_decimal(got_raw)
-        got_q = q2(got) if got is not None else None
-        if got_q != q2(exp):
-            mismatches.append({"cell": f"{sheet}!{cell}", "workbook": str(got_raw), "engine": str(q2(exp))})
+        if got is None or abs(got - exp) >= tol:
+            mismatches.append({"cell": f"{sheet}!{cell}", "workbook": str(got_raw), "engine": str(exp)})
     wb.close()
     status = "ok" if not mismatches and not errors else "MISMATCH"
-    return {"status": status, "engine": engine, "checked": len(expected), "mismatches": mismatches[:50],
-            "formula_errors": errors[:50]}
+    return {"status": status, "engine": engine, "checked": len(expected), "tolerance": str(tol),
+            "mismatches": mismatches[:50], "formula_errors": errors[:50]}

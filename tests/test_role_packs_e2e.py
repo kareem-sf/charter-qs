@@ -233,9 +233,12 @@ SUB_SCHEMA = {
                             "columns": {"id_col": 1, "code_col": 2, "description_col": 3, "unit_col": 4, "qty_col": 5,
                                         "supply_rate_col": 6, "install_rate_col": 7, "amount_col": 9,
                                         "brand_col": 10}}],
-                "lump_sum_qty_tokens": [], "row_kind_overrides": {}},
+                "lump_sum_qty_tokens": [], "blank_qty_kind": "RATE_ONLY", "row_kind_overrides": {}},
     "attendance": {"kind": "xlsx_allocation_text", "sheet_name": "Instructions_&_Attendance", "first_data_row": 3,
-                   "item_col": 1, "description_col": 1, "allocation_col": 2, "our_party": "SUBCONTRACTOR",
+                   "item_col": 1, "description_col": 1, "allocation_col": 2,
+                   "our_party": {"value": "SUBCONTRACTOR", "source": {
+                       "type": "engineer", "question": "Which party in the attendance schedule is us?",
+                       "answer": "SUBCONTRACTOR", "confirmed_at": "2026-12-06T10:00:00Z"}},
                    "allocation_value_map": {"By Subcontractor": "SUBCONTRACTOR", "By Main Contractor": "MAIN_CONTRACTOR"}},
 }
 
@@ -250,20 +253,28 @@ def test_subcontractor_audit_and_markup_vs_gross_margin(tmp_path: Path, recalc_s
     assert [o.split(":")[0] for o in aud["subcontractor_cost_obligations_in_attendance"]] == ["Scaffolding above 3 m"]
     assert aud["zero_or_rate_only_items"] == ["M2"]
 
+    # Every pricing input is a sourced fact (round 2): dry costs from a cited build-up, the rest from the Engineer.
+    bu = {"type": "document", "file": "Buildup_WP07.xlsx", "locator": "Sheet 'Rates'"}
     items = [
-        {"master_boq_id": "M1", "supply_dry_cost": "80", "install_dry_cost": "20", "proposed_brand": "Gyproc"},
-        {"master_boq_id": "M2", "supply_dry_cost": "8", "install_dry_cost": "2"},
+        {"master_boq_id": "M1", "supply_dry_cost": "80", "install_dry_cost": "20", "proposed_brand": "Gyproc", "source": bu},
+        {"master_boq_id": "M2", "supply_dry_cost": "8", "install_dry_cost": "2", "source": bu},
     ]
+
+    def eng(v: object, q: str) -> dict:
+        return {"value": v, "source": {"type": "engineer", "question": q, "answer": str(v), "confirmed_at": "2026-12-06T10:00:00Z"}}
+
+    base = {"items": items, "rates_tax_basis": eng("EXCLUSIVE", "Are the RFQ rates inclusive or exclusive of VAT?"),
+            "rounding": {"decimals": eng(2, "Decimals for rates?"), "mode": eng("ROUND_HALF_UP", "Rounding mode?")}}
 
     def quote(name: str, extra: dict) -> dict:
         out = tmp_path / f"{name}.xlsx"
         return json.loads(_cli(SUB_FILL, ["--rfq-in", str(rfq), "--quote-json",
-                                          str(_json(tmp_path, f"{name}.json", {"items": items, "rates_tax_basis": "EXCLUSIVE", **extra})),
+                                          str(_json(tmp_path, f"{name}.json", {**base, **extra})),
                                           "--schema-json", str(schema), "--out", str(out)]).stdout)
 
-    gm20 = quote("gm20", {"gross_margin_pct": "20"})
-    mu25 = quote("mu25", {"markup_pct": "25"})
-    mu20 = quote("mu20", {"markup_pct": "20"})
+    gm20 = quote("gm20", {"gross_margin_pct": eng("20", "Gross margin on selling price?")})
+    mu25 = quote("mu25", {"markup_pct": eng("25", "Markup on cost?")})
+    mu20 = quote("mu20", {"markup_pct": eng("20", "Markup on cost?")})
     # A 20% gross margin on selling price is exactly a 25% markup on cost: 10 x 125.00 = 1,250.00.
     assert gm20["total_quotation_excl_tax"] == mu25["total_quotation_excl_tax"] == "1250.00"
     assert mu20["total_quotation_excl_tax"] == "1200.00"
@@ -273,10 +284,12 @@ def test_subcontractor_audit_and_markup_vs_gross_margin(tmp_path: Path, recalc_s
     assert (ws["F2"].value, ws["G2"].value, ws["J2"].value) == (100.0, 25.0, "Gyproc")
 
     rc3 = ["--rfq-in", str(rfq), "--schema-json", str(schema), "--out", str(tmp_path / "z.xlsx"), "--quote-json"]
-    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "none.json", {"items": items, "rates_tax_basis": "EXCLUSIVE"}))], 3)
-    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "both.json", {"items": items, "rates_tax_basis": "EXCLUSIVE", "markup_pct": "5",
-                                                            "gross_margin_pct": "5"}))], 3)
-    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "gm100.json", {"items": items, "rates_tax_basis": "EXCLUSIVE", "gross_margin_pct": "100"}))], 3)
+    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "none.json", base))], 3)
+    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "both.json", {**base, "markup_pct": eng("5", "Markup?"),
+                                                            "gross_margin_pct": eng("5", "Margin?")}))], 3)
+    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "gm100.json", {**base, "gross_margin_pct": eng("100", "Margin?")}))], 3)
+    # a bare (unsourced) markup is not a fact
+    _cli(SUB_FILL, [*rc3, str(_json(tmp_path, "bare.json", {**base, "markup_pct": "25"}))], 3)
 
 
 # --------------------------------------------------------------------------------------------

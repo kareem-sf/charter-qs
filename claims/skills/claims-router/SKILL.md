@@ -18,6 +18,7 @@ Guides a contractor, subcontractor or claims consultant from the first delay eve
 - Read the contract and the programme first. Never ask for a notice period, a calendar, a rate or a date that is written in the documents.
 - One A/B/C question per turn, in the Engineer's language. Never ask the Engineer to run commands or edit JSON.
 - Every period, percentage, cost and event date carries a citation `[File - Page/Clause]` or an explicit Engineer confirmation. There is no default notice period, no default HOOH formula, and no default delay analysis method.
+- Every engine reads values only as Facts (`{"value", "source"}`, a cited document or a recorded Engineer answer). When one is missing it exits 3 with a `NEEDS_ENGINEER` envelope: ask its `ask_now` only, then re-run.
 - All dates, floats and money are computed by the bundled scripts (calendar-aware CPM, Decimal arithmetic, live Excel formulas reconciled in LibreOffice), never in prose.
 - CharterQS prepares and checks claim material. Entitlement, causation and concurrency are judgements for the Engineer and, where needed, legal counsel.
 

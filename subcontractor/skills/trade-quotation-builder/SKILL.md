@@ -11,25 +11,31 @@ metadata:
 
 # Specialist Trade Quotation Builder (إعداد عرض سعر مقاول باطن وتعبئة طلب السعر)
 
-Computes Supply and Install selling rates from Engineer-confirmed dry costs and margin, then writes them into the Main Contractor's own RFQ workbook cell by cell. It never adds rows, never overwrites a Main Contractor formula, and reconciles every written amount through LibreOffice.
+Computes Supply and Install selling rates from sourced dry costs and margin, then writes them into the Main Contractor's own RFQ workbook cell by cell. It never adds rows, never overwrites a Main Contractor formula, and reconciles every written amount through LibreOffice.
 
-## Inputs (all Engineer-confirmed or cited, never defaulted)
+## The Fact Rule
 
-- The same `RfqAuditContract` used by `../scope-and-attendance-auditor/SKILL.md` (pass it with `--schema-json`; a CharterQS native RFQ needs none).
-- A quote JSON:
+Every value that changes a rate or a total is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}` or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}`. A bare value is refused. Nothing is defaulted: not the tax basis, not a dry cost of 0, not a provisional sum of 1 x 0, not the rounding.
+
+## Inputs
+
+- The same `RfqAuditContract` used by `../scope-and-attendance-auditor/SKILL.md` (pass it with `--schema-json`; a CharterQS native RFQ needs none). If rows with a blank or zero quantity exist, the contract states `pricing.blank_qty_kind` (cited) or lists them in `row_kind_overrides`; otherwise each such row is asked.
+- A quote JSON, all Facts:
   - exactly one of `markup_pct` (sell = cost x (1 + m)) or `gross_margin_pct` (sell = cost / (1 - m)). A 20% gross margin is a 25% markup; never treat one as the other.
-  - `rates_tax_basis`: `EXCLUSIVE` or `INCLUSIVE`. If the tender says rates include VAT, use `INCLUSIVE` with the cited `vat_pct`. Native CharterQS RFQs are `EXCLUSIVE`.
-  - `items[]`: `line_key` (or `master_boq_id`), `supply_dry_cost`, `install_dry_cost`, `proposed_brand` for every MEASURED, LUMP_SUM and RATE_ONLY line.
-  - `percentage_adjustments[]`: `line_key`, `pct`, `applies_to` (list of provisional sum line keys) for lines such as "allow for profit and attendance on the above sum".
-  - Provisional sums are carried unchanged and never marked up.
+  - `rates_tax_basis`: `EXCLUSIVE` or `INCLUSIVE`, cited from the RFQ preamble or confirmed. The RFQ layout is never taken as the answer; the script shows its header cells as evidence to cite. `vat_pct` when `INCLUSIVE`.
+  - `rounding.decimals` and `rounding.mode` (`ROUND_HALF_UP`, `ROUND_DOWN` or `ROUND_UP`).
+  - `items[]`: `line_key` (or `master_boq_id`), `supply_dry_cost`, `install_dry_cost`, optional `proposed_brand`, and one line-level `source` (the build-up or supplier quote) that covers the plain values on that line. A 0 dry cost must be stated, for example free-issue material.
+  - `percentage_adjustments[]`: `line_key`, `pct` and `applies_to` (provisional sum line keys) for lines such as "allow for profit and attendance on the above sum".
+  - `provisional_sums[]`: `line_key`, `amount` only when the RFQ computes the sum by formula or leaves it blank. Provisional sums are carried unchanged and never marked up.
 
 ## Workflow
 
-1. Run the auditor first and settle its EITL question.
-2. Confirm pricing basis, tax basis and each dry cost with the Engineer, one A/B/C question at a time.
-3. Run `scripts/fill_subcontractor_rfq.py --rfq-in <Unpriced_RFQ.xlsx> --quote-json <quote.json> --schema-json <contract.json> --out Priced_Subcontractor_RFQ.xlsx`.
-4. Read the JSON result:
-   - exit 3: a gate failed (missing rate, unknown line key, both or neither margin field, formula in a rate cell, missing VAT % for an inclusive basis). Fix the input; never patch the workbook by hand.
-   - exit 5: LibreOffice recalculation disagrees with the Decimal engine. Do not submit.
-   - `formula_verification.status` must be `ok`; `total_quotation_excl_tax` (or `total_quotation_incl_tax` plus `total_quotation_excl_tax_equivalent`) is the figure to quote.
+1. Run the auditor first and settle its question.
+2. Run `scripts/fill_subcontractor_rfq.py --rfq-in <Unpriced_RFQ.xlsx> --quote-json <quote.json> --schema-json <contract.json> --out Priced_Subcontractor_RFQ.xlsx`.
+3. Read the result:
+   - Exit 3 with `status: NEEDS_ENGINEER`: first look for the fact in the tender documents and cite it. If it is not written there, ask the Engineer `ask_now` only (one question, in their language), record the answer as an engineer Fact, and re-run.
+   - Exit 3 without an envelope: a gate failed (unknown line key, formula in a rate cell, a MEASURED row with no quantity). Fix the input; never patch the workbook by hand.
+   - Exit 4: the RFQ layout needs a contract (probe first).
+   - Exit 5: LibreOffice recalculation disagrees with the Decimal engine. Do not submit.
+4. `formula_verification.status` must be `ok`. Quote `total_quotation_excl_tax`, or `total_quotation_incl_tax` with `total_quotation_excl_tax_equivalent`. Attach the `provenance` ledger (also the `Provenance` sheet).
 5. Report `rate_only_items_priced_not_extended` separately: these rates carry no quantity and are invisible in the total.

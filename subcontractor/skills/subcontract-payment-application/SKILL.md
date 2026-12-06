@@ -11,26 +11,30 @@ metadata:
 
 # Subcontract Payment Application Builder (إعداد مستخلص مقاول الباطن)
 
-Turns the priced subcontract, site measurements and the subcontract's payment terms into a cumulative interim application with a live-formula workbook. Every percentage, period and status filter comes from a cited clause or an explicit Engineer confirmation. Nothing is defaulted: retention without a stated limit must say `no_limit: true`, and VAT must be stated even when it is zero.
+Turns the priced subcontract, site measurements and the subcontract's payment terms into a cumulative interim application with a live-formula workbook.
+
+## The Fact Rule
+
+Every value is a Fact: `{"value", "source"}` with a document source (`file`, `locator`) or an engineer source (`question`, `answer`, `confirmed_at`). A schedule line (a measured item, a variation, a dayworks sheet) may carry one line-level `source` for its plain values. Nothing is defaulted: a 0 advance, a 0 % release, 0 % VAT, a variation's % complete and "no retention limit" are all stated Facts. A missing Fact stops the run with exit 3 and one question.
 
 ## Inputs: `PaymentApplicationContract` JSON
 
-- `application_no`, `application_date`, `subcontract_sum`, `previously_certified_net`, `vat_pct`, each with a citation field.
+- `rounding.decimals` and `rounding.mode` (`ROUND_HALF_UP`, `ROUND_DOWN`, `ROUND_UP`), applied to every line amount and mirrored by `ROUND`, `ROUNDDOWN` or `ROUNDUP` in the workbook.
+- `application_no` (a label), and the Facts `application_date`, `subcontract_sum`, `previously_certified_net`, `vat_pct`.
 - `measured_work[]`: `line_key`, `description`, `unit`, `rate` with `contract_qty` and `cum_qty`, or `contract_amount` with `cum_pct` for lump sums. Over-measure (cum qty above contract qty) is flagged, not hidden.
-- `variations[]` with `status`, plus `include_variation_statuses` (for example only `AGREED`). Excluded variations are reported as value at risk.
-- `dayworks[]`, `materials_on_site[]` (`delivered_to_site`, `incorporated`, `invoice_value`) with `mos_pct_allowed` and its citation.
-- `retention`: `pct`, `applies_to` (subset of `MEASURED`, `VARIATIONS`, `DAYWORKS`, `MATERIALS_ON_SITE`), one of `limit_pct_of_subcontract_sum`, `limit_amount` or `no_limit: true`, and `release_pct` once a release event is cited.
-- `advance_payment` (optional): `amount`, `recovery_method` `PROPORTIONAL_TO_COMPLETION` or `PCT_OF_GROSS_AFTER_THRESHOLD` with its parameters.
-- `contra_charges[]` with `status`, plus `deduct_contra_statuses`. Disputed amounts are listed, never silently deducted.
-- `payment_terms`: `due_date_days_after_application`, `final_date_days_after_due_date`, optional `pay_less_notice_days_before_final_date`.
-- `conditional_payment` (optional): `clause_citation`, `upstream_certificate_status` when the subcontract is pay-when-certified.
+- `variations[]` with `value`, `cum_pct` and `status`, plus `include_variation_statuses`. Excluded variations are reported as value at risk.
+- `dayworks[]` (`value`), `materials_on_site[]` (`delivered_to_site`, `incorporated`, `invoice_value`) with `mos_pct_allowed`.
+- `retention`: `pct`, `applies_to` (subset of `MEASURED`, `VARIATIONS`, `DAYWORKS`, `MATERIALS_ON_SITE`), `limit_basis` (`PCT_OF_SUBCONTRACT_SUM`, `AMOUNT`, `LESSER_OF_PCT_AND_AMOUNT` or `NO_LIMIT`) with its limit, and `release_pct`.
+- `advance_payment`: `amount` (0 if none, stated), `recovery_method` (`PROPORTIONAL_TO_COMPLETION` or `PCT_OF_GROSS_AFTER_THRESHOLD`) with its parameters.
+- `contra_charges[]` with `amount` and `status`, plus `deduct_contra_statuses`. Disputed amounts are listed, never silently deducted.
+- `payment_terms`: `due_date_days_after_application`, `final_date_days_after_due_date`, `pay_less_notice_days_before_final_date` (or `NOT_APPLICABLE`).
+- `conditional_payment.applies` and, when true, `conditional_payment.upstream_certificate_status`.
 
 ## Workflow
 
-1. Take rates from the priced RFQ produced by `../trade-quotation-builder/SKILL.md` and terms from the register produced by `../subcontract-terms-risk-review/SKILL.md`.
-2. Ask one A/B/C question for any missing term (for example the retention limit) before running.
-3. Run `scripts/build_payment_application.py --config-json <application.json> --out Payment_Application_No_<n>.xlsx`.
-4. Exit 3 means a Zero-Assumption gate failed and names the missing field. Exit 5 means the LibreOffice recalculation of the workbook disagreed with the Decimal engine; do not issue.
-5. Present `totals.amount_due_excl_vat`, `totals.amount_due_incl_vat`, `timeline.due_date`, `timeline.final_date_for_payment`, `timeline.pay_less_notice_deadline` and the `exposure` block (`amount_due_exposed` under a conditional payment clause, `retention_held_exposed`, `unagreed_variations_not_applied`, `disputed_contra_charges_not_deducted`) with their citations, plus any `warnings`.
+1. Take rates from the priced RFQ produced by `../trade-quotation-builder/SKILL.md` and terms from the confirmed register of `../subcontract-terms-risk-review/SKILL.md`, citing the clause for each.
+2. Run `scripts/build_payment_application.py --config-json <application.json> --out Payment_Application_No_<n>.xlsx`.
+3. Exit 3 with `status: NEEDS_ENGINEER`: first look for the fact in the subcontract and cite it; only if it is not written there, ask the Engineer `ask_now` (one question), record the answer and re-run. Exit 3 without an envelope is a gate (for example a date that cannot be read). Exit 5 means the LibreOffice recalculation of the workbook disagreed with the Decimal engine; do not issue.
+4. Present `totals.amount_due_excl_vat`, `totals.amount_due_incl_vat`, `timeline.due_date`, `timeline.final_date_for_payment`, `timeline.pay_less_notice_deadline` and the `exposure` block (`amount_due_exposed` under a conditional payment clause, `retention_held_exposed`, `unagreed_variations_not_applied`, `disputed_contra_charges_not_deducted`), with the `provenance` ledger and any `warnings`.
 
-Sheets: `Measured_Work`, `Variations`, `Dayworks`, `Materials_On_Site`, `Contra_Charges`, `Summary`, `Payment_Timeline`. All totals are Excel formulas so the Main Contractor's QS can audit them.
+Sheets: `Measured_Work`, `Variations`, `Dayworks`, `Materials_On_Site`, `Contra_Charges`, `Summary`, `Payment_Timeline`, `Provenance`. All totals are Excel formulas so the Main Contractor's QS can audit them.

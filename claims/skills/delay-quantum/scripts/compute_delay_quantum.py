@@ -5,14 +5,17 @@
 # ///
 """CharterQS delay quantum calculator: head-office overhead, prolongation and productivity methods.
 
-No formula is hard-coded. The agent writes each method as cited inputs plus an ordered list of steps
-(`mul`, `div`, `add`, `sub`, each with an optional `round_dp` exactly where the cited method or the
-Engineer rounds), choosing from the recipe library in `references/quantum-recipes.md`. The engine:
-- evaluates every step in Decimal with ROUND_HALF_UP at the declared precision,
-- writes one sheet per method with live =ROUND() formulas pointing at the input cells,
-- recalculates the workbook in LibreOffice and reconciles every step cell against the Decimal engine.
+No formula is hard-coded and no method is chosen. The agent writes each method the contract, the governing
+law or the Engineer prescribes as Facts (`qs_eitl`): the method's own source (`formula_source`), cited inputs
+(`{"value", "source"}`), an ordered list of steps (`mul`, `div`, `add`, `sub`), each step's rounding as a Fact
+(`round`: decimals and mode, or "NONE", with its source) and the step that is the result (`result_step`). The
+engine:
+- evaluates every step in Decimal at the declared precision and mode,
+- writes one sheet per method with live ROUND/ROUNDDOWN/ROUNDUP formulas pointing at the input cells,
+- recalculates the workbook in LibreOffice and reconciles every step cell against the Decimal engine,
+- reports every method side by side: which one the claim relies on is the Engineer's decision.
 
-Exit codes: 3 = Zero-Assumption gate (uncited / missing / non-numeric input, unknown reference,
+Exit codes: 3 = NEEDS_ENGINEER / Zero-Assumption gate (missing or uncited fact, unknown reference,
 division by zero), 4 = no contract supplied, 5 = LibreOffice reconciliation mismatch.
 """
 
@@ -22,7 +25,7 @@ import argparse
 import json
 import re
 import sys
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +33,8 @@ import openpyxl
 from openpyxl.styles import Alignment
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from qs_commercial_xlsx import reconcile_cells  # noqa: E402
+from qs_commercial_xlsx import ROUNDING_MODES, Rounding, reconcile_cells  # noqa: E402
+from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
 from qs_excel_engine import FILL_INPUT, FILL_NAVY, FONT_HEADER, FONT_INPUT, auto_fit_columns  # noqa: E402
 
 OPS = {"mul", "div", "add", "sub"}
@@ -55,37 +59,72 @@ def _dec(v: Any, where: str) -> Decimal:
     return d
 
 
-def _round(v: Decimal, dp: int | None) -> Decimal:
-    if dp is None:
-        return v
-    return v.quantize(Decimal(1).scaleb(-dp), rounding=ROUND_HALF_UP)
+def _fact(fb: FactBook, obj: dict[str, Any], key: str, field: str, en: str, ar: str, **kw: Any) -> Any:
+    sub = FactBook({key: obj.get(key)} if obj.get(key) is not None else {})
+    v = sub.get(key, Question(field, "the quantum depends on it", en, ar), **kw)
+    fb.used.extend(sub.used)
+    fb.missing.extend(sub.missing)
+    return v
 
 
-def evaluate_method(m: dict[str, Any]) -> dict[str, Any]:
+def _rounding(fb: FactBook, st: dict[str, Any], field: str) -> Rounding | None | str:
+    """Returns a Rounding, the string "NONE" (the cited method does not round here), or None if missing."""
+    v = _fact(fb, st, "round", field, f"Does the cited method round at step '{field}', and to how many decimals?",
+              f"هل تقرّب الطريقة المعتمدة عند الخطوة '{field}'، وإلى كم منزلة عشرية؟", kind="text")
+    if v is None:
+        return None
+    if v == "NONE":
+        return "NONE"
+    _gate(isinstance(v, dict) and set(v) == {"decimals", "mode"},
+          f"{field}: round must be \"NONE\" or {{\"decimals\": n, \"mode\": one of {sorted(ROUNDING_MODES)}}}.")
+    try:
+        return Rounding(int(v["decimals"]), str(v["mode"]))
+    except ValueError as exc:
+        raise GateError(str(exc)) from None
+
+
+def evaluate_method(fb: FactBook, m: dict[str, Any]) -> dict[str, Any] | None:
     name = str(m.get("method") or "")
     _gate(bool(name), "each method needs a 'method' label.")
+    src = _fact(fb, m, "formula_source", f"methods[{name}].formula_source",
+                f"Where is the '{name}' formula prescribed (contract clause, authority, or the Engineer's instruction)?",
+                f"أين وردت معادلة '{name}' (بند العقد أو المرجع أو تعليمات المهندس)؟", kind="text")
     inputs = m.get("inputs") or {}
     _gate(bool(inputs), f"method '{name}' has no inputs.")
     vals: dict[str, Decimal] = {}
+    srcs: dict[str, Any] = {}
     for k, spec in inputs.items():
         _gate(bool(NAME_RE.match(k)), f"method '{name}': input name '{k}' must be an identifier.")
-        _gate(isinstance(spec, dict) and "value" in spec, f"method '{name}': input '{k}' needs a value.")
-        _gate(bool(str(spec.get("citation") or "").strip()),
-              f"method '{name}': input '{k}' needs a citation [File - Page] or an Engineer confirmation.")
-        vals[k] = _dec(spec["value"], f"method '{name}' input '{k}'")
+        v = _fact(fb, inputs, k, f"methods[{name}].inputs.{k}",
+                  f"What is '{(spec or {}).get('label') or k}' for the {name} calculation, and where is it recorded?",
+                  f"ما قيمة '{(spec or {}).get('label') or k}' لحساب {name}، وأين وردت؟", kind="decimal")
+        if v is not None:
+            vals[k] = v
+            srcs[k] = spec["source"]
     steps_out = []
+    complete = len(vals) == len(inputs) and src is not None
+    known = set(inputs)
     for i, st in enumerate(m.get("steps") or [], start=1):
         sname = str(st.get("name") or "")
-        _gate(bool(NAME_RE.match(sname)) and sname not in vals, f"method '{name}' step {i}: name '{sname}' invalid or duplicate.")
+        _gate(bool(NAME_RE.match(sname)) and sname not in known, f"method '{name}' step {i}: name '{sname}' invalid or duplicate.")
         op = str(st.get("op") or "")
         _gate(op in OPS, f"method '{name}' step '{sname}': op must be one of {sorted(OPS)}.")
         args = [str(a) for a in (st.get("args") or [])]
         _gate(len(args) >= 2 and (op in ("mul", "add") or len(args) == 2),
               f"method '{name}' step '{sname}': {op} needs {'two' if op in ('div', 'sub') else 'two or more'} args.")
+        later = {str(x.get("name")) for x in (m.get("steps") or [])[i:]}
         for a in args:
-            _gate(a in vals, f"method '{name}' step '{sname}': unknown reference '{a}' (inputs and earlier steps only).")
-        dp = st.get("round_dp")
-        dp = None if dp is None else int(dp)
+            _gate(a in known or a not in later, f"method '{name}' step '{sname}': '{a}' is a later step.")
+            if a not in known:  # an input the formula needs but the contract does not state: ask for it
+                _fact(fb, inputs, a, f"methods[{name}].inputs.{a}",
+                      f"The {name} formula needs '{a}': what is its value and where is it recorded?",
+                      f"معادلة {name} تحتاج '{a}': ما قيمته وأين ورد؟", kind="decimal")
+                known.add(a)
+        known.add(sname)
+        rnd = _rounding(fb, st, f"methods[{name}].steps.{sname}.round")
+        if rnd is None or not complete or any(a not in vals for a in args):
+            complete = False
+            continue
         nums = [vals[a] for a in args]
         if op == "mul":
             raw = Decimal(1)
@@ -98,14 +137,18 @@ def evaluate_method(m: dict[str, Any]) -> dict[str, Any]:
         else:
             _gate(nums[1] != 0, f"method '{name}' step '{sname}': division by zero ('{args[1]}').")
             raw = nums[0] / nums[1]
-        vals[sname] = _round(raw, dp)
-        steps_out.append({"name": sname, "op": op, "args": args, "round_dp": dp, "value": vals[sname],
-                          "label": str(st.get("label") or sname)})
-    _gate(bool(steps_out), f"method '{name}' has no steps.")
-    result = str(m.get("result_step") or steps_out[-1]["name"])
-    _gate(result in {s["name"] for s in steps_out}, f"method '{name}': result_step '{result}' is not a step.")
-    return {"method": name, "basis": str(m.get("basis") or ""), "citation": str(m.get("citation") or ""),
-            "inputs": {k: {"value": vals[k], "citation": str(v.get("citation")), "label": str(v.get("label") or k)}
+        vals[sname] = raw if rnd == "NONE" else rnd.q(raw)
+        steps_out.append({"name": sname, "op": op, "args": args, "round": None if rnd == "NONE" else rnd,
+                          "value": vals[sname], "label": str(st.get("label") or sname)})
+    _gate(bool(m.get("steps")), f"method '{name}' has no steps.")
+    result = _fact(fb, m, "result_step", f"methods[{name}].result_step",
+                   f"Which step of the {name} calculation is the amount claimed?",
+                   f"أي خطوة في حساب {name} هي المبلغ المطالب به؟", kind="enum",
+                   choices=[str(st.get("name")) for st in m.get("steps") or []])
+    if not complete or result is None:
+        return None
+    return {"method": name, "basis": str(m.get("basis") or ""), "formula_source": src,
+            "inputs": {k: {"value": vals[k], "source": srcs[k], "label": str(v.get("label") or k)}
                        for k, v in inputs.items()},
             "steps": steps_out, "result_step": result, "result": vals[result]}
 
@@ -119,11 +162,20 @@ def _sheet_title(name: str, used: set[str]) -> str:
     return t
 
 
-def write_workbook(out: Path, methods: list[dict[str, Any]], currency: str) -> list[tuple[str, str, Decimal]]:
+def _src_text(src: Any) -> str:
+    if not isinstance(src, dict):
+        return str(src)
+    if src.get("type") == "document":
+        return f"[{src.get('file')} - {src.get('locator')}]"
+    return f"[Engineer: {src.get('question')} -> {src.get('answer')}]"
+
+
+def write_workbook(out: Path, methods: list[dict[str, Any]], currency: str,
+                   ledger: list[dict[str, Any]]) -> list[tuple[str, str, Decimal]]:
     wb = openpyxl.Workbook()
     summ = wb.active
     summ.title = "Quantum_Summary"
-    summ.append(["Method", "Basis", f"Result ({currency})", "Result cell", "Citation"])
+    summ.append(["Method", "Basis", f"Result ({currency})", "Result cell", "Formula source"])
     for c in range(1, 6):
         summ.cell(1, c).font = FONT_HEADER
         summ.cell(1, c).fill = FILL_NAVY
@@ -139,26 +191,36 @@ def write_workbook(out: Path, methods: list[dict[str, Any]], currency: str) -> l
             ws.cell(1, c).fill = FILL_NAVY
         ref: dict[str, str] = {}
         for k, spec in m["inputs"].items():
-            ws.append([spec["label"], float(spec["value"]), "input", spec["citation"]])
+            ws.append([spec["label"], float(spec["value"]), "input", _src_text(spec["source"])])
             r = ws.max_row
             ws.cell(r, 2).fill = FILL_INPUT
             ws.cell(r, 2).font = FONT_INPUT
             ref[k] = f"B{r}"
         for st in m["steps"]:
             expr = sym[st["op"]].join(ref[a] for a in st["args"])
-            formula = f"=ROUND({expr},{st['round_dp']})" if st["round_dp"] is not None else f"={expr}"
+            rnd = st["round"]
+            formula = "=" + (rnd.xl(expr) if rnd is not None else expr)
             ws.append([st["label"], formula, f"{st['op']}({', '.join(st['args'])})"
-                       + (f" round {st['round_dp']} dp" if st["round_dp"] is not None else ""), ""])
+                       + (f" {rnd.mode} {rnd.decimals} dp" if rnd is not None else " not rounded"), ""])
             r = ws.max_row
             ref[st["name"]] = f"B{r}"
             expected.append((title, f"B{r}", st["value"]))
         ws.column_dimensions["D"].width = 70
         auto_fit_columns(ws)
         res_cell = ref[m["result_step"]]
-        summ.append([m["method"], m["basis"], f"='{title}'!{res_cell}", f"{title}!{res_cell}", m["citation"]])
+        summ.append([m["method"], m["basis"], f"='{title}'!{res_cell}", f"{title}!{res_cell}",
+                     _src_text(m["formula_source"])])
         summ.cell(idx, 5).alignment = Alignment(wrap_text=True)
         expected.append(("Quantum_Summary", f"C{idx}", m["result"]))
     auto_fit_columns(summ)
+    pv = wb.create_sheet("Provenance")
+    pv.append(["Fact", "Value", "Source"])
+    for c in range(1, 4):
+        pv.cell(1, c).font = FONT_HEADER
+        pv.cell(1, c).fill = FILL_NAVY
+    for e in ledger:
+        pv.append([e["field"], e["value"], _src_text(e["source"])])
+    auto_fit_columns(pv)
     wb.save(str(out))
     return expected
 
@@ -173,26 +235,38 @@ def main() -> None:
               file=sys.stderr)
         sys.exit(4)
     cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig"))
+    fb = FactBook(cfg)
     try:
-        currency = str(cfg.get("currency") or "")
-        _gate(bool(currency), "currency is required (as stated in the contract).")
-        methods = [evaluate_method(m) for m in (cfg.get("methods") or [])]
-        _gate(bool(methods), "at least one method is required.")
+        currency = fb.get("currency", Question("currency", "the claim is stated in it",
+                                               "In which currency is the claim stated under the contract?",
+                                               "بأي عملة تُقدَّم المطالبة بموجب العقد؟"), kind="text")
+        cur_dp = fb.get("currency_decimals", Question(
+            "currency_decimals", "the precision results are stated and verified in",
+            "How many decimal places does the contract currency use for amounts?",
+            "كم منزلة عشرية تستخدم عملة العقد للمبالغ؟"), kind="int", minimum=Decimal(0), maximum=Decimal(4))
+        _gate(bool(cfg.get("methods")), "at least one method is required.")
+        evaluated = [evaluate_method(fb, m) for m in cfg["methods"]]
+        fb.require_complete()
+        methods = [m for m in evaluated if m is not None]
+    except NeedsEngineer as err:
+        emit_needs_engineer(err, language=cfg.get("language"))
+        return
     except GateError as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(3)
     out = Path(args.out)
-    expected = write_workbook(out, methods, currency)
-    rec = reconcile_cells(out, expected)
+    expected = write_workbook(out, methods, str(currency), fb.ledger())
+    rec = reconcile_cells(out, expected, cur_dp)
     status = "ok" if rec["status"] in ("ok", "NOT_VERIFIED") else "RECONCILIATION_MISMATCH"
     res = {
         "status": status, "currency": currency, "workbook": str(out),
         "methods": [{"method": m["method"], "result": str(m["result"]),
                      "steps": {s["name"]: str(s["value"]) for s in m["steps"]}} for m in methods],
+        "method_relied_on": "NOT_CHOSEN: every method is reported; the Engineer decides which the claim relies on.",
         "formula_verification": rec,
-        "eitl_next_question": "Which method will the claim rely on? Courts and boards differ on HOOH formulas. "
-                              "A) The method the contract or governing law prescribes  B) The method with the best "
-                              "contemporaneous records  C) Present the range and let the Engineer choose",
+        "provenance": fb.ledger(),
+        "eitl_next_question": "Which method will the claim rely on? A) The method the contract or governing law "
+                              "prescribes  B) The method with the best contemporaneous records  C) Present the range",
     }
     print(json.dumps(res, ensure_ascii=False, indent=2))
     if status != "ok":

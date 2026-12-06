@@ -30,6 +30,15 @@ class ScheduleError(ValueError):
     """Raised when the network cannot be scheduled (loops, missing calendars)."""
 
 
+class MissingOptions(ScheduleError):
+    """Scheduling options the XER does not state; each must become a cited Fact (`scheduling_options.<key>`)."""
+
+    def __init__(self, keys: list[str]) -> None:
+        self.keys = keys
+        super().__init__(f"[ZERO_ASSUMPTION_GATE] The XER does not state the scheduling options {keys}; state each in the "
+                         "contract (`scheduling_options`) from the project's scheduling specification or the Engineer.")
+
+
 # ---------------------------------------------------------------------------------------------
 # XER reader
 # ---------------------------------------------------------------------------------------------
@@ -121,7 +130,7 @@ class WorkCalendar:
     name: str
     week: dict[int, list[tuple[int, int]]]
     exceptions: dict[date, list[tuple[int, int]]] = field(default_factory=dict)
-    hours_per_day: float = 8.0
+    hours_per_day: float | None = None  # P6 day_hr_cnt; None when the XER does not state it (never assumed)
 
     @classmethod
     def from_xer(cls, row: dict[str, str]) -> "WorkCalendar":
@@ -144,7 +153,7 @@ class WorkCalendar:
                 dm = re.search(r"d\|(\d+)", head)
                 if dm:
                     exceptions[EXCEL_EPOCH + timedelta(days=int(dm.group(1)))] = _periods(body)
-        hpd = float(row.get("day_hr_cnt") or 0) or 8.0
+        hpd = float(row["day_hr_cnt"]) if str(row.get("day_hr_cnt") or "").strip() else None
         return cls(str(row.get("clndr_id")), str(row.get("clndr_name") or ""), week, exceptions, hpd)
 
     @classmethod
@@ -319,6 +328,7 @@ class Network:
     data_date: datetime
     project_start: datetime | None
     must_finish_by: datetime | None
+    driven_complete: set[str] = field(default_factory=set)
 
 
 def _hours_to_min(v: str | None) -> int:
@@ -328,6 +338,33 @@ def _hours_to_min(v: str | None) -> int:
 SCHED_OPTION_KEYS = ("sched_calendar_on_relationship_lag", "sched_float_type", "sched_use_project_end_date_for_float")
 
 
+# Progress semantics this engine reproduces (verified against P6 stored dates on real updates). Any other value
+# of these SCHEDOPTIONS on a progressed schedule is refused rather than approximated.
+SUPPORTED_PROGRESS_OPTIONS = {"sched_retained_logic": {"Y"}, "sched_progress_override": {"N"},
+                              "sched_lag_early_start_flag": {"Y"}}
+
+
+def _check_progress_semantics(t: dict[str, list[dict[str, str]]], opts: dict[str, str],
+                              acts: dict[str, "Activity"]) -> None:
+    progressed = [a for a in acts.values() if a.act_start is not None]
+    if not progressed:
+        return
+    absent = [k for k in SUPPORTED_PROGRESS_OPTIONS if not opts.get(k)]
+    if absent:  # progress semantics are never assumed (no silent retained logic)
+        raise MissingOptions(absent)
+    bad = {k: opts.get(k) for k, ok in SUPPORTED_PROGRESS_OPTIONS.items() if opts.get(k) not in ok}
+    if bad:
+        raise ScheduleError(f"[UNSUPPORTED_PROGRESS_SEMANTICS] The update is progressed and its scheduling options "
+                            f"{bad} differ from the semantics this engine reproduces "
+                            f"{ {k: sorted(v) for k, v in SUPPORTED_PROGRESS_OPTIONS.items()} }. No approximation.")
+    rows = {r["task_id"]: r for r in t.get("TASK", []) if r.get("task_id") in acts}
+    if opts.get("sched_use_expect_end_flag") == "Y" and any((r.get("expect_end_date") or "").strip()
+                                                            for r in rows.values()):
+        raise ScheduleError("[UNSUPPORTED_PROGRESS_SEMANTICS] Expected-finish dates are in use; not implemented.")
+    if any((r.get("suspend_date") or "").strip() for r in rows.values()):
+        raise ScheduleError("[UNSUPPORTED_PROGRESS_SEMANTICS] Suspend/resume dates are in use; not implemented.")
+
+
 def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[str, str] | None = None) -> Network:
     """Load one project. Scheduling options come from the XER's SCHEDOPTIONS; if the file has none, the agent
     must state them in `option_overrides` (cited from the scheduling specification or confirmed by the Engineer)."""
@@ -335,20 +372,24 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
     projects = t.get("PROJECT", [])
     if not projects:
         raise ScheduleError("XER has no PROJECT table.")
-    proj = next((p for p in projects if proj_id is None or p.get("proj_id") == proj_id), projects[0])
+    if proj_id is None and len(projects) > 1:
+        raise ScheduleError(f"[PROJECT_SELECTION_REQUIRED] The XER holds {len(projects)} projects "
+                            f"{[p.get('proj_short_name') for p in projects]}; the contract must name `proj_id`.")
+    proj = next((p for p in projects if proj_id is None or p.get("proj_id") == proj_id), None)
+    if proj is None:
+        raise ScheduleError(f"proj_id {proj_id} is not in the XER.")
     pid = proj.get("proj_id")
     opts = dict(next((o for o in t.get("SCHEDOPTIONS", []) if o.get("proj_id") == pid), {}))
     opts.update({k: str(v) for k, v in (option_overrides or {}).items()})
     missing = [k for k in SCHED_OPTION_KEYS if not opts.get(k)]
     if missing:
-        raise ScheduleError(f"[ZERO_ASSUMPTION_GATE] The XER has no SCHEDOPTIONS for {missing}; state them in the "
-                            "schedule contract (`scheduling_options`) from the project's scheduling specification.")
+        raise MissingOptions(missing)
     cals = build_calendars(t)
     acts: dict[str, Activity] = {}
     for r in t.get("TASK", []):
         if r.get("proj_id") != pid:
             continue
-        cal = cals.get(str(r.get("clndr_id"))) or cals.get(str(proj.get("clndr_id")))
+        cal = cals.get(str(r.get("clndr_id")))  # never falls back to another calendar
         if cal is None:
             raise ScheduleError(f"Activity {r.get('task_code')} references missing calendar {r.get('clndr_id')}.")
         a = Activity(
@@ -367,9 +408,11 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
         if p.get("task_id") in acts and p.get("pred_task_id") in acts:
             links.append(Link(p["pred_task_id"], p["task_id"], p.get("pred_type", "PR_FS").replace("PR_", ""),
                               _hours_to_min(p.get("lag_hr_cnt"))))
-    dd = parse_dt(proj.get("last_recalc_date")) or parse_dt(proj.get("plan_start_date"))
+    dd = parse_dt(proj.get("last_recalc_date"))
     if dd is None:
-        raise ScheduleError("Project has neither a data date (last_recalc_date) nor a planned start.")
+        raise ScheduleError("[DATA_DATE_REQUIRED] The XER PROJECT row has no data date (last_recalc_date); the "
+                            "planned start is not a data date. State the data date from the update's report.")
+    _check_progress_semantics(t, opts, acts)
     return Network(proj, opts, cals, acts, links, dd, parse_dt(proj.get("plan_start_date")),
                    parse_dt(proj.get("plan_end_date")) if opts["sched_use_project_end_date_for_float"] == "Y" else None)
 
@@ -381,8 +424,48 @@ def _lag_cal(net: Network, pred: Activity, succ: Activity) -> WorkCalendar:
     if mode == "rcal_24Hour":
         return WorkCalendar.continuous()
     if mode == "rcal_ProjDefault":
-        return net.calendars.get(str(net.project.get("clndr_id")), pred.cal)
-    return pred.cal
+        cal = net.calendars.get(str(net.project.get("clndr_id")))
+        if cal is None:
+            raise ScheduleError("rcal_ProjDefault lag calendar: the project default calendar is not in the XER.")
+        return cal
+    if mode == "rcal_Predecessor":
+        return pred.cal
+    raise ScheduleError(f"Unknown lag-calendar option {mode!r}.")
+
+
+def _ss_from(net: Network, p: Activity, lc: WorkCalendar, lag_min: int) -> datetime:
+    """Start-to-start requirement from predecessor p (retained logic)."""
+    if p.act_start is None:
+        return lc.add(p.es, lag_min)
+    if p.status == "TK_Complete":
+        req = lc.add(p.act_start, lag_min)
+        return max(req, p.es) if p.task_id in net.driven_complete else req
+    # Started predecessor: the lag counts from its actual start; its remaining work still precedes ours.
+    return max(p.es, lc.add(p.act_start, lag_min))
+
+
+def _fin_from(net: Network, p: Activity, lc: WorkCalendar, lag_min: int) -> datetime:
+    """Finish-based requirement (FS / FF) from predecessor p."""
+    if p.status == "TK_Complete" and p.act_end is not None:
+        req = lc.add(p.act_end, lag_min)
+        return max(req, p.ef) if p.task_id in net.driven_complete else req
+    return lc.add(p.ef, lag_min)
+
+
+def _loe_start(net: Network, a: Activity, start_floor: datetime) -> datetime:
+    """Early start of a level-of-effort activity: the earliest start its start-side predecessors allow."""
+    floor = a.cal.next_start(start_floor)
+    if a.act_start is not None:  # in progress: P6 reports the remaining early start
+        return floor
+    starts = []
+    for ln in net.links:
+        if ln.succ != a.task_id or ln.kind not in ("FS", "SS"):
+            continue
+        p = net.acts[ln.pred]
+        if p.es is None:
+            continue
+        starts.append(p.ef if ln.kind == "FS" else p.es)
+    return max(floor, a.cal.next_start(min(starts))) if starts else floor
 
 
 def driving_links(net: Network) -> list[Link]:
@@ -392,8 +475,6 @@ def driving_links(net: Network) -> list[Link]:
     for ln in net.links:
         p, s = net.acts[ln.pred], net.acts[ln.succ]
         if p.is_level_of_effort or s.is_level_of_effort:
-            continue
-        if p.status == "TK_Complete" and s.status == "TK_Complete":
             continue
         out.append(ln)
     return out
@@ -424,7 +505,8 @@ def topo_order(net: Network, links: list[Link] | None = None) -> list[str]:
 def schedule(net: Network) -> dict[str, Any]:
     """Run the forward and backward pass in place. Returns a summary."""
     dlinks = driving_links(net)
-    order = [k for k in topo_order(net, dlinks) if not net.acts[k].is_level_of_effort]
+    full_order = topo_order(net, dlinks)
+    order = [k for k in full_order if not net.acts[k].is_level_of_effort]
     preds: dict[str, list[Link]] = {k: [] for k in net.acts}
     succs: dict[str, list[Link]] = {k: [] for k in net.acts}
     for ln in dlinks:
@@ -433,11 +515,30 @@ def schedule(net: Network) -> dict[str, Any]:
     start_floor = max(d for d in (net.data_date, net.project_start) if d is not None)
 
     # ---- forward pass -------------------------------------------------------------------
-    for k in order:
+    for k in full_order:
         a = net.acts[k]
         cal = a.cal
+        if a.is_level_of_effort:
+            continue  # derived after the passes from its relationships
         if a.status == "TK_Complete" and a.act_start and a.act_end:
-            a.es, a.ef = a.act_start, a.act_end
+            # Retained logic: completed work has no remaining duration; its early dates sit at the data date
+            # unless a still-open predecessor drives them later (out-of-sequence progress).
+            t0 = net.data_date
+            for ln in preds[k]:
+                p = net.acts[ln.pred]
+                if p.status == "TK_Complete":
+                    # history between completed activities is not logic; a driven one passes its date on
+                    if ln.pred in net.driven_complete:
+                        t0 = max(t0, p.ef)
+                    continue
+                lc = _lag_cal(net, p, a)
+                if ln.kind in ("FS", "FF"):
+                    t0 = max(t0, _fin_from(net, p, lc, ln.lag_min))
+                else:
+                    t0 = max(t0, _ss_from(net, p, lc, ln.lag_min))
+            a.es = a.ef = t0
+            if t0 > net.data_date:
+                net.driven_complete.add(k)
             continue
         dur = 0 if a.is_start_milestone or a.is_finish_milestone else a.remaining_min
         if a.status == "TK_Active" and a.act_start:
@@ -448,10 +549,14 @@ def schedule(net: Network) -> dict[str, Any]:
                 p = net.acts[ln.pred]
                 lc = _lag_cal(net, p, a)
                 if ln.kind == "FS":
-                    rs = max(rs, cal.next_start(lc.add(p.ef, ln.lag_min)))
+                    rs = max(rs, cal.next_start(_fin_from(net, p, lc, ln.lag_min)))
+                elif ln.kind == "SS":
+                    rs = max(rs, cal.next_start(_ss_from(net, p, lc, ln.lag_min)))
                 elif ln.kind == "FF":
-                    req = lc.add(p.ef, ln.lag_min)
+                    req = _fin_from(net, p, lc, ln.lag_min)
                     ef_floor_a = req if ef_floor_a is None else max(ef_floor_a, req)
+            if ef_floor_a is not None and dur:
+                rs = max(rs, cal.next_start(cal.sub(ef_floor_a, dur)))
             a.es = rs
             a.ef = cal.add(rs, dur) if dur else rs
             if ef_floor_a is not None:
@@ -463,11 +568,11 @@ def schedule(net: Network) -> dict[str, Any]:
             p = net.acts[ln.pred]
             lc = _lag_cal(net, p, a)
             if ln.kind == "FS":
-                es = max(es, cal.next_start(lc.add(p.ef, ln.lag_min)))
+                es = max(es, cal.next_start(_fin_from(net, p, lc, ln.lag_min)))
             elif ln.kind == "SS":
-                es = max(es, cal.next_start(lc.add(p.es, ln.lag_min)))
+                es = max(es, cal.next_start(_ss_from(net, p, lc, ln.lag_min)))
             elif ln.kind == "FF":
-                req = lc.add(p.ef, ln.lag_min)
+                req = _fin_from(net, p, lc, ln.lag_min)
                 ef_floor = req if ef_floor is None else max(ef_floor, req)
             elif ln.kind == "SF":
                 req = lc.add(p.es, ln.lag_min)
@@ -479,12 +584,16 @@ def schedule(net: Network) -> dict[str, Any]:
         if a.is_finish_milestone:
             # A finish milestone sits at the finish of its driving predecessor (no roll to next start).
             drivers = [lc_ef for lc_ef in (
-                _lag_cal(net, net.acts[ln.pred], a).add(net.acts[ln.pred].ef, ln.lag_min)
+                _fin_from(net, net.acts[ln.pred], _lag_cal(net, net.acts[ln.pred], a), ln.lag_min)
                 for ln in preds[k] if ln.kind in ("FS", "FF")) ]
-            fin = max(drivers) if drivers else cal.prev_end(es)
+            fin = max([*drivers, cal.prev_end(es)])
             if ef_floor is not None:
                 fin = max(fin, ef_floor)
-            a.es = a.ef = max(fin, cal.prev_end(cal.next_start(start_floor))) if not drivers else fin
+            if a.cstr_type in ("CS_MEOA", "CS_MSOA") and a.cstr_date:
+                fin = max(fin, a.cstr_date)
+            elif a.cstr_type in ("CS_MEO", "CS_MANDFIN", "CS_MSO", "CS_MANDSTART") and a.cstr_date:
+                fin = a.cstr_date if a.cstr_type in ("CS_MANDFIN", "CS_MANDSTART") else max(fin, a.cstr_date)
+            a.es = a.ef = fin
             continue
         a.es = es
         a.ef = cal.add(es, dur) if dur else es
@@ -514,7 +623,8 @@ def schedule(net: Network) -> dict[str, Any]:
             elif ln.kind == "FF":
                 lf = min(lf, cal.prev_end(lc.sub(s.lf, ln.lag_min)))
             elif ln.kind == "SS":
-                req = lc.sub(s.ls, ln.lag_min)
+                # a started predecessor's lag ran from its actual start; only its remaining start binds
+                req = s.ls if a.act_start is not None else lc.sub(s.ls, ln.lag_min)
                 ls_cap = req if ls_cap is None else min(ls_cap, req)
             elif ln.kind == "SF":
                 req = lc.sub(s.lf, ln.lag_min)
@@ -540,28 +650,78 @@ def schedule(net: Network) -> dict[str, Any]:
                 a.ls = cal.next_start(a.cstr_date)
                 a.lf = cal.add(a.ls, dur)
 
-    # ---- level of effort: spans from its predecessors' dates to its successors' dates ----------
-    for a in net.acts.values():
-        if not a.is_level_of_effort:
+    # ---- as-late-as-possible: consume free float only (successors' early dates are not moved) -----
+    for k in reversed(order):
+        a = net.acts[k]
+        if a.cstr_type != "CS_ALAP" or a.status == "TK_Complete" or a.act_start is not None:
+            continue
+        cal = a.cal
+        dur = 0 if a.is_start_milestone or a.is_finish_milestone else a.remaining_min
+        ef_max = a.lf
+        for ln in succs[k]:
+            s = net.acts[ln.succ]
+            lc = _lag_cal(net, a, s)
+            if ln.kind == "FS":
+                ef_max = min(ef_max, lc.sub(s.es, ln.lag_min))
+            elif ln.kind == "FF":
+                ef_max = min(ef_max, lc.sub(s.ef, ln.lag_min))
+            elif ln.kind == "SS":
+                ef_max = min(ef_max, cal.add(lc.sub(s.es, ln.lag_min), dur) if dur else lc.sub(s.es, ln.lag_min))
+            elif ln.kind == "SF":
+                ef_max = min(ef_max, cal.add(lc.sub(s.ef, ln.lag_min), dur) if dur else lc.sub(s.ef, ln.lag_min))
+        if ef_max > a.ef:
+            a.ef = cal.prev_end(ef_max) if dur else ef_max
+            a.es = cal.sub(a.ef, dur) if dur else a.ef
+
+    # ---- level of effort: start from its start-side relationships, finish from its finish-side ones -----
+    loe_ids = [k for k in net.acts if net.acts[k].is_level_of_effort]
+    loe_set = set(loe_ids)
+    loe_links = [ln for ln in net.links if ln.pred in loe_set and ln.succ in loe_set]
+    loe_order = [k for k in topo_order(Network(net.project, net.options, net.calendars,
+                                                {k: net.acts[k] for k in loe_ids}, loe_links, net.data_date,
+                                                net.project_start, net.must_finish_by), loe_links)]
+    for k in loe_order:
+        a = net.acts[k]
+        if a.status == "TK_Complete" and a.act_start and a.act_end:
+            a.es = a.ef = a.ls = a.lf = net.data_date
             continue
         starts, ends, lstarts, lends = [], [], [], []
         for ln in net.links:
-            if ln.succ == a.task_id and not net.acts[ln.pred].is_level_of_effort:
+            if ln.succ == a.task_id and (not net.acts[ln.pred].is_level_of_effort or net.acts[ln.pred].es is not None):
                 p = net.acts[ln.pred]
-                starts.append(p.es if ln.kind == "SS" else p.ef)
-                lstarts.append(p.ls if ln.kind == "SS" else p.lf)
+                if ln.kind == "FS":
+                    starts.append(p.ef)
+                    lstarts.append(p.lf)
+                elif ln.kind == "SS":
+                    starts.append(p.es)
+                    lstarts.append(p.ls)
+                elif ln.kind == "FF":
+                    ends.append(p.ef)
+                    lends.append(p.lf)
             if ln.pred == a.task_id and not net.acts[ln.succ].is_level_of_effort:
                 q = net.acts[ln.succ]
-                ends.append(q.ef if ln.kind == "FF" else q.es)
-                lends.append(q.lf if ln.kind == "FF" else q.ls)
-        if a.status == "TK_Complete" and a.act_start and a.act_end:
-            a.es, a.ef, a.ls, a.lf = a.act_start, a.act_end, a.act_start, a.act_end
-            continue
-        es = a.act_start if a.act_start else (min(starts) if starts else a.cal.next_start(start_floor))
-        a.es = a.cal.next_start(es) if not a.act_start else es
-        a.ef = max(ends) if ends else a.es
-        a.ls = a.cal.next_start(min(lstarts)) if lstarts else a.es
-        a.lf = max(lends) if lends else a.ef
+                if ln.kind == "FS":
+                    ends.append(q.es)
+                    lends.append(q.ls)
+                elif ln.kind == "FF":
+                    ends.append(q.ef)
+                    lends.append(q.lf)
+                elif ln.kind == "SS":
+                    starts.append(q.es)
+                    lstarts.append(q.ls)
+        a.es = _loe_start(net, a, start_floor)
+        a.ef = a.cal.prev_end(max(ends)) if ends else a.es
+        a.ef = max(a.ef, a.es)
+        if a.act_start is not None:
+            a.ls = a.cal.next_start(a.act_start)  # P6 keeps an in-progress LOE's late start at its actual start
+        else:
+            a.ls = a.cal.next_start(min(lstarts)) if lstarts else a.es
+        a.lf = a.cal.prev_end(max(lends)) if lends else a.ef
+        if a.act_start is None:
+            # an LOE never starts later than it must finish, nor later than a start-to-start successor's late start
+            ss_succ = [net.acts[ln.succ].ls for ln in net.links if ln.pred == a.task_id and ln.kind == "SS"
+                       and net.acts[ln.succ].ls is not None]
+            a.ls = min([a.ls, a.lf, *ss_succ])
 
     ftype = net.options["sched_float_type"]
     for a in net.acts.values():
@@ -615,6 +775,6 @@ def compare_with_p6(net: Network) -> dict[str, Any]:
             "activities_with_mismatch": len(mism), "sample_mismatches": mism[:25]}
 
 
-def critical_path(net: Network, float_threshold_min: int = 0) -> list[str]:
+def critical_path(net: Network, float_threshold_min: int) -> list[str]:
     acts = [a for a in net.acts.values() if a.total_float_min is not None and a.total_float_min <= float_threshold_min]
     return [a.code for a in sorted(acts, key=lambda x: (x.es, x.ef))]

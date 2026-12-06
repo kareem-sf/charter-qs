@@ -151,6 +151,7 @@ Guides a contractor, subcontractor or claims consultant from the first delay eve
 - Read the contract and the programme first. Never ask for a notice period, a calendar, a rate or a date that is written in the documents.
 - One A/B/C question per turn, in the Engineer's language. Never ask the Engineer to run commands or edit JSON.
 - Every period, percentage, cost and event date carries a citation `[File - Page/Clause]` or an explicit Engineer confirmation. There is no default notice period, no default HOOH formula, and no default delay analysis method.
+- Every engine reads values only as Facts (`{"value", "source"}`, a cited document or a recorded Engineer answer). When one is missing it exits 3 with a `NEEDS_ENGINEER` envelope: ask its `ask_now` only, then re-run.
 - All dates, floats and money are computed by the bundled scripts (calendar-aware CPM, Decimal arithmetic, live Excel formulas reconciled in LibreOffice), never in prose.
 - CharterQS prepares and checks claim material. Entitlement, causation and concurrency are judgements for the Engineer and, where needed, legal counsel.
 
@@ -169,7 +170,7 @@ Run stage 1 on day one of any event: a missed condition-precedent notice can ext
 === claims/skills/delay-analysis-tia/SKILL.md ===
 ---
 name: delay-analysis-tia
-description: "Time impact analysis on Primavera P6 XER programmes with a calendar-aware critical path engine that first proves it reproduces the early dates, late dates and total float P6 stored in the file. Use when inserting delay fragnets for instructions, late access or late information, and measuring extension of time to a completion milestone individually and cumulatively in calendar and working days. تحليل أثر التأخير الزمني على برنامج بريمافيرا بإدخال شبكات أحداث التأخير وحساب مدة التمديد المستحقة على المسار الحرج مع التحقق من تطابق التواريخ والفائض الكلي مع بريمافيرا."
+description: "Time impact analysis on Primavera P6 XER programmes with a calendar-aware critical path engine that first proves it reproduces the early dates, late dates and total float P6 stored in the file. Use when inserting delay fragnets for instructions, late access or late information, and measuring extension of time to a completion milestone individually and cumulatively in calendar and working days, or for a contemporaneous windows analysis across successive programme updates. تحليل أثر التأخير الزمني على برنامج بريمافيرا بإدخال شبكات أحداث التأخير وحساب مدة التمديد المستحقة على المسار الحرج أو تحليل النوافذ الزمنية بين التحديثات المتتالية، مع التحقق من تطابق التواريخ والفائض الكلي مع بريمافيرا."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
@@ -178,28 +179,36 @@ metadata:
   domain: quantity-surveying
 ---
 
-# Delay Analysis: Time Impact Analysis (تحليل أثر التأخير الزمني)
+# Delay Analysis: Time Impact Analysis and Windows (تحليل أثر التأخير الزمني)
 
-Schedules the programme with `scripts/qs_cpm_engine.py`: integer working minutes on each activity's own P6 calendar (weekly periods plus dated exceptions), lags on the calendar named in the project's SCHEDOPTIONS, retained logic for in-progress work, level-of-effort activities spanned after the pass, and the project must-finish-by date for late dates when the file says so.
+Schedules Primavera P6 `.xer` programmes with `scripts/qs_cpm_engine.py`: integer working minutes on each activity's own P6 calendar (weekly periods plus dated exceptions), lags on the calendar named in the project's SCHEDOPTIONS, the progress semantics the file states (retained logic, progress override, lag from early start), ALAP and level-of-effort activities, and the project must-finish-by date for late dates when the file says so. The engine applies no setting the file does not state: an absent option, data date or calendar is a question, and a progress mode it does not reproduce (for example progress override or expected finish dates) is refused.
+
+## The Fact Rule
+
+Every value that changes a number is a Fact: `{"value", "source"}` with a document source (`file`, `locator`) or an engineer source (`question`, `answer`, `confirmed_at`). A bare value is refused. A missing Fact stops the run with exit 3 and a `NEEDS_ENGINEER` envelope: first look for the fact in the documents and cite it; only if it is not written there, ask the Engineer `ask_now` (one question, in their language), record the answer and re-run.
 
 ## Two-Pass Workflow
 
-1. **Pass 1, Probe.** Run `scripts/run_delay_analysis.py --xer <programme.xer> --probe`.
-   - `p6_reproduction`: every early start, early finish, late start, late finish and total float compared with the value P6 stored. `mismatched_values` must be 0. Values that are the same working instant shown at a different clock time (17:00 versus next day 07:00) are counted separately and are not errors.
-   - `scheduling_options`, `calendars` (with weekly working minutes; watch for Friday and Saturday weekends), `key_date_candidates` and `longest_path_zero_float`.
-   - If the XER has no SCHEDOPTIONS table the engine stops. State the options from the scheduling specification with `--options-json`, or ask the Engineer one A/B/C question.
-2. **Agent Brain, `TiaContract`.**
-   - `key_activity_code`: the completion or sectional completion activity the Engineer confirms.
-   - `fragnets[]`: `event_id`, `description`, `citation` (instruction, letter, diary), `activities[]` (`code`, `name`, `calendar_id` from the probe, `duration_hours`), `links[]` (`pred`, `succ`, `type` FS/SS/FF/SF, `lag_hours`, 0 when none).
-   - Optional `scheduling_options` when the XER lacks them.
-3. **Pass 2, Impact.** Run `scripts/run_delay_analysis.py --xer <programme.xer> --contract-json <tia.json> --out-xlsx TIA_Report.xlsx`.
-   - Each fragnet is run alone (when there are several) and all together. The delay is the move of the key activity's early finish, in calendar days (live Excel formula) and working days of its own calendar.
-   - Exit 5 with `UNIMPACTED_BASELINE_NOT_REPRODUCED` means the engine cannot reproduce this programme (for example heavily progressed schedules with out-of-sequence work). Do not present a TIA from it; ask the returned EITL question.
-   - Exit 3 names a missing or unknown input (uncited fragnet, unknown activity code, unknown calendar).
+1. **Pass 1, Probe.** Run `scripts/run_delay_analysis.py --xer <programme.xer> --probe` (repeat `--xer` for several updates).
+   - `p6_reproduction`: every early start, early finish, late start, late finish and total float compared with the value P6 stored. `mismatched_values` should be 0. Values that are the same working instant shown at a different clock time (17:00 versus next day 07:00) are counted separately and are not errors.
+   - `data_date` (from `last_recalc_date`), `scheduling_options` (each cited to the SCHEDOPTIONS table), `calendars` (with weekly working minutes; watch for Friday and Saturday weekends), `key_date_candidates` and `lowest_float_activities`. No critical-float threshold is applied in the probe.
+   - Exit 3 when the XER lacks an option the progressed schedule needs (for example `sched_retained_logic`): cite it from the scheduling specification, or ask, and pass it with `--options-json` as `{"sched_retained_logic": {"value": "Y", "source": {...}}}`. A file with several projects needs `--proj-id`.
+2. **Agent Brain, contract.** All under `facts` unless noted:
+   - `analysis_method`: `TIA_PROSPECTIVE` or `WINDOWS_CONTEMPORANEOUS`, from the contract or the Engineer. The script never chooses.
+   - `key_activity_code` (the probe offers `key_date_candidates` as options), `critical_float_threshold_hours`, `delay_reporting.decimals` and `delay_reporting.rounding_mode`.
+   - `working_day_hours` only when the key activity's calendar states no hours per day.
+   - `unreproduced_programme_acceptance` only when `mismatched_values` is not 0: `ACCEPT_UNREPRODUCED_PROGRAMME` or `REJECT`, an engineer Fact only.
+   - `updates_are_same_project` for windows.
+   - TIA only, `fragnets[]` (top level): `event_id`, `description`, a structured `source` (instruction, letter, diary), `activities[]` (`code`, `name`, `calendar_id` and `duration_hours` as Facts), `links[]` (`pred`, `succ`, `type` and `lag_hours` as Facts).
+   - Optional `scheduling_options` Facts when the XER lacks them.
+3. **Pass 2.** Run `scripts/run_delay_analysis.py --xer <update.xer> [--xer <next update.xer> ...] --contract-json <contract.json> --out-xlsx Delay_Analysis.xlsx`.
+   - TIA: each fragnet is run alone (when there are several) and all together. The delay is the move of the key activity's early finish, in calendar days (live Excel formula) and working days of its own calendar, rounded by the reporting Facts.
+   - Windows: the updates are ordered by data date. Each window reports the key finish at the opening and closing update, its movement, and the opening critical-path activities that slipped. Causation is `NOT_ASSIGNED`.
+   - Exit 5 with `REJECT`, or when the workbook does not reconcile in LibreOffice. Exit 4: no contract.
 
 ## Reporting
 
-Present per scenario: impacted key finish, delay in calendar and working days, which fragnet activities became critical, and the citations. A fragnet absorbed by float is a valid finding of zero delay. Concurrency, pacing and causation remain the Engineer's judgement; pass the accepted delay days to `../delay-quantum/SKILL.md`.
+Present per scenario or window: the key finish, the delay in calendar and working days, the critical fragnet or slipped activities, the citations and the `provenance` ledger (also the `Provenance` sheet). A fragnet absorbed by float is a valid finding of zero delay. Concurrency, pacing and causation remain the Engineer's judgement; pass the accepted delay days to `../delay-quantum/SKILL.md`.
 
 === claims/skills/delay-quantum/SKILL.md ===
 ---
@@ -215,21 +224,24 @@ metadata:
 
 # Delay Quantum (حساب التعويض المالي عن التأخير)
 
-The engine has no built-in formula. You write each method as named inputs (value plus citation) and ordered steps (`mul`, `div`, `add`, `sub`, each with an optional `round_dp` where the method or the Engineer rounds). Recipes for the common methods are in `references/quantum-recipes.md`. This keeps every number traceable and lets the claim follow the rounding convention of the jurisdiction or the source it relies on.
+The engine has no built-in formula and never chooses a method. You write each method the contract, the governing law or the Engineer prescribes as named inputs and ordered steps (`mul`, `div`, `add`, `sub`). Step patterns for published methods are in `references/quantum-recipes.md`; they are patterns only, not values.
+
+## The Fact Rule
+
+Every value that changes a number is a Fact: `{"value", "source"}` with a document source (`file`, `locator`) or an engineer source (`question`, `answer`, `confirmed_at`). A bare value is refused. A missing Fact stops the run with exit 3 and a `NEEDS_ENGINEER` envelope: first look for the fact in the documents and cite it; only if it is not written there, ask the Engineer `ask_now` (one question, in their language), record the answer and re-run.
 
 ## Workflow
 
 1. Take the accepted delay days from `../delay-analysis-tia/SKILL.md` and the cost records (audited accounts, overhead pools, site cost ledgers, labour timesheets).
-2. Ask the Engineer one A/B/C question to choose the method(s): the contract or governing law may prescribe one, and some courts reject formula methods.
-3. Write the `QuantumContract`: `currency` and `methods[]` with `method`, `basis`, `citation`, `inputs` (`value`, `citation`, `label`), `steps` (`name`, `op`, `args`, `round_dp`, `label`) and optional `result_step` (defaults to the last step). Percentages are entered as fractions (7.0% as 0.07).
+2. Ask the Engineer one A/B/C question to choose the method(s) unless the contract prescribes one: some courts reject formula methods.
+3. Write the `QuantumContract`, all Facts:
+   - `currency` and `currency_decimals`.
+   - `methods[]`: `method` (a label), `basis` (text), `formula_source` (where the method is defined), `inputs` (`{"name": {"value", "source", "label"}}`), `steps` (`name`, `op`, `args`, `round`, `label`) and `result_step`.
+   - Each step's `round` is a Fact: `{"decimals", "mode"}` (`ROUND_HALF_UP`, `ROUND_DOWN` or `ROUND_UP`) or `"NONE"`, cited to the printed figures of the source or confirmed by the Engineer. Percentages are entered as fractions (7.0% as 0.07).
 4. Run `scripts/compute_delay_quantum.py --config-json <quantum.json> --out Delay_Quantum.xlsx`.
-   - Exit 3 names the uncited, missing or non-numeric input, the unknown reference, or a division by zero.
+   - Exit 3 without an envelope: an unknown reference, a step used before it is computed, or a division by zero.
    - Exit 5 means the LibreOffice recalculation of the workbook disagreed with the Decimal engine.
-5. Present each method's result with its sheet: every input cell is cited and every step is a live `=ROUND()` formula a reviewer can audit.
-
-## Rounding Discipline
-
-Published worked examples often round intermediate ratios or daily rates (for example a billing ratio to 6 decimals and a daily rate to whole currency units). Match the rounding of the source you cite and state it in the step `label`. Never round silently.
+5. Present each method's result with its sheet: every input cell is cited and every step is a live `ROUND`, `ROUNDDOWN` or `ROUNDUP` formula. `method_relied_on` is `NOT_CHOSEN`: which method the claim relies on is the Engineer's decision.
 
 === claims/skills/notice-time-bar-tracker/SKILL.md ===
 ---
@@ -245,18 +257,23 @@ metadata:
 
 # Notice & Time-Bar Tracker (سجل الإخطارات والمهل التعاقدية)
 
-There is no default notice period in this skill. FIDIC, NEC, JCT, national standard forms and bespoke subcontracts all differ, and many amend the standard periods. Every rule comes from the contract in front of you.
+There is no default notice period in this skill. FIDIC, NEC, JCT, national standard forms and bespoke subcontracts all differ, and many amend the standard periods. Every rule comes from the contract in front of you or from the Engineer.
+
+## The Fact Rule
+
+Every value that changes a number is a Fact: `{"value", "source"}` with a document source (`file`, `locator`) or an engineer source (`question`, `answer`, `confirmed_at`). A bare value is refused. A missing Fact stops the run with exit 3 and a `NEEDS_ENGINEER` envelope: first look for the fact in the documents and cite it; only if it is not written there, ask the Engineer `ask_now` (one question, in their language), record the answer and re-run.
 
 ## Workflow
 
-1. Read the conditions (and the particular conditions, which often change the periods). For each notice obligation record:
-   - `rule_id` (the clause number), `description`, `trigger` (the event date field the clause counts from, for example `awareness_date` or `end_of_effects_date`), `period`, `unit` (`CALENDAR_DAYS` or `WORKING_DAYS`), `condition_precedent` (true only when the clause says the claim fails or the employer is discharged), `consequence`, `citation`.
-   - For working days, a cited `calendars` entry with `weekend_isoweekdays` (Monday = 1) and `holidays`.
-   - Optional `applies_to_events` to limit a rule to some events.
-2. Record each event with its trigger dates and a citation (site diary, instruction, letter), and each notice already sent in `submissions[]` with its date and letter reference.
-3. Set `as_of_date` (today, confirmed by the Engineer).
+1. Read the conditions (and the particular conditions, which often change the periods). For each notice obligation record a rule with `rule_id` (the clause number) and `trigger` (the event date field the clause counts from, for example `awareness_date`), and these Facts:
+   - `period`, `unit` (`CALENDAR_DAYS` or `WORKING_DAYS`), `condition_precedent` (true only when the clause says the claim fails or the employer is discharged) and `applies_to_events` (`ALL` or a list).
+   - `day_count`: `TRIGGER_DAY_EXCLUDED` or `TRIGGER_DAY_INCLUDED` (is the trigger day day 1?).
+   - `rollover`: `NO_ROLLOVER`, `NEXT_WORKING_DAY` or `PREVIOUS_WORKING_DAY` for a calendar-day deadline that falls on a non-working day (needs a calendar).
+   - `calendar` for working days, naming a `calendars` entry whose `weekend_isoweekdays` (Monday = 1) and `holidays` are Facts.
+2. Record each event's trigger dates as Facts (site diary, instruction, letter), or `NOT_YET_OCCURRED` when the trigger has not happened. Record every event and rule pair in `submissions[]` with its date Fact, or `NOT_SUBMITTED` confirmed by the Engineer. An absent record is never read as "not sent".
+3. Set `as_of_date` as a Fact.
 4. Run `scripts/track_notice_time_bars.py --config-json <notices.json> --out Notice_Register.xlsx`.
-   - Exit 3 names the uncited period, missing unit, unknown rule or bad date.
+   - Exit 3 without an envelope: an unknown rule, calendar or event, or a date that cannot be read.
    - Exit 5 means the LibreOffice recalculation of the deadline formulas disagreed with the engine.
 
 ## Reading the Register
@@ -266,7 +283,7 @@ There is no default notice period in this skill. FIDIC, NEC, JCT, national stand
 - `OUTSTANDING`: due in `days_remaining` days. The script's `eitl_next_question` names the most urgent one.
 - `TRIGGER_NOT_YET_OCCURRED`: the clause counts from a date that has not happened (for example end of continuing effects).
 
-Deadlines follow the Excel `WORKDAY.INTL` convention for working days and simple date addition for calendar days ("not later than N days after" the trigger). If the clause counts differently (for example excluding the trigger day differently, or "within N days of receipt"), state the trigger date accordingly and cite it.
+Deadline formulas use `WORKDAY.INTL` for working days and for rollover, and date addition for calendar days, with the stated day count. The register shows the day count and rollover of each row, and a `Provenance` sheet lists every Fact.
 
 === client/skills/award-governance-gate/SKILL.md ===
 ---
@@ -1432,11 +1449,12 @@ Reads the Main Contractor's inquiry exactly as received (any workbook layout, or
    - PDF: you get each detected table per page, its first three header rows, and a `single_glyph_inventory` (for example a ticked box glyph versus an empty box glyph).
 2. **Agent Brain, Schema Synthesis.** Read the probe in the document's own language and write an `RfqAuditContract` JSON:
    - `pricing.sheets[]`: `sheet_name`, `first_data_row`, `last_data_row`, `columns` (`id_col`, `description_col`, `unit_col`, `qty_col`, `rate_col` or `supply_rate_col` + `install_rate_col`, `amount_col`).
-   - `pricing.lump_sum_qty_tokens` (the literal quantity words the document uses for a lump sum, for example `Item`), and `pricing.row_kind_overrides` for `PROVISIONAL_SUM`, `PERCENTAGE_ADJUSTMENT`, `DAYWORK`, `RATE_ONLY`, `EXCLUDED` lines you identified from the text.
+   - `pricing.lump_sum_qty_tokens` (the literal quantity words the document uses for a lump sum, for example `Item`), `pricing.blank_qty_kind` (what a blank or zero quantity means in this RFQ, from its preamble; omit it if the RFQ does not say) and `pricing.row_kind_overrides` for `PROVISIONAL_SUM`, `PERCENTAGE_ADJUSTMENT`, `DAYWORK`, `RATE_ONLY`, `EXCLUDED` lines you identified from the text. A row the contract cannot classify is reported as `UNCLASSIFIED`, never guessed.
    - `attendance.kind` is one of:
-     - `xlsx_allocation_text`: `sheet_name`, `header_cell_values`, `allocation_value_map` (exact cell text to party, for example `"By Others": "MAIN_CONTRACTOR"`), `our_party`.
+     - `xlsx_allocation_text`: `sheet_name`, `first_data_row` (or `header_cell_values` that match exactly one row; several matches stop with exit 4), `allocation_value_map` (exact cell text to party, for example `"By Others": "MAIN_CONTRACTOR"`).
      - `xlsx_tickbox_columns`: `sheet_name`, `party_columns`, `ticked_values`.
-     - `pdf_tickbox_table`: `pages`, `item_header`, `description_header`, `party_columns` (`header` text to party), `ticked_glyphs`, `unticked_glyphs`, `our_party`.
+     - `pdf_tickbox_table`: `pages`, `item_header`, `description_header`, `party_columns` (`header` text to party), `ticked_glyphs`, `unticked_glyphs`.
+   - Every kind takes `our_party` as a Fact: `{"value": "SUBCONTRACTOR", "source": {...}}`. Which party label is your company is the Engineer's answer; if it is missing the script exits 3 and asks it.
    - If a party column or a glyph meaning is genuinely ambiguous, ask the Engineer one A/B/C question. Never guess what a tick means.
 3. **Pass 2, Deterministic Audit.** Run `scripts/audit_main_contractor_rfq.py --rfq <inquiry> --schema-json <contract.json> --out-xlsx Attendance_Risk_Register.xlsx`.
    - A workbook produced by CharterQS `boq-packager` is recognised natively without a contract.
@@ -1445,13 +1463,15 @@ Reads the Main Contractor's inquiry exactly as received (any workbook layout, or
 ## What to Review with the Engineer
 
 - `attendance.allocated_to_our_party`: costs we must carry in our rates (scaffold over 2 m, hoisting, temporary power).
-- `attendance.unallocated` and `attendance.no_allocation_boxes`: items nobody owns. Default commercial risk is ours; raise as qualifications.
+- `attendance.unallocated` and `attendance.no_allocation_boxes`: items nobody owns. Ask the Engineer how to treat them (RFI, price, or qualify); the script does not decide.
+- `attendance.ambiguous_tick_position`: a tick that sits outside every party column. Check the PDF and ask; never assign it to the nearest party.
+- `attendance.rows_read_as_section_headings`: rows the script read as headings (full-width merged rows, or rows with no tick box and no description). Check each one is a real heading and not a lost obligation.
 - `attendance.conflicting_multiple_allocation` and `attendance.unmapped_allocation_text`: the document contradicts itself or uses wording outside your map.
 - `attendance.numbering_anomalies`: missing or repeated item numbers (for example a jump from 12 to 25) that may hide deleted obligations.
-- `pricing.rate_only_items`, `pricing.lump_sum_items`, `pricing.prefilled_by_main_contractor`, `pricing.rate_cells_with_formulas`, and `diagnostics.duplicate_item_codes_within_sheet`.
+- `pricing.unclassified_items`, `pricing.rate_only_items`, `pricing.lump_sum_items`, `pricing.prefilled_by_main_contractor`, `pricing.rate_cells_with_formulas`, and `diagnostics.duplicate_item_codes_within_sheet`.
 - Every finding carries a citation such as `[RFQ.pdf - Page 7 - Item 29]` or `[RFQ.xlsx - Sheet Bill2 - Row 14]`.
 
-Ask the `eitl_next_question` returned by the script, one question per turn, before moving to `../trade-quotation-builder/SKILL.md`.
+On exit 3 (`status: NEEDS_ENGINEER`) ask `ask_now` only, record the answer as an engineer Fact, and re-run. Then ask the `eitl_next_question` returned by the script, one question per turn, before moving to `../trade-quotation-builder/SKILL.md`. The output's `provenance` (and the register's `Provenance` sheet) lists the Facts used.
 
 === subcontractor/skills/subcontract-payment-application/SKILL.md ===
 ---
@@ -1467,34 +1487,38 @@ metadata:
 
 # Subcontract Payment Application Builder (إعداد مستخلص مقاول الباطن)
 
-Turns the priced subcontract, site measurements and the subcontract's payment terms into a cumulative interim application with a live-formula workbook. Every percentage, period and status filter comes from a cited clause or an explicit Engineer confirmation. Nothing is defaulted: retention without a stated limit must say `no_limit: true`, and VAT must be stated even when it is zero.
+Turns the priced subcontract, site measurements and the subcontract's payment terms into a cumulative interim application with a live-formula workbook.
+
+## The Fact Rule
+
+Every value is a Fact: `{"value", "source"}` with a document source (`file`, `locator`) or an engineer source (`question`, `answer`, `confirmed_at`). A schedule line (a measured item, a variation, a dayworks sheet) may carry one line-level `source` for its plain values. Nothing is defaulted: a 0 advance, a 0 % release, 0 % VAT, a variation's % complete and "no retention limit" are all stated Facts. A missing Fact stops the run with exit 3 and one question.
 
 ## Inputs: `PaymentApplicationContract` JSON
 
-- `application_no`, `application_date`, `subcontract_sum`, `previously_certified_net`, `vat_pct`, each with a citation field.
+- `rounding.decimals` and `rounding.mode` (`ROUND_HALF_UP`, `ROUND_DOWN`, `ROUND_UP`), applied to every line amount and mirrored by `ROUND`, `ROUNDDOWN` or `ROUNDUP` in the workbook.
+- `application_no` (a label), and the Facts `application_date`, `subcontract_sum`, `previously_certified_net`, `vat_pct`.
 - `measured_work[]`: `line_key`, `description`, `unit`, `rate` with `contract_qty` and `cum_qty`, or `contract_amount` with `cum_pct` for lump sums. Over-measure (cum qty above contract qty) is flagged, not hidden.
-- `variations[]` with `status`, plus `include_variation_statuses` (for example only `AGREED`). Excluded variations are reported as value at risk.
-- `dayworks[]`, `materials_on_site[]` (`delivered_to_site`, `incorporated`, `invoice_value`) with `mos_pct_allowed` and its citation.
-- `retention`: `pct`, `applies_to` (subset of `MEASURED`, `VARIATIONS`, `DAYWORKS`, `MATERIALS_ON_SITE`), one of `limit_pct_of_subcontract_sum`, `limit_amount` or `no_limit: true`, and `release_pct` once a release event is cited.
-- `advance_payment` (optional): `amount`, `recovery_method` `PROPORTIONAL_TO_COMPLETION` or `PCT_OF_GROSS_AFTER_THRESHOLD` with its parameters.
-- `contra_charges[]` with `status`, plus `deduct_contra_statuses`. Disputed amounts are listed, never silently deducted.
-- `payment_terms`: `due_date_days_after_application`, `final_date_days_after_due_date`, optional `pay_less_notice_days_before_final_date`.
-- `conditional_payment` (optional): `clause_citation`, `upstream_certificate_status` when the subcontract is pay-when-certified.
+- `variations[]` with `value`, `cum_pct` and `status`, plus `include_variation_statuses`. Excluded variations are reported as value at risk.
+- `dayworks[]` (`value`), `materials_on_site[]` (`delivered_to_site`, `incorporated`, `invoice_value`) with `mos_pct_allowed`.
+- `retention`: `pct`, `applies_to` (subset of `MEASURED`, `VARIATIONS`, `DAYWORKS`, `MATERIALS_ON_SITE`), `limit_basis` (`PCT_OF_SUBCONTRACT_SUM`, `AMOUNT`, `LESSER_OF_PCT_AND_AMOUNT` or `NO_LIMIT`) with its limit, and `release_pct`.
+- `advance_payment`: `amount` (0 if none, stated), `recovery_method` (`PROPORTIONAL_TO_COMPLETION` or `PCT_OF_GROSS_AFTER_THRESHOLD`) with its parameters.
+- `contra_charges[]` with `amount` and `status`, plus `deduct_contra_statuses`. Disputed amounts are listed, never silently deducted.
+- `payment_terms`: `due_date_days_after_application`, `final_date_days_after_due_date`, `pay_less_notice_days_before_final_date` (or `NOT_APPLICABLE`).
+- `conditional_payment.applies` and, when true, `conditional_payment.upstream_certificate_status`.
 
 ## Workflow
 
-1. Take rates from the priced RFQ produced by `../trade-quotation-builder/SKILL.md` and terms from the register produced by `../subcontract-terms-risk-review/SKILL.md`.
-2. Ask one A/B/C question for any missing term (for example the retention limit) before running.
-3. Run `scripts/build_payment_application.py --config-json <application.json> --out Payment_Application_No_<n>.xlsx`.
-4. Exit 3 means a Zero-Assumption gate failed and names the missing field. Exit 5 means the LibreOffice recalculation of the workbook disagreed with the Decimal engine; do not issue.
-5. Present `totals.amount_due_excl_vat`, `totals.amount_due_incl_vat`, `timeline.due_date`, `timeline.final_date_for_payment`, `timeline.pay_less_notice_deadline` and the `exposure` block (`amount_due_exposed` under a conditional payment clause, `retention_held_exposed`, `unagreed_variations_not_applied`, `disputed_contra_charges_not_deducted`) with their citations, plus any `warnings`.
+1. Take rates from the priced RFQ produced by `../trade-quotation-builder/SKILL.md` and terms from the confirmed register of `../subcontract-terms-risk-review/SKILL.md`, citing the clause for each.
+2. Run `scripts/build_payment_application.py --config-json <application.json> --out Payment_Application_No_<n>.xlsx`.
+3. Exit 3 with `status: NEEDS_ENGINEER`: first look for the fact in the subcontract and cite it; only if it is not written there, ask the Engineer `ask_now` (one question), record the answer and re-run. Exit 3 without an envelope is a gate (for example a date that cannot be read). Exit 5 means the LibreOffice recalculation of the workbook disagreed with the Decimal engine; do not issue.
+4. Present `totals.amount_due_excl_vat`, `totals.amount_due_incl_vat`, `timeline.due_date`, `timeline.final_date_for_payment`, `timeline.pay_less_notice_deadline` and the `exposure` block (`amount_due_exposed` under a conditional payment clause, `retention_held_exposed`, `unagreed_variations_not_applied`, `disputed_contra_charges_not_deducted`), with the `provenance` ledger and any `warnings`.
 
-Sheets: `Measured_Work`, `Variations`, `Dayworks`, `Materials_On_Site`, `Contra_Charges`, `Summary`, `Payment_Timeline`. All totals are Excel formulas so the Main Contractor's QS can audit them.
+Sheets: `Measured_Work`, `Variations`, `Dayworks`, `Materials_On_Site`, `Contra_Charges`, `Summary`, `Payment_Timeline`, `Provenance`. All totals are Excel formulas so the Main Contractor's QS can audit them.
 
 === subcontractor/skills/subcontract-terms-risk-review/SKILL.md ===
 ---
 name: subcontract-terms-risk-review
-description: "Subcontract terms and conditions risk reviewer for specialist subcontractors. Use when reading a main contractor subcontract order, agreement, preliminaries bill or conditions (PDF, Word or text) to find pay-when-paid or pay-when-certified clauses, back-to-back retention, set-off and contra charges, liquidated damages, bonds, deemed inclusions, no-claim clauses, warranty and defects periods, and topics the document is silent on, each with a verbatim cited excerpt. مراجعة شروط عقد مقاول الباطن وأمر التكليف لاكتشاف شرط الدفع عند القبض وحجز الضمان المرتبط بالعقد الرئيسي والخصومات وغرامات التأخير والضمانات البنكية وبنود عدم المطالبة وفترة الصيانة والمواضيع المسكوت عنها مع اقتباس موثق."
+description: "Subcontract terms and conditions risk reviewer for specialist subcontractors. Use when reading a main contractor subcontract order, agreement, preliminaries bill or conditions (PDF, Word or text) to find pay-when-paid or pay-when-certified clauses, back-to-back retention, set-off and contra charges, liquidated damages, bonds, deemed inclusions, no-claim clauses, warranty and defects periods, and expected topics with no matching clause, each proposed with the verbatim clause text and citation for the Engineer to confirm or reject. مراجعة شروط عقد مقاول الباطن وأمر التكليف لاكتشاف شرط الدفع عند القبض وحجز الضمان المرتبط بالعقد الرئيسي والخصومات وغرامات التأخير والضمانات البنكية وبنود عدم المطالبة وفترة الصيانة والمواضيع التي لا يوجد لها بند مطابق، مع نص البند الحرفي والمرجع ليعتمدها المهندس أو يرفضها."
 license: PolyForm-Noncommercial-1.0.0
 compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
 metadata:
@@ -1505,28 +1529,32 @@ metadata:
 
 # Subcontract Terms Risk Review (مراجعة شروط عقد مقاول الباطن)
 
-Segments a subcontract document into numbered clauses using its own numbering layout, then builds a cited risk register from a risk taxonomy that you write for this document. The script never decides what a clause means; it finds and quotes. You decide severity and the commercial response with the Engineer.
+Segments a subcontract document into numbered clauses using its own numbering layout, then builds a cited register of proposed risk flags from a risk taxonomy that you write for this document. The script never decides what a clause means. A keyword hit, or a keyword miss, is only a proposal: the Engineer confirms or rejects each flag.
 
 ## Two-Pass Workflow
 
 1. **Pass 1, Probe.** Run `scripts/review_subcontract_terms.py --input <subcontract.pdf|.docx|.txt> --probe`.
-   - Output: every clause label found, its page, its `label_x` (left position of the label), and a `label_x_histogram`.
-   - PDFs are read in content-stream order, so two-column pages and table rows stay together. Running headers and footers repeated at the same position on half or more of the pages are removed.
+   - `line_start_shapes`: the first token of each line with digits masked as `#` (for example `#.#` for `2.1`), with counts and an example. Use it to write the clause numbering pattern.
+   - `repeated_line_candidates`: lines that repeat on more than one page with digits masked (for example `Page # of #`), with the pages count and `y0_counts` (the heights where they sit on a PDF page). Nothing is removed automatically.
+   - Add `--clause-id-pattern <regex>` to see the clauses that pattern finds, their page, `label_x` and a `label_x_histogram`.
 2. **Agent Brain, `RiskTaxonomyContract`.** From the probe and your own reading of the text, write:
+   - `clause_id_pattern` (required; the document's own numbering, for example `^\d{1,3}(?:\.\d{1,3}){0,4}$`).
+   - `strip_repeated_lines`: the running headers and footers to drop, as `{"masked_text": "Page # of #", "y0": [794, 803]}`. Give the heights so the same words in the body are kept. A footer that is not stripped is appended to the clause above it.
    - `clause_label_x_positions` (the numbering margins from the histogram) or `clause_label_max_x`, so a quantity "1" in a price column or a wrapped "12 years" is not a clause.
-   - optional `clause_id_pattern`, `clause_prefix`, `page_ranges` (for example only the preliminaries bill), `ignore_line_patterns` (repeated table headers; never a pattern that also matches clause labels).
+   - optional `clause_prefix`, `page_ranges` (for example only the preliminaries bill, or skipping an execution page), `ignore_line_patterns` (repeated table headers; never a pattern that also matches clause labels).
    - `duration_unit_tokens` in the document's language.
-   - `risk_topics[]`: `topic`, `severity`, `severity_if_absent`, `match_any` (short phrases copied from this document's wording), optional `clause_ids`, and `why` (the commercial consequence).
-   - Include topics you expect but cannot see (retention, liquidated damages, set-off, bonds, payment period). If they are absent the register says `NOT_FOUND`, which is itself a finding.
+   - `risk_topics[]`: `topic`, `severity`, `severity_if_absent`, `match_any` (short phrases copied from this document's wording), optional `clause_ids`, and `why`. Severities are proposals.
+   - Include topics you expect but cannot see (retention, liquidated damages, set-off, bonds, payment period). If no phrase matches, the register proposes `NO_MATCH`. That is not proof of silence; the Engineer confirms it.
 3. **Pass 2, Register.** Run `scripts/review_subcontract_terms.py --input <file> --schema-json <taxonomy.json> --out-xlsx Subcontract_Risk_Register.xlsx`.
-   - Without a contract the script exits with code 4 (`AGENT_SCHEMA_REQUIRED`).
+   - Without a contract, or without `clause_id_pattern`, the script exits with code 4 (`AGENT_SCHEMA_REQUIRED`).
+   - Every row has `review_status` `PROPOSED_FOR_ENGINEER_REVIEW` until an `engineer_review[]` entry decides it: `{"topic", "clause" ("-" for NO_MATCH), "value": "CONFIRMED" | "REJECTED", "source": {"type": "engineer", ...}}`. A review with a document source is refused (exit 3): the decision is the Engineer's.
 
 ## Reviewing the Result
 
-- Re-run the probe and fix the contract if a hit lands on the wrong clause. Typical causes are a wrong label margin on a two-column page or an ignore pattern that removed real clause labels.
-- Each register row has a verbatim excerpt, any percentages, durations and amounts found in that clause, and a citation such as `[Subcontract.pdf - Page 11 - Clause 2]`.
-- Ask the returned `eitl_next_question` (qualify, request written confirmation, or accept) one topic at a time.
-- Feed confirmed retention, payment periods and conditional payment clauses into `../subcontract-payment-application/SKILL.md`, and price deemed inclusions in `../trade-quotation-builder/SKILL.md`.
+- Re-run the probe and fix the contract if a hit lands on the wrong clause. Common causes are a wrong label margin on a two-column page, an ignore pattern that removed real clause labels, or a running line that was not stripped.
+- Each row has the full verbatim `clause_text`, the percentages, durations and every number written in that clause (reading aids, never used in a calculation), the `basis` (`KEYWORD_MATCH` or `AGENT_CITED_CLAUSE_ID`) and a citation such as `[Subcontract.pdf - Page 11 - Clause 2]`.
+- `status` is `PROPOSED_FOR_ENGINEER_REVIEW` while any row is undecided. Ask the returned `next_review_question` (one flag per turn), add the answer to `engineer_review[]`, and re-run. `status: ok` means every flag is decided; the `provenance` ledger and `Provenance` sheet list each decision.
+- Feed confirmed retention, payment periods and conditional payment clauses into `../subcontract-payment-application/SKILL.md` as document Facts citing the clause, and price confirmed deemed inclusions in `../trade-quotation-builder/SKILL.md`.
 
 === subcontractor/skills/subcontractor-router/SKILL.md ===
 ---
@@ -1549,6 +1577,7 @@ Guides MEP, Facade, Fit-Out, Waterproofing, and Infrastructure specialist subcon
 - Probe the received files first. Never ask a question whose answer is written in the inquiry or the subcontract.
 - One A/B/C question per turn, in the Engineer's language. Never ask the Engineer to run commands or edit JSON.
 - Every margin, VAT basis, retention, payment period and status filter comes from a cited document `[File - Page/Sheet/Row]` or an explicit Engineer confirmation. Nothing is defaulted.
+- Every engine reads values only as Facts (`{"value", "source"}`, a cited document or a recorded Engineer answer). When one is missing it exits 3 with a `NEEDS_ENGINEER` envelope: ask its `ask_now` only, then re-run. Keyword hits in the terms review are proposals until the Engineer confirms them.
 - All arithmetic runs in the bundled scripts (Decimal plus live Excel formulas reconciled in LibreOffice), never in prose.
 
 ## Stage Routing
@@ -1578,25 +1607,31 @@ metadata:
 
 # Specialist Trade Quotation Builder (إعداد عرض سعر مقاول باطن وتعبئة طلب السعر)
 
-Computes Supply and Install selling rates from Engineer-confirmed dry costs and margin, then writes them into the Main Contractor's own RFQ workbook cell by cell. It never adds rows, never overwrites a Main Contractor formula, and reconciles every written amount through LibreOffice.
+Computes Supply and Install selling rates from sourced dry costs and margin, then writes them into the Main Contractor's own RFQ workbook cell by cell. It never adds rows, never overwrites a Main Contractor formula, and reconciles every written amount through LibreOffice.
 
-## Inputs (all Engineer-confirmed or cited, never defaulted)
+## The Fact Rule
 
-- The same `RfqAuditContract` used by `../scope-and-attendance-auditor/SKILL.md` (pass it with `--schema-json`; a CharterQS native RFQ needs none).
-- A quote JSON:
+Every value that changes a rate or a total is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}` or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}`. A bare value is refused. Nothing is defaulted: not the tax basis, not a dry cost of 0, not a provisional sum of 1 x 0, not the rounding.
+
+## Inputs
+
+- The same `RfqAuditContract` used by `../scope-and-attendance-auditor/SKILL.md` (pass it with `--schema-json`; a CharterQS native RFQ needs none). If rows with a blank or zero quantity exist, the contract states `pricing.blank_qty_kind` (cited) or lists them in `row_kind_overrides`; otherwise each such row is asked.
+- A quote JSON, all Facts:
   - exactly one of `markup_pct` (sell = cost x (1 + m)) or `gross_margin_pct` (sell = cost / (1 - m)). A 20% gross margin is a 25% markup; never treat one as the other.
-  - `rates_tax_basis`: `EXCLUSIVE` or `INCLUSIVE`. If the tender says rates include VAT, use `INCLUSIVE` with the cited `vat_pct`. Native CharterQS RFQs are `EXCLUSIVE`.
-  - `items[]`: `line_key` (or `master_boq_id`), `supply_dry_cost`, `install_dry_cost`, `proposed_brand` for every MEASURED, LUMP_SUM and RATE_ONLY line.
-  - `percentage_adjustments[]`: `line_key`, `pct`, `applies_to` (list of provisional sum line keys) for lines such as "allow for profit and attendance on the above sum".
-  - Provisional sums are carried unchanged and never marked up.
+  - `rates_tax_basis`: `EXCLUSIVE` or `INCLUSIVE`, cited from the RFQ preamble or confirmed. The RFQ layout is never taken as the answer; the script shows its header cells as evidence to cite. `vat_pct` when `INCLUSIVE`.
+  - `rounding.decimals` and `rounding.mode` (`ROUND_HALF_UP`, `ROUND_DOWN` or `ROUND_UP`).
+  - `items[]`: `line_key` (or `master_boq_id`), `supply_dry_cost`, `install_dry_cost`, optional `proposed_brand`, and one line-level `source` (the build-up or supplier quote) that covers the plain values on that line. A 0 dry cost must be stated, for example free-issue material.
+  - `percentage_adjustments[]`: `line_key`, `pct` and `applies_to` (provisional sum line keys) for lines such as "allow for profit and attendance on the above sum".
+  - `provisional_sums[]`: `line_key`, `amount` only when the RFQ computes the sum by formula or leaves it blank. Provisional sums are carried unchanged and never marked up.
 
 ## Workflow
 
-1. Run the auditor first and settle its EITL question.
-2. Confirm pricing basis, tax basis and each dry cost with the Engineer, one A/B/C question at a time.
-3. Run `scripts/fill_subcontractor_rfq.py --rfq-in <Unpriced_RFQ.xlsx> --quote-json <quote.json> --schema-json <contract.json> --out Priced_Subcontractor_RFQ.xlsx`.
-4. Read the JSON result:
-   - exit 3: a gate failed (missing rate, unknown line key, both or neither margin field, formula in a rate cell, missing VAT % for an inclusive basis). Fix the input; never patch the workbook by hand.
-   - exit 5: LibreOffice recalculation disagrees with the Decimal engine. Do not submit.
-   - `formula_verification.status` must be `ok`; `total_quotation_excl_tax` (or `total_quotation_incl_tax` plus `total_quotation_excl_tax_equivalent`) is the figure to quote.
+1. Run the auditor first and settle its question.
+2. Run `scripts/fill_subcontractor_rfq.py --rfq-in <Unpriced_RFQ.xlsx> --quote-json <quote.json> --schema-json <contract.json> --out Priced_Subcontractor_RFQ.xlsx`.
+3. Read the result:
+   - Exit 3 with `status: NEEDS_ENGINEER`: first look for the fact in the tender documents and cite it. If it is not written there, ask the Engineer `ask_now` only (one question, in their language), record the answer as an engineer Fact, and re-run.
+   - Exit 3 without an envelope: a gate failed (unknown line key, formula in a rate cell, a MEASURED row with no quantity). Fix the input; never patch the workbook by hand.
+   - Exit 4: the RFQ layout needs a contract (probe first).
+   - Exit 5: LibreOffice recalculation disagrees with the Decimal engine. Do not submit.
+4. `formula_verification.status` must be `ok`. Quote `total_quotation_excl_tax`, or `total_quotation_incl_tax` with `total_quotation_excl_tax_equivalent`. Attach the `provenance` ledger (also the `Provenance` sheet).
 5. Report `rate_only_items_priced_not_extended` separately: these rates carry no quantity and are invisible in the total.
