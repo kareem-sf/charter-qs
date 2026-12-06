@@ -31,6 +31,14 @@ def verify_governance(cfg_path: Path) -> dict[str, Any]:
     # Governance thresholds are policy, so they are explicit inputs with conventional defaults.
     min_bidders = int(cfg.get("min_compliant_bidders", 3))
     min_security_pct = to_decimal(cfg.get("min_performance_security_pct", "10"))
+    assumptions: list[str] = []
+    if "min_compliant_bidders" not in cfg:
+        assumptions.append("MIN_COMPLIANT_BIDDERS_DEFAULT_3: cite the procurement policy threshold.")
+    if "min_performance_security_pct" not in cfg:
+        assumptions.append("MIN_PERFORMANCE_SECURITY_DEFAULT_10_PCT: cite the ITB / conditions of contract (US public works often require 100% bonds).")
+    if cfg.get("compliant_bidders_count") is None:
+        assumptions.append("COMPLIANT_BIDDERS_COUNT_NOT_GIVEN: treated as 0; take it from the tender evaluation report.")
+    lowest = to_decimal(cfg.get("lowest_compliant_bid_amount"))
 
     if approved_budget is None or recommended_bid is None or perf_bond_pct is None or min_security_pct is None:
         print("[FAIL] Zero-Assumption Gate: approved_package_budget, recommended_award_amount, and performance_security_pct required.", file=sys.stderr)
@@ -49,6 +57,8 @@ def verify_governance(cfg_path: Path) -> dict[str, Any]:
         conditions.append(f"LOW_COMPETITION_ALERT: Only {compliant_bidders_cnt} compliant bidder(s) — record procurement justification.")
     if front_loaded or unbalanced_cnt > 0:
         conditions.append(f"UNBALANCED_BID_SAFEGUARD: {unbalanced_cnt} unbalanced rates / front-loading detected — require enhanced Performance Security or cap interim advance under FIDIC 14.2.")
+    if lowest is not None and recommended_bid > lowest:
+        conditions.append(f"NOT_LOWEST_COMPLIANT_BID: Recommended award exceeds the lowest compliant corrected bid {lowest} by {recommended_bid - lowest}; record the value-for-money justification.")
     if perf_bond_pct < min_security_pct:
         conditions.append(f"SECURITY_BELOW_MINIMUM: Performance security is {perf_bond_pct}% (< required {min_security_pct}%).")
 
@@ -65,6 +75,7 @@ def verify_governance(cfg_path: Path) -> dict[str, Any]:
             "min_compliant_bidders": min_bidders,
             "min_performance_security_pct": str(min_security_pct),
         },
+        "assumptions_flagged": assumptions,
     }
 
 
