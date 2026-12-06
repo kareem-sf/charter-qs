@@ -33,7 +33,7 @@ from qs_graph_db import compute_file_sha256, probe_dxf_structure, probe_ifc_stru
 from qs_pdf_vision import probe_pdf_structure  # noqa: E402
 from qs_schedule_engine import probe_schedule_structure  # noqa: E402
 
-SUPPORTED_EXTS = {".xlsx", ".xlsm", ".pdf", ".dxf", ".dwg", ".ifc", ".rvt", ".docx", ".xer", ".xml"}
+SUPPORTED_EXTS = {".xlsx", ".xlsm", ".xls", ".pdf", ".dxf", ".dwg", ".ifc", ".rvt", ".docx", ".xer", ".xml"}
 
 
 def probe_target(target: Path) -> dict[str, Any]:
@@ -75,7 +75,7 @@ def probe_target(target: Path) -> dict[str, Any]:
                 "sha256_prefix": sha[:16],
             }
         )
-        if ext in (".xlsx", ".xlsm"):
+        if ext in (".xlsx", ".xlsm", ".xls"):
             workbooks[f.name] = probe_workbook_structure(f)
         elif ext == ".pdf":
             pdfs[f.name] = probe_pdf_structure(f)
