@@ -175,3 +175,38 @@ def test_bim_quantity_without_stated_unit_type_is_not_indexed(tmp_path: Path) ->
     w1 = {n.metadata["guid"]: n for n in stream_parse_ifc(path)}["w1"]
     assert "BaseQuantities.Length" not in w1.metadata["quantities"]
     assert w1.metadata["quantities_without_stated_unit"]["BaseQuantities.Length"] == "LENGTHUNIT"
+
+
+def test_completeness_audit_inventories_legacy_xls_and_discloses_every_skipped_file(tmp_path: Path) -> None:
+    import shutil
+
+    import pytest
+
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice:
+        pytest.skip("LibreOffice is needed to write a legacy .xls fixture")
+    src = tmp_path / "src"
+    src.mkdir()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Bill"
+    ws.append(["No", "Description", "Unit", "Qty"])
+    ws.append([1, "Excavation", "m3", 10])
+    wb.save(src / "Legacy_BOQ.xlsx")
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    subprocess.run([soffice, "--headless", "--convert-to", "xls", "--outdir", str(pack), str(src / "Legacy_BOQ.xlsx")],
+                   capture_output=True, text=True, timeout=180, check=True)
+    (pack / "Programme.xml").write_text("<Project/>", encoding="utf-8")
+    (pack / "notes.txt").write_text("site visit notes", encoding="utf-8")
+    (pack / "_old").mkdir()
+    (pack / "_old" / "superseded.pdf").write_bytes(b"%PDF-1.4")
+    audit = REPO_ROOT / "contractor/skills/tender-brief/scripts/audit_tender_docs.py"
+    r = subprocess.run([sys.executable, str(audit), "--input", str(pack)], capture_output=True, text=True, check=True)
+    out = json.loads(r.stdout)
+    inv = {i["file"]: i for i in out["inventory"]}
+    assert inv["Legacy_BOQ.xls"]["category"] == "BOQ_SPREADSHEET"
+    assert inv["Programme.xml"]["category"] == "XML"
+    excluded = {e["path"]: e["reason"] for e in out["excluded_paths"]}
+    assert "notes.txt" in excluded and "not audited" in excluded["notes.txt"]
+    assert str(Path("_old") / "superseded.pdf") in excluded

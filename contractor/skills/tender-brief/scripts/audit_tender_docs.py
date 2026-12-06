@@ -39,11 +39,15 @@ def audit_folder(target: Path, schema_contract: dict[str, Any] | None = None) ->
 
     raw_files = [target] if target.is_file() else sorted(p for p in target.rglob("*") if p.is_file())
     base = target if target.is_dir() else target.parent
-    files = [
-        f
-        for f in raw_files
-        if not any(part.startswith(("_", ".")) for part in f.relative_to(base).parts)
-    ]
+    files: list[Path] = []
+    # Every file the audit does not inventory is listed with its reason; nothing is dropped silently.
+    excluded_paths: list[dict[str, str]] = []
+    for f in raw_files:
+        rel = f.relative_to(base)
+        if any(part.startswith(("_", ".")) for part in rel.parts):
+            excluded_paths.append({"path": str(rel), "reason": "inside a '_' / '.' folder or a hidden file"})
+        else:
+            files.append(f)
 
     excel_schemas = (schema_contract or {}).get("excel_schemas") or {}
     agent_referenced_docs: list[Any] = (schema_contract or {}).get("referenced_documents_to_verify") or []
@@ -53,7 +57,7 @@ def audit_folder(target: Path, schema_contract: dict[str, Any] | None = None) ->
 
     for f in files:
         ext = f.suffix.lower()
-        if ext in (".xlsx", ".xlsm"):
+        if ext in (".xlsx", ".xlsm", ".xls"):
             if f.name in excel_schemas:
                 rep = parse_boq_with_schema(f, excel_schemas[f.name])
                 inventory.append(
@@ -105,8 +109,11 @@ def audit_folder(target: Path, schema_contract: dict[str, Any] | None = None) ->
                     "toc_entries": len(pres.toc_bookmarks),
                 }
             )
-        elif ext in (".dxf", ".dwg", ".ifc", ".rvt", ".docx", ".xer"):
+        elif ext in (".dxf", ".dwg", ".ifc", ".rvt", ".docx", ".xer", ".xml"):
+            # .xml is listed by extension only: whether it is an MS Project schedule is decided by the probe.
             inventory.append({"file": f.name, "category": ext.lstrip(".").upper(), "size_bytes": f.stat().st_size})
+        else:
+            excluded_paths.append({"path": str(f.relative_to(base)), "reason": f"extension '{ext}' is not audited"})
 
     if not inventory:
         print("[FAIL] Zero tender documents detected in target path.", file=sys.stderr)
@@ -139,6 +146,7 @@ def audit_folder(target: Path, schema_contract: dict[str, Any] | None = None) ->
         "status": "ok",
         "files_inventoried": len(inventory),
         "inventory": inventory,
+        "excluded_paths": excluded_paths,
         "potentially_missing_referenced_documents": missing_docs,
         "referenced_document_checks": ref_checks,
         "scanned_pages_requiring_llm_vision": scanned_alerts,
