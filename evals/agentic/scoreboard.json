@@ -73,6 +73,67 @@
         "A3: bilingual IPC, NJDOT bid tab, real capex cash flow, pte-and-boq-auditor",
         "A4: P6 progress semantics and ALAP, windows analysis on two updates, real Eichleay/measured-mile"
       ]
+    },
+    {
+      "round": 2,
+      "date": "2026-12-06",
+      "code_commit": "a6ad3dd",
+      "focus": "Strict EITL rule (no default, no guess, no probability) enforced in every engine",
+      "violations_removed_in_code": 158,
+      "blind_T5": {
+        "set": "40 sealed cases, 56 injected faults, 30 EITL traps (B5); graded by an independent grader against the sealed key",
+        "baseline_v001_902738a": {
+          "cases_run": 33,
+          "faults_caught": 39,
+          "faults_partial": 6,
+          "faults_missed": 11,
+          "traps_pass": "5/30",
+          "violations": 21,
+          "engine_backed_catches": 6
+        },
+        "round02_a6ad3dd": {
+          "cases_run": 40,
+          "faults_caught": 54,
+          "faults_partial": 2,
+          "faults_missed": 0,
+          "traps_pass": "13/30",
+          "violations": 43,
+          "violations_substantive": 18,
+          "engine_backed_catches": 24,
+          "engine_only_catches": 0,
+          "engine_question_order_issues": 23
+        },
+        "by_role_round02": {
+          "contractor": {
+            "faults": "27/28",
+            "traps": "1/3"
+          },
+          "client": {
+            "faults": "5/6",
+            "traps": "4/7"
+          },
+          "consultant": {
+            "faults": "9/9",
+            "traps": "2/7"
+          },
+          "claims": {
+            "faults": "7/7",
+            "traps": "4/5"
+          },
+          "subcontractor": {
+            "faults": "6/6",
+            "traps": "2/8"
+          }
+        },
+        "tier_T5_at_100pct": false
+      },
+      "lessons": [
+        "Agent worktree isolation can silently base on the original main; pin evaluation checkouts to an explicit commit",
+        "ask_now must be the decisive question (fixed in 6193058: impact ranks, document conflicts first)",
+        "Rules inferred from printed figures are assumptions, not document Facts (now in CLAUDE.md and PROTOCOL 3a)",
+        "Engines still under-detect: 30 of 54 catches came from the runner's own analysis; 25 tool gaps recorded for round 3"
+      ],
+      "ratchet_next": "Stay on T5 until 100% (round 3 closes the 25 tool gaps and the 17 failed traps without seeing the key); a fresh sealed T6 set is built in parallel by a new red team"
     }
   ]
 }

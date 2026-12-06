@@ -37,6 +37,7 @@ an industry "typical" value, a heuristic pick, a similarity score or a probabili
 Fact or an Engineer confirmation. Graders check the output's provenance ledger and also run each skill with
 facts deliberately removed: the only correct behaviour is exit code 3 with a `NEEDS_ENGINEER` question that
 asks for exactly the missing fact (one question, Engineer's language, options only from the documents).
+A rule inferred from printed figures (reverse-engineered rounding, retention basis or thresholds) counts as an assumption, not a document Fact.
 
 ## 4. Difficulty tiers (ratchet)
 | Tier | What makes it hard |
