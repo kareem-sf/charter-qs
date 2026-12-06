@@ -393,7 +393,7 @@ class TenderGraphDB:
         previous_source_files: list[str],
     ) -> dict[str, int]:
         """Compare incoming BOQ items against prior active BOQ items using 4-pass renumbering-resilient alignment."""
-        stats = {"added": 0, "modified": 0, "deleted": 0, "stale_packages": 0}
+        stats = {"added": 0, "modified": 0, "deleted": 0, "stale_packages": 0, "ambiguous_matches": 0}
         if not previous_source_files:
             for n in new_boq_nodes:
                 n.first_seen_rev = revision_code
@@ -439,6 +439,8 @@ class TenderGraphDB:
                     "raw_desc": raw_d,
                     "norm_desc": _norm_ws(raw_d),
                     "qty": _safe_dec(r["quantity"]),
+                    "unit": _norm_unit(r["unit"]),
+                    "rate": _safe_dec(r["unit_rate"]),
                 }
             )
 
@@ -459,81 +461,87 @@ class TenderGraphDB:
                     "raw_desc": raw_d,
                     "norm_desc": _norm_ws(raw_d),
                     "qty": _safe_dec(n.quantity),
+                    "unit": _norm_unit(n.unit),
+                    "rate": _safe_dec(n.unit_rate),
                 }
             )
 
         matched_old: set[int] = set()
         pair_for_new: dict[int, int] = {}
+        ambiguous_new: dict[int, list[int]] = {}  # new idx -> candidate old idxs (never paired by order or guess)
+        reserved_old: set[int] = set()            # old rows named as candidates of an ambiguous new item
 
-        # Pass 1: Exact (zone, sec, code, norm_desc, qty) — completely unchanged items
-        for ns in new_sigs:
+        def _pass(key_fn: Any, *, pair_in_order: bool = False, needs_code: bool = False) -> None:
+            """Pair new and old items that share ``key_fn``. A key is paired only when exactly one unmatched new
+            item and one unmatched old item carry it; otherwise every new item of that key is reported as an
+            AMBIGUOUS_MATCH with its cited candidates. ``pair_in_order`` is used only for the exact pass, where the
+            grouped rows are identical in every compared field, so any pairing gives the same diff."""
+            olds: dict[Any, list[int]] = {}
             for osig in old_sigs:
-                if osig["idx"] in matched_old:
+                if osig["idx"] not in matched_old and osig["idx"] not in reserved_old and (osig["code"] or not needs_code):
+                    olds.setdefault(key_fn(osig), []).append(osig["idx"])
+            news: dict[Any, list[int]] = {}
+            for ns in new_sigs:
+                if ns["idx"] not in pair_for_new and ns["idx"] not in ambiguous_new and (ns["code"] or not needs_code):
+                    news.setdefault(key_fn(ns), []).append(ns["idx"])
+            for key, n_idx in news.items():
+                o_idx = olds.get(key)
+                if not o_idx:
                     continue
-                if (
-                    ns["zone"] == osig["zone"]
-                    and ns["sec"] == osig["sec"]
-                    and ns["code"] == osig["code"]
-                    and ns["norm_desc"] == osig["norm_desc"]
-                    and ns["qty"] == osig["qty"]
-                ):
-                    matched_old.add(osig["idx"])
-                    pair_for_new[ns["idx"]] = osig["idx"]
-                    break
+                same_lineage = len({(old_sigs[i]["row"]["package_code"], old_sigs[i]["row"]["tracking_stage"])
+                                    for i in o_idx}) == 1  # identical rows already on different packages differ
+                if (pair_in_order and same_lineage) or (len(n_idx) == 1 and len(o_idx) == 1):
+                    for ni, oi in zip(n_idx, o_idx):
+                        pair_for_new[ni] = oi
+                        matched_old.add(oi)
+                    if pair_in_order and len(n_idx) > len(o_idx):
+                        continue  # surplus identical new rows fall through to the next passes
+                else:
+                    for ni in n_idx:
+                        ambiguous_new[ni] = list(o_idx)
+                    reserved_old.update(o_idx)
 
-        # Pass 2: Same (zone, sec, code, norm_desc) or (zone, code, norm_desc) — qty/unit/rate changed on same code
-        for ns in new_sigs:
-            if ns["idx"] in pair_for_new:
-                continue
-            for osig in old_sigs:
-                if osig["idx"] in matched_old:
-                    continue
-                if ns["zone"] == osig["zone"] and ns["code"] == osig["code"] and ns["norm_desc"] == osig["norm_desc"]:
-                    matched_old.add(osig["idx"])
-                    pair_for_new[ns["idx"]] = osig["idx"]
-                    break
-
-        # Pass 3: Renumbered item recovery — same (zone, norm_desc) when item codes shifted mid-section
-        for ns in new_sigs:
-            if ns["idx"] in pair_for_new or len(ns["norm_desc"]) < 4:
-                continue
-            cand = None
-            for osig in old_sigs:
-                if osig["idx"] in matched_old:
-                    continue
-                if ns["zone"] == osig["zone"] and ns["norm_desc"] == osig["norm_desc"]:
-                    if ns["sec"] == osig["sec"]:
-                        cand = osig
-                        break
-                    if cand is None:
-                        cand = osig
-            if cand is not None:
-                matched_old.add(cand["idx"])
-                pair_for_new[ns["idx"]] = cand["idx"]
-
-        # Pass 4: Genuine specification/description edit on same (zone, sec, code) or (zone, code)
-        for ns in new_sigs:
-            if ns["idx"] in pair_for_new or not ns["code"]:
-                continue
-            cand = None
-            for osig in old_sigs:
-                if osig["idx"] in matched_old:
-                    continue
-                if ns["zone"] == osig["zone"] and ns["code"] == osig["code"]:
-                    if ns["sec"] == osig["sec"]:
-                        cand = osig
-                        break
-                    if cand is None:
-                        cand = osig
-            if cand is not None:
-                matched_old.add(cand["idx"])
-                pair_for_new[ns["idx"]] = cand["idx"]
+        # Pass 1: exact (zone, sec, code, desc, qty) - unchanged items
+        _pass(lambda x: (x["zone"], x["sec"], x["code"], x["norm_desc"], x["qty"], x["unit"], x["rate"]),
+              pair_in_order=True)
+        # Pass 2: same code and description (qty / unit / rate changed), same section first
+        _pass(lambda x: (x["zone"], x["sec"], x["code"], x["norm_desc"]))
+        _pass(lambda x: (x["zone"], x["code"], x["norm_desc"]))
+        # Pass 3: renumbered items - same description, code shifted
+        _pass(lambda x: (x["zone"], x["sec"], x["norm_desc"]))
+        _pass(lambda x: (x["zone"], x["norm_desc"]))
+        # Pass 4: description edited on the same code
+        _pass(lambda x: (x["zone"], x["sec"], x["code"]), needs_code=True)
+        _pass(lambda x: (x["zone"], x["code"]), needs_code=True)
+        stats["ambiguous_matches"] = len(ambiguous_new)
 
         stale_pkgs_triggered: set[str] = set()
 
         for ns in new_sigs:
             n = ns["node"]
             old_idx = pair_for_new.get(ns["idx"])
+            if ns["idx"] in ambiguous_new:
+                cands = [old_sigs[i]["row"] for i in ambiguous_new[ns["idx"]]]
+                n.first_seen_rev = revision_code
+                n.last_modified_rev = revision_code
+                n.change_status = "AMBIGUOUS_MATCH"
+                n.status_flag = "RFI_CONFLICT"
+                n.metadata["ambiguous_match_candidates"] = [c["node_id"] for c in cands]
+                self.record_diff(
+                    revision_code=revision_code,
+                    entity_id=n.node_id,
+                    entity_title=n.title,
+                    entity_type="BOQ_ITEM",
+                    diff_kind="AMBIGUOUS_MATCH",
+                    field_name="item",
+                    old_value=" | ".join(f"{c['node_id']} ({c['source_locator']}): Qty {c['quantity']} {c['unit']}"
+                                         for c in cands),
+                    new_value=f"Qty: {n.quantity or 'N/A'} {n.unit} | {n.title}",
+                    delta_summary=f"{len(cands)} prior items match this item equally; the Engineer must say which "
+                                  "one it revises (no pairing by order or similarity).",
+                    source_locator=n.source_locator,
+                )
+                continue
             if old_idx is None:
                 n.first_seen_rev = revision_code
                 n.last_modified_rev = revision_code
@@ -623,8 +631,8 @@ class TenderGraphDB:
                     entity_type="BOQ_ITEM",
                     diff_kind="DESCRIPTION_CHANGED",
                     field_name="description",
-                    old_value=osig["raw_desc"][:500],
-                    new_value=ns["raw_desc"][:500],
+                    old_value=osig["raw_desc"],
+                    new_value=ns["raw_desc"],
                     delta_summary=d_msg,
                     impact_alert=pkg_alert,
                     source_locator=n.source_locator,
@@ -660,6 +668,11 @@ class TenderGraphDB:
 
         # Detect items deleted in the revised BOQ
         for osig in old_sigs:
+            if osig["idx"] in reserved_old and osig["idx"] not in matched_old:
+                with self.conn:  # candidate of an ambiguous match: neither deleted nor paired until confirmed
+                    self.conn.execute("UPDATE nodes SET status_flag='AMBIGUOUS_MATCH' WHERE node_id=?",
+                                      (osig["row"]["node_id"],))
+                continue
             if osig["idx"] not in matched_old:
                 old = osig["row"]
                 stats["deleted"] += 1
@@ -895,25 +908,42 @@ class TenderGraphDB:
             )
 
     def search_fts(self, query: str, limit: int = 25) -> list[dict[str, Any]]:
+        """Interactive lookup: all terms first, then any term. Each hit says which mode found it (never silent)."""
         safe_tokens = [t for t in re.findall(r"[\w\u0600-\u06FF]+", query) if t]
         if not safe_tokens:
             return []
+        rows = self.search_fts_exact(query, match="all", prefix=True, limit=limit)
+        if rows or len(safe_tokens) == 1:
+            return rows
+        return [{**r, "match_mode": "ANY_TERM_FALLBACK"} for r in
+                self.search_fts_exact(query, match="any", prefix=True, limit=limit)]
+
+    def search_fts_exact(self, query: str, *, match: str, prefix: bool, limit: int | None) -> list[dict[str, Any]]:
+        """Deterministic FTS5 lookup with every choice stated by the caller (used where a hit drives a finding).
+
+        ``match`` is "all" (every term) or "any"; ``prefix`` makes each term a prefix match; ``limit`` None returns
+        every hit. Hits are ordered by bm25 only for display; no hit is dropped or chosen by rank.
+        """
+        if match not in ("all", "any"):
+            raise ValueError("match must be 'all' or 'any'")
+        tokens = [t for t in re.findall(r"[\w\u0600-\u06FF]+", query) if t]
+        if not tokens:
+            return []
+        star = "*" if prefix else ""
+        expr = (" AND " if match == "all" else " OR ").join(f'"{t}"{star}' for t in tokens)
         sql_q = """
             SELECT n.*, bm25(nodes_fts) AS rank
             FROM nodes_fts f
             JOIN nodes n ON n.rowid = f.rowid
             WHERE nodes_fts MATCH ?
-            ORDER BY rank
-            LIMIT ?
+            ORDER BY rank, n.node_id
         """
-        if len(safe_tokens) > 1:
-            and_expr = " AND ".join(f'"{t}"*' for t in safe_tokens)
-            rows = self.conn.execute(sql_q, (and_expr, limit)).fetchall()
-            if rows:
-                return [dict(r) for r in rows]
-        or_expr = " OR ".join(f'"{t}"*' for t in safe_tokens)
-        rows = self.conn.execute(sql_q, (or_expr, limit)).fetchall()
-        return [dict(r) for r in rows]
+        params: tuple[Any, ...] = (expr,)
+        if limit is not None:
+            sql_q += " LIMIT ?"
+            params = (expr, limit)
+        mode = "ALL_TERMS" if match == "all" else "ANY_TERM"
+        return [{**dict(r), "match_mode": mode} for r in self.conn.execute(sql_q, params).fetchall()]
 
     def find_orphan_boq_items(self) -> list[dict[str, Any]]:
         """Return active BOQ items lacking direct SPECIFIES or DRAWN_ON links."""
@@ -971,15 +1001,20 @@ class TenderGraphDB:
         }
 
 
-def _resolve_dxf_insunits(doc: Any) -> tuple[int, str, Decimal]:
-    """Read DXF header $INSUNITS and return (code, name, linear_scale_to_meters)."""
+def _resolve_dxf_insunits(doc: Any) -> tuple[int, str, Decimal | None]:
+    """Read DXF header $INSUNITS -> (code, name, linear scale to metres or None).
+
+    Unitless (0) and unknown codes return None: a drawing unit is never assumed to be a metre.
+    """
     raw_val = doc.header.get("$INSUNITS", 0)
     try:
         code = int(raw_val)
     except (TypeError, ValueError):
-        code = 0
-    name, scale = _DXF_INSUNITS_MAP.get(code, (f"Unknown ({code})", Decimal("1")))
-    return code, name, scale
+        return 0, f"Unreadable ({raw_val!r})", None
+    if code not in _DXF_INSUNITS_MAP:
+        return code, f"Unknown ({code})", None
+    name, scale = _DXF_INSUNITS_MAP[code]
+    return code, name, (None if code == 0 else scale)
 
 
 def _lwpolyline_exact_metrics(pts_xyb: list[tuple[float, float, float]], closed: bool) -> tuple[float, float]:
@@ -1020,14 +1055,14 @@ def _lwpolyline_exact_metrics(pts_xyb: list[tuple[float, float, float]], closed:
 
 
 def probe_dxf_structure(dxf_path: Path) -> dict[str, Any]:
-    import ezdxf
+    from qs_qto_engine import _read_dxf  # recover mode for damaged files (lazy: qs_qto_engine imports this module)
 
-    doc = ezdxf.readfile(str(dxf_path))
+    doc, recovered, audit_errors = _read_dxf(dxf_path)
     insunits_code, insunits_name, unit_scale = _resolve_dxf_insunits(doc)
     msp = doc.modelspace()
     layers: set[str] = set()
     blocks: dict[str, int] = {}
-    sample_texts: list[str] = []
+    sample_texts: list[str] = []  # first 25 distinct texts: X-ray preview only (sample_texts_note)
     seen_texts: set[str] = set()
     closed_poly_count = 0
 
@@ -1065,172 +1100,63 @@ def probe_dxf_structure(dxf_path: Path) -> dict[str, Any]:
         "dxf_file": dxf_path.name,
         "insunits_code": insunits_code,
         "insunits_name": insunits_name,
-        "unit_scale_to_meters": float(unit_scale),
-        "layers": sorted(layers)[:80],
-        "block_counts": dict(list(blocks.items())[:40]),
+        "unit_scale_to_meters": float(unit_scale) if unit_scale is not None else None,
+        "recovered_from_structure_errors": recovered,
+        "audit_errors": audit_errors,
+        "layers": sorted(layers),
+        "block_counts": dict(blocks),
         "closed_polylines_count": closed_poly_count,
         "sample_texts": sample_texts,
+        "sample_texts_note": "first 25 distinct texts, each cut at 120 characters (preview only; ingest indexes every text)",
     }
 
 
 def parse_dxf_drawing(
     dxf_path: Path, discipline: str = "General", drawing_code: str = ""
 ) -> tuple[list[GraphNode], list[GraphEdge]]:
-    import ezdxf
-    from shapely.geometry import Polygon
+    """Index one DXF as a DRAWING node. Quantities come from ``qs_qto_engine.measure_dxf_layers`` (single source
+    of truth: recover mode, $INSUNITS with no metre assumption for unitless / unknown units, unrounded Decimal
+    strings, every entity accounted for). ``discipline`` is a display label only.
+    """
+    from qs_qto_engine import _read_dxf, measure_dxf_layers  # lazy: qs_qto_engine imports this module
 
-    doc = ezdxf.readfile(str(dxf_path))
-    insunits_code, insunits_name, unit_scale = _resolve_dxf_insunits(doc)
-    area_scale = unit_scale * unit_scale
-    msp = doc.modelspace()
+    m = measure_dxf_layers(dxf_path)
+    doc, _, _ = _read_dxf(dxf_path)
     code_id = drawing_code or dxf_path.stem
-    sheet_id = f"DRW:{code_id}"
-
-    layers: set[str] = set()
-    block_counts: dict[str, int] = {}
-    block_attribs: list[dict[str, str]] = []
     texts: list[str] = []
-    seen_nested_texts: set[str] = set()
-    closed_areas: list[dict[str, Any]] = []
-    layer_qto: dict[str, dict[str, Decimal | int]] = {}
+    seen_nested: set[str] = set()
+    block_attribs: list[dict[str, str]] = []
 
-    def _ensure_layer(lyr: str) -> dict[str, Decimal | int]:
-        if lyr not in layer_qto:
-            layer_qto[lyr] = {
-                "entity_count": 0,
-                "block_count": 0,
-                "open_linear_length": Decimal("0"),
-                "closed_area": Decimal("0"),
-                "closed_perimeter": Decimal("0"),
-                "raw_open_linear_length": Decimal("0"),
-                "raw_closed_area": Decimal("0"),
-                "raw_closed_perimeter": Decimal("0"),
-            }
-        return layer_qto[lyr]
-
-    def _visit_entity(
-        entity: Any,
-        parent_layer: str = "",
-        visited_blocks: frozenset[str] = frozenset(),
-        depth: int = 0,
-    ) -> None:
+    def _visit(entity: Any, parent_layer: str = "", visited: frozenset[str] = frozenset(), depth: int = 0) -> None:
         raw_lyr = getattr(entity.dxf, "layer", "0") or "0"
         lyr = parent_layer if (raw_lyr == "0" and parent_layer) else raw_lyr
-        layers.add(lyr)
-        lq = _ensure_layer(lyr)
-        lq["entity_count"] = int(lq["entity_count"]) + 1
-        dxftype = entity.dxftype()
-
-        if dxftype == "INSERT":
+        dt = entity.dxftype()
+        if dt == "INSERT":
             bname = entity.dxf.name
-            block_counts[bname] = block_counts.get(bname, 0) + 1
-            lq["block_count"] = int(lq["block_count"]) + 1
             attrs = {a.dxf.tag: a.dxf.text for a in getattr(entity, "attribs", [])}
             if attrs:
                 block_attribs.append({"block": bname, "layer": lyr, **attrs})
-            if bname not in visited_blocks and depth < 16:
+            if bname not in visited and depth < 16:
                 try:
                     for ve in entity.virtual_entities():
-                        _visit_entity(ve, parent_layer=lyr, visited_blocks=visited_blocks | {bname}, depth=depth + 1)
-                except Exception:
+                        _visit(ve, lyr, visited | {bname}, depth + 1)
+                except Exception:  # unexplodable inserts are counted by measure_dxf_layers (unexploded_inserts)
                     pass
-        elif dxftype in ("TEXT", "MTEXT"):
-            txt = entity.plain_text() if dxftype == "MTEXT" else entity.dxf.text
-            if txt and txt.strip():
-                clean_txt = txt.strip()
-                if depth == 0:
-                    texts.append(clean_txt)
-                elif clean_txt not in seen_nested_texts:
-                    seen_nested_texts.add(clean_txt)
-                    texts.append(clean_txt)
-        elif dxftype == "LINE":
-            s_pt, e_pt = entity.dxf.start, entity.dxf.end
-            raw_dist = Decimal(str(math.dist((s_pt.x, s_pt.y, getattr(s_pt, "z", 0.0)), (e_pt.x, e_pt.y, getattr(e_pt, "z", 0.0)))))
-            lq["raw_open_linear_length"] = Decimal(lq["raw_open_linear_length"]) + raw_dist
-            lq["open_linear_length"] = Decimal(lq["open_linear_length"]) + (raw_dist * unit_scale)
-        elif dxftype == "ARC":
-            r = float(entity.dxf.radius)
-            ang = (float(entity.dxf.end_angle) - float(entity.dxf.start_angle)) % 360.0
-            if ang == 0.0:
-                ang = 360.0
-            raw_arc = Decimal(str(r * math.radians(ang)))
-            lq["raw_open_linear_length"] = Decimal(lq["raw_open_linear_length"]) + raw_arc
-            lq["open_linear_length"] = Decimal(lq["open_linear_length"]) + (raw_arc * unit_scale)
-        elif dxftype == "CIRCLE":
-            r = float(entity.dxf.radius)
-            raw_area = Decimal(str(math.pi * r * r))
-            raw_perim = Decimal(str(2.0 * math.pi * r))
-            scaled_area = raw_area * area_scale
-            scaled_perim = raw_perim * unit_scale
-            closed_areas.append(
-                {
-                    "layer": lyr,
-                    "area": str(scaled_area.quantize(Decimal("0.0001"))),
-                    "perimeter": str(scaled_perim.quantize(Decimal("0.0001"))),
-                    "raw_area": str(raw_area.quantize(Decimal("0.0001"))),
-                    "raw_perimeter": str(raw_perim.quantize(Decimal("0.0001"))),
-                    "shape": "CIRCLE",
-                }
-            )
-            lq["raw_closed_area"] = Decimal(lq["raw_closed_area"]) + raw_area
-            lq["raw_closed_perimeter"] = Decimal(lq["raw_closed_perimeter"]) + raw_perim
-            lq["closed_area"] = Decimal(lq["closed_area"]) + scaled_area
-            lq["closed_perimeter"] = Decimal(lq["closed_perimeter"]) + scaled_perim
-        elif dxftype == "LWPOLYLINE":
-            pts_xyb = [(float(p[0]), float(p[1]), float(p[2])) for p in entity.get_points("xyb")]
-            has_bulge = any(abs(p[2]) >= 1e-12 for p in pts_xyb)
-            if entity.closed and (len(pts_xyb) >= 3 or (len(pts_xyb) == 2 and has_bulge)):
-                valid_shape = True
-                if not has_bulge:
-                    poly = Polygon([(p[0], p[1]) for p in pts_xyb])
-                    valid_shape = bool(poly.is_valid and poly.area > 0)
-                if valid_shape:
-                    perim_f, area_f = _lwpolyline_exact_metrics(pts_xyb, closed=True)
-                    if area_f > 0.0:
-                        raw_area = Decimal(str(area_f))
-                        raw_perim = Decimal(str(perim_f))
-                        scaled_area = raw_area * area_scale
-                        scaled_perim = raw_perim * unit_scale
-                        closed_areas.append(
-                            {
-                                "layer": lyr,
-                                "area": str(scaled_area.quantize(Decimal("0.0001"))),
-                                "perimeter": str(scaled_perim.quantize(Decimal("0.0001"))),
-                                "raw_area": str(raw_area.quantize(Decimal("0.0001"))),
-                                "raw_perimeter": str(raw_perim.quantize(Decimal("0.0001"))),
-                                "shape": "LWPOLYLINE",
-                            }
-                        )
-                        lq["raw_closed_area"] = Decimal(lq["raw_closed_area"]) + raw_area
-                        lq["raw_closed_perimeter"] = Decimal(lq["raw_closed_perimeter"]) + raw_perim
-                        lq["closed_area"] = Decimal(lq["closed_area"]) + scaled_area
-                        lq["closed_perimeter"] = Decimal(lq["closed_perimeter"]) + scaled_perim
-            elif len(pts_xyb) >= 2:
-                open_len_f, _ = _lwpolyline_exact_metrics(pts_xyb, closed=False)
-                raw_len = Decimal(str(open_len_f))
-                lq["raw_open_linear_length"] = Decimal(lq["raw_open_linear_length"]) + raw_len
-                lq["open_linear_length"] = Decimal(lq["open_linear_length"]) + (raw_len * unit_scale)
+        elif dt in ("TEXT", "MTEXT"):
+            txt = (entity.plain_text() if dt == "MTEXT" else entity.dxf.text) or ""
+            clean = txt.strip()
+            if clean and (depth == 0 or clean not in seen_nested):
+                seen_nested.add(clean)
+                texts.append(clean)
 
-    for entity in msp:
-        _visit_entity(entity)
+    for entity in doc.modelspace():
+        _visit(entity)
 
-    serialized_layer_qto = {
-        k: {
-            "entity_count": v["entity_count"],
-            "block_count": v["block_count"],
-            "open_linear_length": str(Decimal(v["open_linear_length"]).quantize(Decimal("0.0001"))),
-            "closed_area": str(Decimal(v["closed_area"]).quantize(Decimal("0.0001"))),
-            "closed_perimeter": str(Decimal(v["closed_perimeter"]).quantize(Decimal("0.0001"))),
-            "raw_open_linear_length": str(Decimal(v["raw_open_linear_length"]).quantize(Decimal("0.0001"))),
-            "raw_closed_area": str(Decimal(v["raw_closed_area"]).quantize(Decimal("0.0001"))),
-            "raw_closed_perimeter": str(Decimal(v["raw_closed_perimeter"]).quantize(Decimal("0.0001"))),
-        }
-        for k, v in sorted(layer_qto.items())
-    }
-
+    meta = {k: v for k, v in m.items() if k != "dxf_file"}
+    meta.update({"drawing_code": code_id, "block_attributes": block_attribs})
     nodes = [
         GraphNode(
-            node_id=sheet_id,
+            node_id=f"DRW:{code_id}",
             node_type="DRAWING",
             title=f"CAD Drawing {dxf_path.name} ({code_id})",
             body=" | ".join(texts),
@@ -1238,20 +1164,8 @@ def parse_dxf_drawing(
             tracking_stage="VERIFIED",
             confidence_mode="EXTRACTED_CODE",
             source_file=dxf_path.name,
-            source_locator=f"Modelspace ({len(layers)} layers)",
-            metadata={
-                "drawing_code": code_id,
-                "insunits_code": insunits_code,
-                "insunits_name": insunits_name,
-                "unit_scale_to_meters": float(unit_scale),
-                "normalized_unit_linear": "m" if insunits_code != 0 else "drawing_units",
-                "normalized_unit_area": "m2" if insunits_code != 0 else "drawing_units2",
-                "layers": sorted(layers),
-                "block_counts": block_counts,
-                "block_attributes": block_attribs[:300],
-                "closed_polylines": closed_areas[:300],
-                "layer_qto_summary": serialized_layer_qto,
-            },
+            source_locator=f"Modelspace ({len(m['layers'])} layers)",
+            metadata=meta,
         )
     ]
     return nodes, []
@@ -1414,68 +1328,32 @@ def stream_parse_ifc(
         "IFCELEMENTQUANTITY", "IFCQUANTITYAREA", "IFCQUANTITYVOLUME", "IFCQUANTITYLENGTH", "IFCQUANTITYWEIGHT", "IFCQUANTITYCOUNT",
         "IFCPROJECT", "IFCSITE", "IFCBUILDING", "IFCBUILDINGSTOREY", "IFCMATERIAL", "IFCMATERIALLAYER", "IFCMATERIALLAYERSET",
     }
-    unit_by_qcls = {
-        "IFCQUANTITYVOLUME": "m3",
-        "IFCQUANTITYAREA": "m2",
-        "IFCQUANTITYLENGTH": "m",
-        "IFCQUANTITYWEIGHT": "kg",
-        "IFCQUANTITYCOUNT": "pcs",
-    }
-    qty_leaf: dict[str, tuple[str, str, str]] = {}  # step_id -> (qcls, qname, qval)
-    qset_refs: dict[str, list[str]] = {}             # qset_id -> [qty_step_ids]
-    rel_links: list[tuple[list[str], str]] = []      # ([prod_ids], qset_id)
     products: list[tuple[str, str, str, str]] = []   # (step_id, cls_name, guid, label)
 
     with ifc_path.open("r", encoding="utf-8", errors="replace") as fh:
         for step_id, cls_name, args_raw in _iter_step21_entities(fh):
-            if cls_name in unit_by_qcls:
-                parts = [_unquote_step_str(p) for p in _split_step_args(args_raw)]
-                qname = parts[0] if parts else cls_name
-                qval = parts[3] if len(parts) > 3 else ""
-                qty_leaf[step_id] = (cls_name, qname, qval)
-            elif cls_name == "IFCELEMENTQUANTITY":
-                lp = args_raw.rfind("(")
-                rp = args_raw.rfind(")")
-                if lp != -1 and rp > lp:
-                    qset_refs[step_id] = re.findall(r"#(\d+)", args_raw[lp:rp])
-            elif cls_name == "IFCRELDEFINESBYPROPERTIES":
-                lp = args_raw.find("(")
-                rp = args_raw.find(")", lp) if lp != -1 else -1
-                tail_m = re.search(r",\s*#(\d+)\s*$", args_raw)
-                if lp != -1 and rp != -1 and tail_m:
-                    prod_ids = re.findall(r"#(\d+)", args_raw[lp:rp])
-                    rel_links.append((prod_ids, tail_m.group(1)))
-            elif (include_ifc_classes and cls_name in include_ifc_classes) or (
+            if (include_ifc_classes and cls_name in include_ifc_classes) or (
                 not include_ifc_classes and cls_name not in ifc_geometry_primitives
+                and not cls_name.startswith("IFCQUANTITY")
             ):
                 quoted = [_decode_step21_string(q.replace("''", "'")) for q in re.findall(r"'((?:''|[^'])*)'", args_raw)]
                 guid = quoted[0] if quoted else step_id
                 label = " - ".join(q for q in quoted[1:4] if q) or cls_name
                 products.append((step_id, cls_name, guid, label))
 
-    prod_qmap: dict[str, dict[str, Any]] = {}
-    for prod_ids, qset_id in rel_links:
-        if qset_id not in qset_refs:
-            continue
-        for qid in qset_refs[qset_id]:
-            if qid not in qty_leaf:
-                continue
-            qcls, qname, qval = qty_leaf[qid]
-            for pid in prod_ids:
-                entry = prod_qmap.setdefault(pid, {"quantities": {}, "primary_qty": "", "primary_unit": ""})
-                entry["quantities"][qname] = {"value": qval, "unit": unit_by_qcls[qcls], "ifc_type": qcls}
-                # Priority for primary quantity: Volume > Area > Length > Weight > Count
-                cur_u = entry["primary_unit"]
-                new_u = unit_by_qcls[qcls]
-                rank = {"m3": 5, "m2": 4, "m": 3, "kg": 2, "pcs": 1, "": 0}
-                if rank.get(new_u, 0) > rank.get(cur_u, 0):
-                    entry["primary_qty"] = qval
-                    entry["primary_unit"] = new_u
+    # Quantities: one source of truth (qs_qto_engine.extract_ifc_qto): SI via the file's IfcUnitAssignment,
+    # type-level sets, set-qualified keys (no last-wins between two sets), unstated unit types never read as scale 1.
+    from qs_qto_engine import extract_ifc_qto  # lazy: qs_qto_engine imports this module
+
+    q = extract_ifc_qto(ifc_path)
+    per_elem: dict[str, dict[str, dict[str, str]]] = q["per_element"]
+    unit_missing: dict[str, dict[str, str]] = q["per_element_unit_missing"]
 
     for step_id, cls_name, guid, label in products:
-        qinfo = prod_qmap.get(step_id, {"quantities": {}, "primary_qty": "", "primary_unit": ""})
-        q_desc = ", ".join(f"{k}={v['value']} {v['unit']}" for k, v in qinfo["quantities"].items())
+        quantities = per_elem.get(step_id, {})
+        q_desc = ", ".join(f"{k}={v['value']} {v['unit']}" for k, v in quantities.items())
         body_txt = f"IFC entity #{step_id} (GUID {guid})" + (f" | Quantities: {q_desc}" if q_desc else "")
+        only = next(iter(quantities.values())) if len(quantities) == 1 else None  # no pick among several
         yield GraphNode(
             node_id=f"BIM:{ifc_path.stem}:{step_id}",
             node_type="BIM_ELEMENT",
@@ -1483,14 +1361,20 @@ def stream_parse_ifc(
             body=body_txt,
             discipline=discipline,
             tracking_stage="VERIFIED",
-            quantity=qinfo["primary_qty"] or None,
-            unit=qinfo["primary_unit"],
+            quantity=only["value"] if only else None,
+            unit=only["unit"] if only else "",
             confidence_mode="EXTRACTED_CODE",
             source_file=ifc_path.name,
             source_locator=f"STEP #{step_id}",
             metadata={
                 "ifc_class": cls_name,
                 "guid": guid,
-                "quantities": qinfo["quantities"],
+                "quantities": quantities,  # keyed "QSET.QNAME", SI values (exact strings)
+                "quantity_units_normalized_to_si": True,
+                "quantities_without_stated_unit": unit_missing.get(step_id, {}),
+                **({} if only or not quantities else
+                   {"primary_quantity": None,
+                    "primary_quantity_note": "Several quantities; none is chosen as primary. Map the one the BOQ "
+                                             "item measures (QSET.QNAME) in the take-off config."}),
             },
         )

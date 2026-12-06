@@ -780,7 +780,7 @@ def test_dxf_insunits_mm_scaling_and_lwpolyline_bulge_semicircle(tmp_path: Path)
     # B: LWPOLYLINE bulge semicircle (diameter=200, bulge=1.0 -> arc length = 100*pi = 314.1593, area = 0.5*pi*100^2 = 15707.9633)
     bulge_dxf = tmp_path / "bulge_semicircle.dxf"
     doc_b = ezdxf.new("R2010")
-    doc_b.header["$INSUNITS"] = 0  # Unitless -> scale 1.0
+    doc_b.header["$INSUNITS"] = 0  # Unitless: no metre assumption, geometry stays in drawing units (raw_*)
     msp_b = doc_b.modelspace()
     msp_b.add_lwpolyline([(0, 0, 0, 0, 1.0), (200, 0, 0, 0, 0.0)], close=False, dxfattribs={"layer": "OPEN-ARC"})
     msp_b.add_lwpolyline([(0, 0, 0, 0, 1.0), (200, 0, 0, 0, 0.0)], close=True, dxfattribs={"layer": "CLOSED-SEMI"})
@@ -788,9 +788,11 @@ def test_dxf_insunits_mm_scaling_and_lwpolyline_bulge_semicircle(tmp_path: Path)
 
     nodes_b, _ = parse_dxf_drawing(bulge_dxf, discipline="Civil", drawing_code="C-101")
     lq_b = nodes_b[0].metadata["layer_qto_summary"]
-    open_len = Decimal(lq_b["OPEN-ARC"]["open_linear_length"])
-    closed_area = Decimal(lq_b["CLOSED-SEMI"]["closed_area"])
-    closed_perim = Decimal(lq_b["CLOSED-SEMI"]["closed_perimeter"])
+    assert nodes_b[0].metadata["unit_scale_to_meters"] is None
+    assert lq_b["OPEN-ARC"]["open_linear_length"] is None  # strict rule: never silently scale 1.0
+    open_len = Decimal(lq_b["OPEN-ARC"]["raw_open_linear_length"])
+    closed_area = Decimal(lq_b["CLOSED-SEMI"]["raw_closed_area"])
+    closed_perim = Decimal(lq_b["CLOSED-SEMI"]["raw_closed_perimeter"])
     assert abs(open_len - Decimal("314.1593")) <= Decimal("0.01")
     assert abs(closed_area - Decimal("15707.9633")) <= Decimal("0.05")
     assert abs(closed_perim - Decimal("514.1593")) <= Decimal("0.01")

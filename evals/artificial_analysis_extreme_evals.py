@@ -390,9 +390,9 @@ def run_extreme_suite(web_linter_script: Path | None = None) -> dict[str, Any]:
             "4_Pathological_Addendum_State",
             "E5_Renumber_Onto_Deleted_Code_&_Reinstate_Chain",
             "Survives 4-stage REV-00..REV-03 chain where surviving item shifts onto dead M-04 code deleted in REV-01 (0 ghost collisions: R1=1 mod/1 del, R2=1 add/0 mod/0 del, R3=1 add/1 unit mod)",
-            s_r1 == {"added": 0, "modified": 1, "deleted": 1, "stale_packages": 1}
-            and s_r2 == {"added": 1, "modified": 0, "deleted": 0, "stale_packages": 0}
-            and s_r3 == {"added": 1, "modified": 1, "deleted": 0, "stale_packages": 1}
+            s_r1 == {"added": 0, "modified": 1, "deleted": 1, "stale_packages": 1, "ambiguous_matches": 0}
+            and s_r2 == {"added": 1, "modified": 0, "deleted": 0, "stale_packages": 0, "ambiguous_matches": 0}
+            and s_r3 == {"added": 1, "modified": 1, "deleted": 0, "stale_packages": 1, "ambiguous_matches": 0}
             and active_cnt5 == 5
             and del_cnt5 == 1,
             f"R1={s_r1}, R2={s_r2}, R3={s_r3}, active={active_cnt5}, deleted_history={del_cnt5}",
@@ -465,7 +465,7 @@ def run_extreme_suite(web_linter_script: Path | None = None) -> dict[str, Any]:
 
         d_nodes, _ = parse_dxf_drawing(dxf_p, discipline="Waterproofing", drawing_code="WP-B1-01")
         d_meta = d_nodes[0].metadata
-        cad_area = sum((Decimal(str(p["area"])) for p in d_meta.get("closed_polylines", [])), Decimal("0"))
+        cad_area = Decimal(d_meta["layer_qto_summary"]["A-WATERPROOF-MEMB"]["closed_area"])
         boq_wp_qty = Decimal("980.00")
         variance_pct = abs(cad_area - boq_wp_qty) / boq_wp_qty * Decimal("100")
 

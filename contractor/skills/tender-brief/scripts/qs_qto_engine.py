@@ -160,7 +160,10 @@ def read_ifc_project_units(ifc_path: Path) -> dict[str, dict[str, str]]:
 
 
 def normalize_bim_node_quantities(nodes: list[Any], units: dict[str, dict[str, str]]) -> int:
-    """Rescale ``stream_parse_ifc`` node quantities (raw project units, labelled m / m2 / m3 / kg) to true SI.
+    """Legacy helper: rescale raw-unit BIM node quantities (labelled m / m2 / m3 / kg) to true SI.
+
+    ``stream_parse_ifc`` now returns SI values from ``extract_ifc_qto`` directly, so ingest no longer calls this
+    (calling it on those nodes would scale twice). Kept for callers holding raw-unit nodes.
 
     Returns the number of quantity values changed. Nodes are edited in place (metadata + primary quantity).
     """
@@ -302,6 +305,8 @@ def extract_ifc_qto(ifc_path: Path, *, confirmed_unit_scales: dict[str, Decimal]
     # ---- per occurrence: {(qset, qname): (si_label, value)}, occurrence sets override type sets ----
     per_elem: dict[str, dict[tuple[str, str], tuple[str, Decimal]]] = {}
 
+    per_elem_unit_missing: dict[str, dict[str, str]] = {}  # eid -> {"QSET.QNAME": unit type the file omits}
+
     def _attach(eid: str, qset_id: str, from_type: bool) -> None:
         qs = qsets.get(qset_id)
         if not qs:
@@ -314,6 +319,7 @@ def extract_ifc_qto(ifc_path: Path, *, confirmed_unit_scales: dict[str, Decimal]
                 ut = _QTY_KIND[leaf[0]][0]
                 if ut and ut not in scale_by_type:
                     unit_missing_by_key[(products[eid], f"{qs[0]}.{leaf[1]}".upper())] = ut
+                    per_elem_unit_missing.setdefault(eid, {})[f"{qs[0]}.{leaf[1]}"] = ut
             if not leaf or v is None:
                 continue
             key = (qs[0], leaf[1])
@@ -395,6 +401,10 @@ def extract_ifc_qto(ifc_path: Path, *, confirmed_unit_scales: dict[str, Decimal]
         "length_quantity_median_m": str(sorted(lengths)[len(lengths) // 2]) if lengths else None,
         "missing_unit_types": dict(missing_unit_types),
         "unit_missing_by_key": unit_missing_by_key,
+        # STEP id -> {"QSET.QNAME": {"value": exact SI string, "unit": SI label}} (occurrence sets override type sets)
+        "per_element": {eid: {f"{qs}.{qn}": {"value": str(v), "unit": lab} for (qs, qn), (lab, v) in st.items()}
+                        for eid, st in per_elem.items()},
+        "per_element_unit_missing": per_elem_unit_missing,
     }
 
 
@@ -470,7 +480,7 @@ def _read_dxf(dxf_path: Path) -> tuple[Any, bool, list[str]]:
                 f"DXF '{dxf_path.name}' is structurally damaged and unreadable even in recover mode "
                 f"({strict_err}; {rec_err}). Ask the Engineer for a clean DXF re-export."
             ) from rec_err
-        return doc, True, [str(e.message)[:160] for e in auditor.errors[:20]]
+        return doc, True, [str(e.message) for e in auditor.errors]  # every audit error, untruncated
 
 
 def _shoelace(pts: list[tuple[float, float]]) -> float:

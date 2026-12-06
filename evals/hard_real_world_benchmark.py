@@ -607,10 +607,10 @@ def run_hard_evals() -> dict[str, object]:
         probes_f.write_text(
             json.dumps(
                 {
-                    "precedence_fts_queries": ["Model Preambles JBCC agreement"],
+                    "precedence_fts_queries": [{"fts_query": "Model Preambles JBCC agreement", "match": "any", "prefix": True}],
                     "missing_document_probes": [
                         {
-                            "fts_query": "soils investigation annexed report",
+                            "fts_query": "soils investigation annexed report", "match": "any", "prefix": True,
                             "expected_file_tokens": ["soil", "geotech"],
                             "document_label": "Annexed Geotechnical / Soils Investigation Report",
                         }
@@ -1013,7 +1013,7 @@ def run_hard_evals() -> dict[str, object]:
                 {
                     "missing_document_probes": [
                         {
-                            "fts_query": "Rapport Hydrogéologique Annexe",
+                            "fts_query": "Rapport Hydrogéologique Annexe", "match": "any", "prefix": True,
                             "expected_file_tokens": ["hydrogeo"],
                             "document_label": "Rapport Hydrogéologique Annexe 7",
                         }

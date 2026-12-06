@@ -342,62 +342,43 @@ def test_tender_brief_audit_and_zero_assumption_gonogo(
 
 def test_rfi_price_leak_guard_and_dual_logs(tmp_path: Path) -> None:
     rfi_script = SKILLS_DIR / "tender-rfi-hunter" / "scripts" / "export_rfi_logs.py"
+    eng = {"type": "engineer", "question": "Disposition?", "answer": "As triaged", "confirmed_at": "2026-12-06T09:00:00Z"}
+    est = {"type": "document", "file": "Internal_Estimate.xlsx", "locator": "Risk!C12"}
 
-    # 1. Must block Consultant RFI lacking agent_zero_leak_certified or leaking exposure number (exit 4)
+    # 1. Must block a Consultant RFI that carries a blocked commercial term (exit 4)
     leaky = tmp_path / "leaky_rfi.json"
-    leaky.write_text(
-        json.dumps(
-            {
-                "confidential_terms_to_block": ["profit margin"],
-                "findings": [
-                    {
-                        "id": "F-01",
-                        "eitl_disposition": "SEND_RFI",
-                        "agent_zero_leak_certified": True,
-                        "discipline": "Arch",
-                        "neutral_consultant_query": "Please confirm mineral fiber because it gives us higher profit margin.",
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
+    leaky.write_text(json.dumps({
+        "confidential_terms_to_block": ["profit margin"],
+        "findings": [{"id": "F-01", "eitl_disposition": {"value": "SEND_RFI", "source": eng},
+                      "agent_zero_leak_certified": True, "discipline": "Arch",
+                      "neutral_consultant_query": "Please confirm mineral fiber because it gives us higher profit margin."}],
+    }), encoding="utf-8")
     run_cli(rfi_script, ["--input-json", str(leaky), "--out-dir", str(tmp_path / "out1")], expect_code=4)
 
+    findings = [
+        {"id": "F-01", "eitl_disposition": {"value": "SEND_RFI", "source": eng}, "agent_zero_leak_certified": True,
+         "discipline": "Architectural", "doc_a_ref": "BOQ Item 01.01", "doc_b_ref": "Finish Schedule A-801",
+         "neutral_consultant_query": "Please confirm whether ceiling tile thickness is 15mm or 19mm per Section 09 51 00.",
+         "estimated_cost_exposure": {"value": 18500, "source": est},
+         "fallback_pricing_assumption": "Priced as 19mm acoustic tile pending reply.", "severity": "HIGH"},
+        {"id": "F-02", "eitl_disposition": {"value": "INTERNAL_NOTE", "source": eng}, "discipline": "MEP",
+         "internal_summary": "Ductwork weight understated vs layout; hold as internal variation note."},
+    ]
+    # 2. No default disposition: a finding without the Engineer's disposition stops the export (exit 3).
+    undecided = tmp_path / "undecided.json"
+    undecided.write_text(json.dumps({"findings": [findings[0], {k: v for k, v in findings[1].items()
+                                                                if k != "eitl_disposition"}]}), encoding="utf-8")
+    env = json.loads(run_cli(rfi_script, ["--input-json", str(undecided), "--out-dir", str(tmp_path / "u")],
+                             expect_code=3).stdout)
+    assert env["ask_now"]["field"] == "findings[F-02].eitl_disposition"
+
     clean = tmp_path / "clean_rfi.json"
-    clean.write_text(
-        json.dumps(
-            {
-                "findings": [
-                    {
-                        "id": "F-01",
-                        "eitl_disposition": "SEND_RFI",
-                        "agent_zero_leak_certified": True,
-                        "discipline": "Architectural",
-                        "doc_a_ref": "BOQ Item 01.01",
-                        "doc_b_ref": "Finish Schedule A-801",
-                        "neutral_consultant_query": "Please confirm whether ceiling tile thickness is 15mm or 19mm per Section 09 51 00.",
-                        "estimated_cost_exposure": 18500,
-                        "fallback_pricing_assumption": "Priced as 19mm acoustic tile pending reply.",
-                        "severity": "HIGH",
-                    },
-                    {
-                        "id": "F-02",
-                        "eitl_disposition": "INTERNAL_NOTE",
-                        "discipline": "MEP",
-                        "internal_summary": "Ductwork weight understated vs layout; hold as internal variation note.",
-                        "estimated_cost_exposure": 42000,
-                    },
-                ]
-            }
-        ),
-        encoding="utf-8",
-    )
+    clean.write_text(json.dumps({"findings": findings}), encoding="utf-8")
     out_dir = tmp_path / "rfi_out"
-    pr = run_cli(rfi_script, ["--input-json", str(clean), "--out-dir", str(out_dir)])
-    rr = json.loads(pr.stdout)
+    rr = json.loads(run_cli(rfi_script, ["--input-json", str(clean), "--out-dir", str(out_dir)]).stdout)
     assert rr["consultant_rfi_count"] == 1
     assert rr["total_findings_tracked"] == 2
+    assert rr["unquantified_findings"] == ["F-02"]  # blank exposure, never counted as 0
     assert rr["formula_verification"]["status"] == "ok"
 
 

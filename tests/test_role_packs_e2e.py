@@ -265,10 +265,13 @@ def test_bid_leveler_average_plug_rate_rounds_half_up_exactly(tmp_path: Path) ->
 
 
 def test_rfi_leak_guard_catches_reformatted_figures_and_rejects_text_exposure(tmp_path: Path) -> None:
+    eng = {"type": "engineer", "question": "Disposition?", "answer": "Send", "confirmed_at": "2026-12-06T09:00:00Z"}
+
     def finding(query: str, exposure: object) -> dict:
         return {"findings": [{
-            "id": "F-01", "eitl_disposition": "SEND_RFI", "agent_zero_leak_certified": True,
-            "discipline": "Civil", "neutral_consultant_query": query, "estimated_cost_exposure": exposure,
+            "id": "F-01", "eitl_disposition": {"value": "SEND_RFI", "source": eng}, "agent_zero_leak_certified": True,
+            "discipline": "Civil", "neutral_consultant_query": query,
+            "estimated_cost_exposure": {"value": exposure, "source": eng},
         }]}
 
     for i, q in enumerate([
@@ -285,6 +288,13 @@ def test_rfi_leak_guard_catches_reformatted_figures_and_rejects_text_exposure(tm
     assert ok["consultant_rfi_count"] == 1
     _cli(RFI, ["--input-json", str(_json(tmp_path, "nan.json", finding("Confirm pump duty.", "about a million"))),
                "--out-dir", str(tmp_path / "nan")], 3)
+    # No size threshold: a small exposure figure is guarded too.
+    _cli(RFI, ["--input-json", str(_json(tmp_path, "small.json", finding("Is the 85 allowance for signage enough?", "85"))),
+               "--out-dir", str(tmp_path / "small")], 4)
+    # A bare exposure (no source) is refused like any other un-sourced Fact.
+    bare = finding("Confirm pump duty.", "1,250,000")
+    bare["findings"][0]["estimated_cost_exposure"] = "1,250,000"
+    _cli(RFI, ["--input-json", str(_json(tmp_path, "bare.json", bare)), "--out-dir", str(tmp_path / "bare")], 3)
 
 
 def _xer(path: Path, encoding: str, lag_calendar: str = "") -> Path:

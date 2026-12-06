@@ -51,3 +51,8 @@ Transforms any construction tender (regardless of language, country, Excel/PDF B
 
 - `ingest_tender.py` refuses to run without `--schema-json` so Python never guesses unfamiliar tender layouts.
 - Always check `reconciliation_reports` and `stale_packages` after ingesting a new revision or Addendum.
+- Strict rule: the contract states every choice. `cross_reference_rules` need `edge_type`, `explicit_edges` need `edge_type` and `confidence_mode`, and the optional `candidate_linker` needs all four of its parameters (exit 2 otherwise).
+- Lexical links are proposals only (`CANDIDATE_LINK`). They never count as `SPECIFIES` / `DRAWN_ON`, so `--orphans` still lists the item until the Engineer confirms a link (then add it to `explicit_edges`).
+- Read `eitl_action_flags` after each ingest: scanned pages needing vision (with or without a crop), `SPEC_DEFINITION_PAGE_CANDIDATES`, `DRAWING_DISCIPLINE_AMBIGUOUS`, and parse failures. Each one is a question for the Engineer, not something to resolve silently.
+- `excluded_paths` lists every file that was not ingested (inside `_` / `.` folders or an unsupported extension). Tell the Engineer if a tender document appears there.
+- `query_graph.py` and `render_tender_map.py` return every hit or node unless `--limit` / `--max-nodes` is given. When a cap is given, the totals and `nodes_omitted` are reported. A search hit marked `ANY_TERM_FALLBACK` matched only some of the terms.

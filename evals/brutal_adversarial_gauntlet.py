@@ -1110,11 +1110,13 @@ def run_pillar_7_cad_bim(runner: GauntletRunner, tmp: Path) -> None:
 
     nodes_b, _ = parse_dxf_drawing(b_dxf, discipline="Civil", drawing_code="C-201")
     lqb = nodes_b[0].metadata["layer_qto_summary"]
-    open_len = Decimal(lqb["ARC-OPEN"]["open_linear_length"])
-    semi_area = Decimal(lqb["SEMI-CLOSED"]["closed_area"])
-    semi_perim = Decimal(lqb["SEMI-CLOSED"]["closed_perimeter"])
+    # $INSUNITS=0 is unitless: metric values stay null (no metre assumption); geometry is checked in drawing units.
+    open_len = Decimal(lqb["ARC-OPEN"]["raw_open_linear_length"])
+    semi_area = Decimal(lqb["SEMI-CLOSED"]["raw_closed_area"])
+    semi_perim = Decimal(lqb["SEMI-CLOSED"]["raw_closed_perimeter"])
     ok_2 = (
-        abs(open_len - Decimal("314.1593")) <= Decimal("0.01")
+        lqb["ARC-OPEN"]["open_linear_length"] is None
+        and abs(open_len - Decimal("314.1593")) <= Decimal("0.01")
         and abs(semi_area - Decimal("15707.9633")) <= Decimal("0.05")
         and abs(semi_perim - Decimal("514.1593")) <= Decimal("0.01")
     )

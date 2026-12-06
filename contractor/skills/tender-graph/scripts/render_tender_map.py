@@ -29,7 +29,7 @@ def render_map(
     db_path: Path,
     out_html: Path,
     project_name: str,
-    max_nodes: int = 30000,
+    max_nodes: int | None = None,
     scanned_pages: list[dict[str, object]] | None = None,
 ) -> dict[str, object]:
     if not db_path.exists():
@@ -45,7 +45,13 @@ def render_map(
     conn.row_factory = sqlite3.Row
 
     # Export 100% UNTRUNCATED node bodies & metadata!
-    nodes = [dict(r) for r in conn.execute("SELECT * FROM nodes LIMIT ?", (max_nodes,)).fetchall()]
+    # max_nodes is a technical page-size cap only; None (the CLI default) renders every node. A stated cap is
+    # disclosed in the result (nodes_total / nodes_omitted), never applied silently.
+    nodes_total = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
+    if max_nodes is None:
+        nodes = [dict(r) for r in conn.execute("SELECT * FROM nodes ORDER BY node_id").fetchall()]
+    else:
+        nodes = [dict(r) for r in conn.execute("SELECT * FROM nodes ORDER BY node_id LIMIT ?", (max_nodes,)).fetchall()]
     if not nodes:
         print("[FAIL] Graph DB has zero nodes; run ingest_tender.py first.", file=sys.stderr)
         sys.exit(2)
@@ -120,6 +126,8 @@ def render_map(
         "status": "ok",
         "output_html": str(out_html),
         "nodes_rendered": len(nodes),
+        "nodes_total": nodes_total,
+        "nodes_omitted": nodes_total - len(nodes),
         "edges_rendered": len(edges),
         "revisions_rendered": len(revisions),
         "diffs_rendered": len(revision_diffs),
@@ -135,7 +143,8 @@ def main() -> None:
     parser.add_argument("--db", required=True, help="Path to tender_graph.db")
     parser.add_argument("--out", default="tender-map.html", help="Output standalone HTML file")
     parser.add_argument("--title", default="CharterQS - Project Intelligence & Tracking Hub", help="Project title")
-    parser.add_argument("--max-nodes", type=int, default=30000)
+    parser.add_argument("--max-nodes", type=int, default=None,
+                        help="Optional technical cap on rendered nodes (omitted = all; omissions are reported)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
 
