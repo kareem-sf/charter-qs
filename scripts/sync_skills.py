@@ -14,10 +14,10 @@ SHARED_DIR = REPO_ROOT / "_shared"
 
 SKILL_SHARED_MAP: dict[str, list[str]] = {
     # Main Contractor (14 skills)
-    "contractor/skills/tender-graph": ["qs_graph_db.py", "qs_excel_engine.py", "qs_pdf_vision.py", "qs_schedule_engine.py"],
-    "contractor/skills/tender-brief": ["qs_graph_db.py", "qs_excel_engine.py", "qs_pdf_vision.py", "qs_schedule_engine.py"],
-    "contractor/skills/tender-rfi-hunter": ["qs_graph_db.py", "qs_excel_engine.py", "qs_pdf_vision.py", "qs_schedule_engine.py"],
-    "contractor/skills/qto-takeoff-verifier": ["qs_graph_db.py", "qs_excel_engine.py"],
+    "contractor/skills/tender-graph": ["qs_graph_db.py", "qs_excel_engine.py", "qs_pdf_vision.py", "qs_schedule_engine.py", "qs_qto_engine.py"],
+    "contractor/skills/tender-brief": ["qs_graph_db.py", "qs_excel_engine.py", "qs_pdf_vision.py", "qs_schedule_engine.py", "qs_qto_engine.py"],
+    "contractor/skills/tender-rfi-hunter": ["qs_graph_db.py", "qs_excel_engine.py", "qs_pdf_vision.py", "qs_schedule_engine.py", "qs_qto_engine.py"],
+    "contractor/skills/qto-takeoff-verifier": ["qs_graph_db.py", "qs_excel_engine.py", "qs_qto_engine.py"],
     "contractor/skills/boq-packager": ["qs_graph_db.py", "qs_excel_engine.py"],
     "contractor/skills/bid-leveler": ["qs_graph_db.py", "qs_excel_engine.py", "qs_pdf_vision.py"],
     "contractor/skills/dry-cost-builder": ["qs_graph_db.py", "qs_excel_engine.py"],

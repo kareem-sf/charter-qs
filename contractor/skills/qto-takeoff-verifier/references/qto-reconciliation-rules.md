@@ -8,3 +8,22 @@
 2. **Lump-Sum Contract (FIDIC Yellow/Silver Book / Fixed-Price):**
    - **QTO > Client BOQ (Under-measured in BOQ):** High commercial loss risk if Drawings/Specs take precedence over BOQ quantities. Must raise urgent Client RFI before submission or include missing quantity cost per Engineer instruction.
    - **Unmeasured Scope on Drawings/BIM (`UNMEASURED_IN_BOQ`):** Immediate RFI + Risk Register entry.
+
+## Measurement Basis
+
+- DXF: `open_linear_length` sums LINE, ARC, open LWPOLYLINE / POLYLINE (2D with bulges, 3D), partial ELLIPSE and open SPLINE. `closed_area` / `closed_perimeter` sum closed LWPOLYLINE / POLYLINE, CIRCLE, full ELLIPSE and closed SPLINE. `hatch_area` is the net HATCH area under the even-odd rule (holes subtracted, islands added back) and is kept separate so a hatched room is never counted twice. Blocks (INSERT and MINSERT arrays) are exploded with layer `0` inheriting the insert layer. DIMENSION, TEXT and other annotation is excluded.
+- IFC: `IfcElementQuantity` values (occurrence sets override type-level sets of the same name) converted to SI with the model's own units.
+
+## EITL Statuses (not variances)
+
+| Status | Meaning | Engineer question |
+| --- | --- | --- |
+| `NO_MODEL_SOURCE` | Mapped layer, block or IFC class is absent | Is the mapping right, or is the scope missing from the model? |
+| `NOT_MEASURABLE` | IFC class present but carries no such quantity (geometry-only export) | Re-export with base quantities, or measure manually? |
+| `PARTIAL_MODEL_COVERAGE` | Only some elements carry the quantity | Request complete quantity sets, or accept the subset? |
+| `AMBIGUOUS_QUANTITY_SET` | Same quantity name, different values in different sets | Which quantity set governs? |
+| `UNIT_CHECK_REQUIRED` | Unitless drawing or physically implausible unit | What is the drawing / model unit? |
+| `POSSIBLE_EXPLODED_BLOCK` | Block defined but never inserted | Count manually, or request the un-exploded drawing? |
+| `UNREADABLE_SOURCE` | File could not be read even in recover mode | Request a clean re-export. |
+
+When the BOQ quantity is zero and the model shows scope, `UNMEASURED_IN_BOQ` is raised even if coverage is partial (the model total is then a lower bound).
