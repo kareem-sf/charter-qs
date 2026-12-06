@@ -58,9 +58,17 @@ def generate_packages(
 ) -> dict[str, Any]:
     raw_schema = json.loads(schema_json.read_text(encoding="utf-8-sig"))
     wb_schema = raw_schema.get("excel_schemas", {}).get(boq_xlsx.name, raw_schema)
-    report = parse_boq_with_schema(boq_xlsx, wb_schema, include_hidden_rows=False)
-
     plan = json.loads(plan_json.read_text(encoding="utf-8-sig"))
+    # Hidden client rows are ambiguous (a consultant's internal reserve line OR real contract scope someone hid).
+    # Default stays "exclude", but never silently: every hidden actionable item is reported, a plan that references
+    # one is told why, and the Engineer can confirm `include_hidden_rows: true` to price them.
+    include_hidden = bool(plan.get("include_hidden_rows", False))
+    report = parse_boq_with_schema(boq_xlsx, wb_schema, include_hidden_rows=True)
+    hidden_actionable = {
+        r.master_boq_id: r
+        for r in report.rows
+        if r.is_hidden_row and r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY")
+    }
     packages_cfg: list[dict[str, Any]] = plan.get("packages") or []
     attendance: dict[str, str] | None = plan.get("attendance_matrix")
     if not isinstance(attendance, dict) or not attendance:
@@ -74,9 +82,17 @@ def generate_packages(
     ui_labels: dict[str, str] = plan.get("rfq_labels") or {}
 
     actionable_rows = [
-        r for r in report.rows if r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY")
+        r
+        for r in report.rows
+        if r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY")
+        and (include_hidden or r.master_boq_id not in hidden_actionable)
     ]
     row_by_id = {r.master_boq_id: r for r in actionable_rows}
+    excluded_hidden_items = [
+        {"master_boq_id": mid, "row_kind": r.row_kind, "quantity": r.quantity, "unit": r.unit, "description": r.raw_description[:120]}
+        for mid, r in hidden_actionable.items()
+        if not include_hidden
+    ]
 
     # Pass 1: Validate ALL package assignments & 100% conservation gate BEFORE touching out_dir!
     assigned_ids: set[str] = set()
@@ -90,7 +106,14 @@ def generate_packages(
 
         for iid in item_ids:
             if iid not in row_by_id:
-                print(f"[FAIL] Unknown Master_BOQ_ID '{iid}' in package {pkg_code}", file=sys.stderr)
+                if iid in hidden_actionable:
+                    print(
+                        f"[FAIL] Master_BOQ_ID '{iid}' in package {pkg_code} sits on a HIDDEN client row. Ask the Engineer "
+                        "(EITL) whether hidden rows are contract scope; if yes set `include_hidden_rows: true` in the plan.",
+                        file=sys.stderr,
+                    )
+                else:
+                    print(f"[FAIL] Unknown Master_BOQ_ID '{iid}' in package {pkg_code}", file=sys.stderr)
                 sys.exit(3)
             if iid in assigned_ids:
                 print(f"[FAIL] Duplicate assignment of '{iid}' across multiple packages!", file=sys.stderr)
@@ -194,6 +217,9 @@ def generate_packages(
     return {
         "status": "ok",
         "conservation_check": "100%_MEASURED_ITEMS_ACCOUNTED",
+        "include_hidden_rows": include_hidden,
+        "excluded_hidden_items_count": len(excluded_hidden_items),
+        "excluded_hidden_items": excluded_hidden_items,
         "rfq_workbooks": generated_files,
         "master_procurement_schedule": str(master_sched),
         "formula_verification": recalc,
