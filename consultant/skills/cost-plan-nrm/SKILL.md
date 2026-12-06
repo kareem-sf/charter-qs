@@ -11,9 +11,22 @@ metadata:
 
 # RICS NRM1 Elemental Cost Plan Builder (خطة التكاليف العنصرية وتكلفة المتر المربع)
 
-Builds live-formula Elemental Cost Plans organized per `references/nrm1-elements.md` with exact `Cost / m2 GIFA` benchmarks.
+Builds live-formula Elemental Cost Plans organized per `references/nrm1-elements.md` with exact `Cost / m2 GIFA` benchmarks,
+NRM1 group subtotals, and an add-on cascade that follows the cost plan's own sequence.
+
+## Constitutional Gate
+
+- Confirm `gifa_m2` (record any ft2 conversion), every element amount or quantity and rate, and every add-on percent with
+  its base, citing `[File - Page/Row]` or the Engineer's confirmation. Ask one A / B / C question at a time.
+- Never assume the add-on order. Use `markups` with explicit `base` lists (`WORKS` plus earlier add-on codes). The legacy
+  `preliminaries_pct`, `ohp_pct`, `risk_contingency_pct` trio is only a shorthand for prelims, then OH&P, then risk.
+- Map every element to an NRM1 group (code prefix or `nrm1_group`). Set `require_nrm1_group_codes: true` for benchmarking so
+  unmapped elements stop the run (exit `3`).
+- Set `markup_rounding_decimals` (0, 1 or 2) when the source plan rounds add-ons to whole currency units.
 
 ## Workflow
 
-1. Confirm `gifa_m2`, elemental quantities/rates, `preliminaries_pct`, `ohp_pct`, and `risk_contingency_pct` with the Consultant via EITL.
+1. Read the cost plan or design information; move consultant "abnormals" into their NRM1 groups per the reference notes.
 2. Run `scripts/build_elemental_cost_plan.py --config-json <nrm.json> --out Elemental_Cost_Plan.xlsx`.
+3. Check `nrm1_group_totals`, `unmapped_element_codes == []`, each `markups[].amount`, `total_cost_limit`,
+   `cost_per_m2_gifa`, and `formula_verification.status == "ok"`.
