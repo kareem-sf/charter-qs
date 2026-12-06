@@ -335,6 +335,40 @@ def _hours_to_min(v: str | None) -> int:
     return int(round(float(v or 0) * 60))
 
 
+# Fields the CPM pass reads from each row. A blank or absent field is never filled with a P6-looking value
+# (TT_Task, TK_NotStart, 0 h, PR_FS): several real exports omit these columns, and a guessed status or a zero
+# remaining duration silently changes the critical path. The agent asks for a full export or the Engineer's answer.
+_REQUIRED_TASK_FIELDS = ("task_type", "status_code", "remain_drtn_hr_cnt", "target_drtn_hr_cnt")
+_REQUIRED_PRED_FIELDS = ("pred_type", "lag_hr_cnt")
+
+
+FIELD_FACT_PREFIX = "xer_field:"  # option_overrides key "xer_field:<TABLE>:<row key>:<field>" -> Engineer-confirmed value
+
+
+def _apply_field_facts(rows: list[dict[str, str]], table: str, key: str, facts: dict[str, str]) -> None:
+    """Fill a blank cell only where the Engineer confirmed that exact table / row / field (never a default)."""
+    for r in rows:
+        for f in list(r.keys()) + [k.split(":", 3)[3] for k in facts if k.startswith(f"{FIELD_FACT_PREFIX}{table}:{r.get(key)}:")]:
+            fact = facts.get(f"{FIELD_FACT_PREFIX}{table}:{r.get(key)}:{f}")
+            if fact is not None and not str(r.get(f) or "").strip():
+                r[f] = str(fact)
+
+
+def _require_fields(table: str, rows: list[dict[str, str]], fields: tuple[str, ...], key: str) -> None:
+    gaps: dict[str, list[str]] = {}
+    for r in rows:
+        for f in fields:
+            if not str(r.get(f) or "").strip():
+                gaps.setdefault(f, []).append(str(r.get(key) or "?"))
+    if gaps:
+        detail = "; ".join(f"{f} on {len(ids)} rows (e.g. {', '.join(ids[:5])})" for f, ids in gaps.items())
+        raise ScheduleError(
+            f"[XER_FIELD_MISSING] The {table} table has no value for {detail}. CharterQS does not fill these with "
+            "P6 defaults. Ask the Engineer for a complete P6 export of this update, or for each missing value as an "
+            f"Engineer-confirmed fact passed in the contract's `xer_field_values` as '{FIELD_FACT_PREFIX}{table}:<row>:<field>'."
+        )
+
+
 SCHED_OPTION_KEYS = ("sched_calendar_on_relationship_lag", "sched_float_type", "sched_use_project_end_date_for_float")
 
 
@@ -380,11 +414,15 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
         raise ScheduleError(f"proj_id {proj_id} is not in the XER.")
     pid = proj.get("proj_id")
     opts = dict(next((o for o in t.get("SCHEDOPTIONS", []) if o.get("proj_id") == pid), {}))
-    opts.update({k: str(v) for k, v in (option_overrides or {}).items()})
+    field_facts = {k: str(v) for k, v in (option_overrides or {}).items() if k.startswith(FIELD_FACT_PREFIX)}
+    opts.update({k: str(v) for k, v in (option_overrides or {}).items() if not k.startswith(FIELD_FACT_PREFIX)})
     missing = [k for k in SCHED_OPTION_KEYS if not opts.get(k)]
     if missing:
         raise MissingOptions(missing)
     cals = build_calendars(t)
+    proj_tasks = [r for r in t.get("TASK", []) if r.get("proj_id") == pid]
+    _apply_field_facts(proj_tasks, "TASK", "task_code", field_facts)
+    _require_fields("TASK", proj_tasks, _REQUIRED_TASK_FIELDS, "task_code")
     acts: dict[str, Activity] = {}
     for r in t.get("TASK", []):
         if r.get("proj_id") != pid:
@@ -394,7 +432,7 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
             raise ScheduleError(f"Activity {r.get('task_code')} references missing calendar {r.get('clndr_id')}.")
         a = Activity(
             task_id=r["task_id"], code=r.get("task_code", ""), name=r.get("task_name", ""), cal=cal,
-            task_type=r.get("task_type", "TT_Task"), status=r.get("status_code", "TK_NotStart"),
+            task_type=r["task_type"], status=r["status_code"],
             remaining_min=_hours_to_min(r.get("remain_drtn_hr_cnt")),
             original_min=_hours_to_min(r.get("target_drtn_hr_cnt")),
             act_start=parse_dt(r.get("act_start_date")), act_end=parse_dt(r.get("act_end_date")),
@@ -404,9 +442,12 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
                                            "total_float_hr_cnt", "free_float_hr_cnt", "driving_path_flag")}
         acts[a.task_id] = a
     links = []
+    proj_preds = [p for p in t.get("TASKPRED", []) if p.get("task_id") in acts and p.get("pred_task_id") in acts]
+    _apply_field_facts(proj_preds, "TASKPRED", "task_pred_id", field_facts)
+    _require_fields("TASKPRED", proj_preds, _REQUIRED_PRED_FIELDS, "task_pred_id")
     for p in t.get("TASKPRED", []):
         if p.get("task_id") in acts and p.get("pred_task_id") in acts:
-            links.append(Link(p["pred_task_id"], p["task_id"], p.get("pred_type", "PR_FS").replace("PR_", ""),
+            links.append(Link(p["pred_task_id"], p["task_id"], p["pred_type"].replace("PR_", ""),
                               _hours_to_min(p.get("lag_hr_cnt"))))
     dd = parse_dt(proj.get("last_recalc_date"))
     if dd is None:

@@ -31,6 +31,7 @@ Every value that changes a number is a Fact: `{"value", "source"}` with a docume
    - `updates_are_same_project` for windows.
    - TIA only, `fragnets[]` (top level): `event_id`, `description`, a structured `source` (instruction, letter, diary), `activities[]` (`code`, `name`, `calendar_id` and `duration_hours` as Facts), `links[]` (`pred`, `succ`, `type` and `lag_hours` as Facts).
    - Optional `scheduling_options` Facts when the XER lacks them.
+   - Optional `xer_field_values` Facts (`"TASKPRED:<task_pred_id>:lag_hr_cnt"`, `"TASK:<task_code>:status_code"`, ...) only when the probe stops with `XER_FIELD_MISSING`: the engine never fills a blank status, type, duration, relationship type or lag with a P6 default. Ask the Engineer for a complete export first; otherwise record each confirmed cell as an Engineer fact.
 3. **Pass 2.** Run `scripts/run_delay_analysis.py --xer <update.xer> [--xer <next update.xer> ...] --contract-json <contract.json> --out-xlsx Delay_Analysis.xlsx`.
    - TIA: each fragnet is run alone (when there are several) and all together. The delay is the move of the key activity's early finish, in calendar days (live Excel formula) and working days of its own calendar, rounded by the reporting Facts.
    - Windows: the updates are ordered by data date. Each window reports the key finish at the opening and closing update, its movement, and the opening critical-path activities that slipped. Causation is `NOT_ASSIGNED`.

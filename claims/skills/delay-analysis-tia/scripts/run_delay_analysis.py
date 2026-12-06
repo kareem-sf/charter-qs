@@ -190,6 +190,14 @@ def _scheduling_overrides(fb: FactBook, contract: dict[str, Any]) -> dict[str, s
             f"ما قيمة خيار الجدولة '{k}' في مواصفات الجدولة للمشروع؟"), kind="text")
         if v is not None:
             out[k] = str(v)
+    # A blank XER cell (e.g. a relationship lag) is filled only by an Engineer-confirmed value for that exact row.
+    for k in contract.get("xer_field_values") or {}:
+        v = fb.get(f"xer_field_values.{k}", Question(
+            f"xer_field_values.{k}", "the XER leaves this cell blank and CharterQS never fills it with a P6 default",
+            f"The schedule export leaves '{k}' blank. What is the value in the native P6 schedule?",
+            f"خانة '{k}' فاضية في ملف البرنامج الزمني. ما قيمتها في برنامج بريمافيرا الأصلي؟"), kind="text")
+        if v is not None:
+            out[k if k.startswith("xer_field:") else f"xer_field:{k}"] = str(v)
     return out or None
 
 

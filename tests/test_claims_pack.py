@@ -93,6 +93,25 @@ def test_cpm_engine_reproduces_stored_dates_across_friday_saturday_weekend(tmp_p
     assert cpm.critical_path(net, 0) == ["A", "B", "C", "D", "E"]
 
 
+def test_cpm_engine_never_fills_blank_xer_cells_with_p6_defaults(tmp_path: Path) -> None:
+    # Real exports omit status_code / task_type / remain_drtn_hr_cnt columns or leave a lag blank. A guessed
+    # TK_NotStart or a zero duration silently moves the critical path, so the engine stops and names the cells.
+    src = _xer(tmp_path / "full.xer")
+    blank_lag = tmp_path / "blank_lag.xer"
+    blank_lag.write_text(src.read_text(encoding="utf-8").replace("%R\t2\t3\t2\t1\t1\tPR_SS\t8", "%R\t2\t3\t2\t1\t1\tPR_SS\t"),
+                         encoding="utf-8")
+    with pytest.raises(cpm.ScheduleError, match=r"XER_FIELD_MISSING.*lag_hr_cnt on 1 rows \(e\.g\. 2\)"):
+        cpm.load_network(blank_lag)
+    # Only an Engineer-confirmed value for that exact row lets the run continue, and it reproduces P6 again.
+    net = cpm.load_network(blank_lag, option_overrides={"xer_field:TASKPRED:2:lag_hr_cnt": "8"})
+    cpm.schedule(net)
+    assert cpm.compare_with_p6(net)["mismatched_values"] == 0
+    no_status = tmp_path / "no_status.xer"
+    no_status.write_text(src.read_text(encoding="utf-8").replace("\tTK_NotStart\t", "\t\t"), encoding="utf-8")
+    with pytest.raises(cpm.ScheduleError, match="XER_FIELD_MISSING.*status_code on 6 rows"):
+        cpm.load_network(no_status)
+
+
 def test_cpm_engine_refuses_missing_scheduling_options_and_loops(tmp_path: Path) -> None:
     with pytest.raises(cpm.ScheduleError, match="ZERO_ASSUMPTION_GATE"):
         cpm.load_network(_xer(tmp_path / "noopt.xer", with_options=False))

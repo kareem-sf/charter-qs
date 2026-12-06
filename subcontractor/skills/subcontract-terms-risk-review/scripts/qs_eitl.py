@@ -190,5 +190,16 @@ def emit_needs_engineer(err: NeedsEngineer, *, language: str | None = None) -> N
         "ask_now": err.missing[0]["question"] if err.missing else None,
         "missing": err.missing,
     }
-    print(json.dumps(envelope, ensure_ascii=False, indent=2))
+    _write_utf8(json.dumps(envelope, ensure_ascii=False, indent=2))
     sys.exit(EXIT_NEEDS_ENGINEER)
+
+
+def _write_utf8(text: str) -> None:
+    """Write UTF-8 even on a cp1252 Windows console, so an Arabic question can never crash the envelope."""
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is None:
+        print(text)
+        return
+    sys.stdout.flush()
+    buffer.write((text + "\n").encode("utf-8"))
+    buffer.flush()
