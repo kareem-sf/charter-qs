@@ -1,1 +1,78 @@
-{"rounds": []}
+{
+  "rounds": [
+    {
+      "round": 1,
+      "date": "2026-12-06",
+      "corpus_cases": 75,
+      "defects_fixed": {
+        "A1": 19,
+        "A2": 16,
+        "A3": 9,
+        "A4": 10
+      },
+      "results": [
+        {
+          "agent": "A1",
+          "area": "Main Contractor BOQ/commercial",
+          "tiers": {
+            "T1": "1/1",
+            "T2": "6/6",
+            "T3": "2/5 (1 partial, 2 not run)",
+            "T5": "3/4 caught (self-injected, not protocol-valid)"
+          }
+        },
+        {
+          "agent": "A2",
+          "area": "Schedules, CAD, BIM",
+          "tiers": {
+            "T1": "10/11 (S4 high-float definition ruling pending)",
+            "T2": "8/8",
+            "T3": "7/7",
+            "T5": "6/6 (4 self-injected, not protocol-valid)"
+          },
+          "metrics": {
+            "schedule_metrics": "129/130",
+            "ifc_totals": "4957/4957",
+            "dxf_layer_metrics": "370/370"
+          }
+        },
+        {
+          "agent": "A3",
+          "area": "Consultant/PQS and Client",
+          "tiers": {
+            "T2": "1/1",
+            "T3": "18/23 (5 partial at 0.01, unproven source rounding)",
+            "T5": "5/5 (self-injected, not protocol-valid)"
+          }
+        },
+        {
+          "agent": "A4",
+          "area": "Subcontractor and Claims",
+          "tiers": {
+            "T2": "2/2",
+            "T3": "7/8 (1 partial: precision 0.917)",
+            "T4": "0/1 (partial: 77% match on 16,146-activity schedule; engine refused to run)"
+          }
+        },
+        {
+          "agent": "A5",
+          "area": "Brand",
+          "checks": {
+            "wcag_pairs": "150/150",
+            "axe_violations": 0,
+            "states_audited": 41
+          }
+        }
+      ],
+      "no_tier_at_100_for_all_roles": true,
+      "ratchet_next": [
+        "T5 faults injected by a different agent with sealed answer keys graded by the lead",
+        "Strict EITL rule: no default, guess or probability in any number or decision (user directive 2026-12-06)",
+        "A1: Arabic bilingual BOQ (C07), 309-page PDF (C09), hidden-sheet rate leak flag, '%' lines",
+        "A2: T4 multi-format pack with addenda, IFC4X3/>200MB, DWG-converted imperial DXF",
+        "A3: bilingual IPC, NJDOT bid tab, real capex cash flow, pte-and-boq-auditor",
+        "A4: P6 progress semantics and ALAP, windows analysis on two updates, real Eichleay/measured-mile"
+      ]
+    }
+  ]
+}

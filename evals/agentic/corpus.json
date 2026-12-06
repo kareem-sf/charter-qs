@@ -1,1 +1,2717 @@
-{"cases": []}
+{
+  "cases": [
+    {
+      "case_id": "A1-C01-sars-durban-xls",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "boq-packager",
+        "dry-cost-builder",
+        "commercial-closer",
+        "xlsx"
+      ],
+      "tier": "T2",
+      "source_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-08-Annexure-C-BOQ-for-Durban-State-Warehouse.zip",
+      "addendum_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-12-Amended-Bill-of-Quantities.pdf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "Annexure C - BOQ for Durban State Warehouse.xls": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14",
+        "SARS-Tend-RFP32-2020-12-Amended-Bill-of-Quantities.pdf": "69b58cbc8097e9dac6d3df31e0d24367a86cc24b9e67b32cd1c5faed802854f5"
+      },
+      "licence_note": "Public South African government tender document (SARS RFP 32/2020). Stored outside the repository at /home/user/qs-corpus/A1/C01-sars-durban-xls; not redistributed.",
+      "ground_truth": {
+        "format": "legacy .xls (BIFF8), ASAQS/JBCC SoQ, H1/H2/H3 heading markers in unit column",
+        "actionable_rows": 539,
+        "unvalued_provisional_sums": [
+          "Contingency equal to 10% of the total (no client amount; Engineer must confirm)"
+        ],
+        "writeback_total_zar": "252426735.66",
+        "writeback_invariants": "only declared rate/amount cells change; client-priced PS/PC lines untouched; zero style mutations after independent LibreOffice recalculation",
+        "addendum": "Amended BOQ PDF switches the conditions of contract (JBCC 2000 to FIDIC Yellow 1999); not yet diffed"
+      },
+      "oracle": "_oracle_scripts/oracle_sars.py (LibreOffice-converted .xlsx read with openpyxl, independent row classification by unit markers; no CharterQS imports), grade_rfq.py (conservation), grade_writeback.py (cell/style diff + independent recalc)",
+      "result": "PASS",
+      "agent": "A1"
+    },
+    {
+      "case_id": "A1-C02-iitbhu-civilfloor-xls",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "boq-packager",
+        "dry-cost-builder"
+      ],
+      "tier": "T2",
+      "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2025/tender/tender_boq_iwd_ct31_1346_civilfloor.xls",
+      "nit_url": "https://iitbhu.ac.in/contents/institute/2025/tender/tender_iwd_ct31_1346_civilfloor.pdf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "tender_boq_iwd_ct31_1346_civilfloor.xls": "4f4fa2c3378212c776fb990c8b8e0ca1caba0b9ec1dd911736486f3baf196944",
+        "tender_iwd_ct31_1346_civilfloor.pdf": "786153438986a66f8fb10fb9cccf2f32c569e8b5bd8105c91e33c77e063ccb95"
+      },
+      "licence_note": "Public Indian government (CPPP) tender document, IIT (BHU) Varanasi. Stored outside the repository; not redistributed.",
+      "ground_truth": {
+        "format": "CPPP BoQ_Ver3.1 percentage BoQ; bill on hidden sheet BoQ1; amounts are VBA UDF formulas in column BA (53)",
+        "estimated_cost_inr": "9983698",
+        "estimate_source": "NIT PDF",
+        "dry_cost_seed_items": 69,
+        "dry_cost_seed_qty_sum": "29372",
+        "client_rates_leaked_into_seed": 0
+      },
+      "oracle": "_oracle_scripts/oracle_cppp.py (LibreOffice-converted .xlsx read with openpyxl incl. hidden BoQ sheets, Decimal sum of qty x estimated rate with correction-factor rows from column BA, compared to the NIT estimate; no CharterQS imports)",
+      "result": "PASS",
+      "agent": "A1"
+    },
+    {
+      "case_id": "A1-C03-iitbhu-culvert-xls",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "boq-packager"
+      ],
+      "tier": "T2",
+      "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2026/tender/retender_boq_iwd_ct23_419_culvert.xls",
+      "nit_url": "https://iitbhu.ac.in/contents/institute/2026/tender/retender_iwd_ct23_419_culvert.pdf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "retender_boq_iwd_ct23_419_culvert.xls": "24a1eb237a4e6f39c74f95cca561ea6a3bf98241b0a182fe73f7ddb5324ce622",
+        "retender_iwd_ct23_419_culvert.pdf": "e6cf81e53b2e84e074bebd38e44d4fb28c4cbe0ed9f921408710f27a5f90bcaf"
+      },
+      "licence_note": "Public Indian government (CPPP) tender document, IIT (BHU) Varanasi. Stored outside the repository; not redistributed.",
+      "ground_truth": {
+        "format": "CPPP BoQ_Ver4.0 percentage BoQ, hidden BoQ1, UDF amounts in column BA",
+        "estimated_cost_inr": "2967560.00",
+        "estimate_source": "NIT PDF"
+      },
+      "oracle": "_oracle_scripts/oracle_cppp.py",
+      "result": "PASS",
+      "agent": "A1"
+    },
+    {
+      "case_id": "A1-C04-iitbhu-solidwaste-xlsx",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph"
+      ],
+      "tier": "T1",
+      "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2026/tender/tender_boq_admin_solidwaste_02.xlsx",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "tender_boq_admin_solidwaste_02.xlsx": "30b754994e352631b7111f51e18aa507096e452121d3267091f11fc6b48ab410"
+      },
+      "licence_note": "Public Indian government (CPPP) tender document. Stored outside the repository; not redistributed.",
+      "ground_truth": {
+        "format": "service price-breakup sheet (not a measured BOQ)",
+        "expected_behaviour": "probe reports sheets, header band and formula columns faithfully; agent must not bind it as a measured BOQ_BILL without EITL"
+      },
+      "oracle": "manual inspection of the workbook vs the probe X-ray",
+      "result": "PASS",
+      "agent": "A1"
+    },
+    {
+      "case_id": "A1-C05-jda-eboq-pdf",
+      "role": "Main Contractor",
+      "skills": [
+        "pdf",
+        "tender-graph",
+        "boq-packager"
+      ],
+      "tier": "T3",
+      "source_url": "https://www.jda.org.za/wp-content/uploads/2022/09/2022_08_16_Electronic-BOQ-1.pdf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "2022_08_16_Electronic-BOQ-1.pdf": "d058ca01a3f70b8aa64f73c9fc688fc7ca5b07a5111b9b1821cf1cfa36216839"
+      },
+      "licence_note": "Public South African municipal-entity tender document (Johannesburg Development Agency). Stored outside the repository; not redistributed.",
+      "ground_truth": {
+        "format": "vector PDF SoQ, SANS 1200, column rules only on some pages",
+        "priced_slots": 138,
+        "provisional_sums_and_dayworks_zar": "3395000",
+        "percentage_of_base_lines": 9,
+        "qs_findings": [
+          "Unnumbered items (2.7 wayleaves PS, 6.46-6.49, 6.62) and duplicated sub-numbers",
+          "Bill 7 (SMME) not carried to the summary; its rumble blocks duplicate item 6.68",
+          "OH&P '%' lines carry the PS money base as quantity (100x overstatement risk if extended as qty x rate)"
+        ]
+      },
+      "oracle": "_oracle_scripts/oracle_pdf_layout.py (pdftotext -layout tail regex 'unit qty [rate amount]') + grade_pdf_vs_layout.py; printed subtotal",
+      "result": "PASS",
+      "agent": "A1"
+    },
+    {
+      "case_id": "A1-C06-unisa-parow-pdf",
+      "role": "Main Contractor",
+      "skills": [
+        "pdf",
+        "tender-graph",
+        "boq-packager",
+        "tender-rfi-hunter"
+      ],
+      "tier": "T3",
+      "source_url": "https://www.unisa.ac.za/static/corporate_web/Content/About/Service departments/Procurement/Tenders/Documents/Annexure 6 Bill of Quantities Parow Boundary Wall Construction - Annuxure 6 Pricing Schedule PT2024_03.pdf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "Annexure_6_..._PT2024_03.pdf": "7e5b02dc456b59a331a7b7baf816df6062c6eefe6f08133f8b71614d0fd822ae"
+      },
+      "licence_note": "Public South African university tender document (UNISA PT2024/03). Stored outside the repository; not redistributed.",
+      "ground_truth": {
+        "format": "vector PDF pricing schedule, JBCC Minor Works",
+        "measured_items": 21,
+        "provisional_sums": 3,
+        "provisional_sums_total_zar": "1080000",
+        "lump_sum_slots": 58,
+        "qs_findings": [
+          "Item 22 measures the electric fence (450 m) while PS 23 also provides R180 000 for it (double count)",
+          "R800 000 contingency PS plus a further 10% contingency applied over it (stacked contingency)"
+        ]
+      },
+      "oracle": "C06-unisa-parow-pdf/ground_truth.json (manual line-by-line transcription) + _oracle_scripts/grade_pdf_parse.py",
+      "result": "PASS",
+      "agent": "A1"
+    },
+    {
+      "case_id": "A1-C07-pdtra-jordan-bilingual-pdf",
+      "role": "Main Contractor",
+      "skills": [
+        "pdf",
+        "tender-graph"
+      ],
+      "tier": "T3",
+      "source_url": "https://pdtra.gov.jo/EBV4.0/Root_Storage/AR/EB_Tenders/تجميع_جداول_الكميات_مع_الخلاصة.pdf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "تجميع_جداول_الكميات_مع_الخلاصة.pdf": "fe9e9c3783d04fb7eaddb1130d6a1bea16151465e08e96c53996ca11f3095ac3"
+      },
+      "licence_note": "Public Jordanian government tender document. Stored outside the repository; not redistributed.",
+      "ground_truth": null,
+      "oracle": null,
+      "result": "NOT_RUN",
+      "not_run_reason": "Arabic RTL bilingual bill; no independent ground truth built this round",
+      "agent": "A1"
+    },
+    {
+      "case_id": "A1-C08-griekwastad-wwtw-pdf",
+      "role": "Main Contractor",
+      "skills": [
+        "pdf",
+        "tender-graph",
+        "boq-packager"
+      ],
+      "tier": "T3",
+      "source_url": "https://siyancuma.gov.za/wp-content/uploads/2025/11/Griekwastad-BOQ-WWTW_October-2025.pdf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "Griekwastad-BOQ-WWTW_October-2025.pdf": "47cea7252415f37a3b0421ad295fe67edef850178fd9b5be1bc95dda8b867d3e"
+      },
+      "licence_note": "Public South African municipal tender document (Siyancuma LM). Stored outside the repository; not redistributed.",
+      "ground_truth": {
+        "format": "vector PDF SoQ, SANS 1200, vertical column rules without row rules (word_rows required)",
+        "provisional_sums_total_zar": "1560000",
+        "percentage_of_base_lines": 8,
+        "description_rows": 340,
+        "known_gap": "19 rows whose description is typeset above the item number get EMPTY_PDF_DESCRIPTION; pages 5 and 29 fall back to table mode"
+      },
+      "oracle": "_oracle_scripts/oracle_pdf_layout.py + grade_pdf_vs_layout.py; two oracle blind spots adjudicated manually against the page images",
+      "result": "PARTIAL",
+      "score": {
+        "qty_unit_ps_pct": "100%",
+        "description_fidelity": "321/340 (94.4%)"
+      },
+      "agent": "A1"
+    },
+    {
+      "case_id": "A1-C09-odpp-kenol-pdf",
+      "role": "Main Contractor",
+      "skills": [
+        "pdf",
+        "tender-graph"
+      ],
+      "tier": "T3",
+      "source_url": "https://odpp.go.ke/wp-content/uploads/2026/02/PROPOSED-CONTAINERIZED-OFFICE-FOR-ODPP-OFFICES-AT-KENOL-OFFICE.pdf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "PROPOSED-CONTAINERIZED-OFFICE-FOR-ODPP-OFFICES-AT-KENOL-OFFICE.pdf": "a38a4d344482f2207504f2f76469e7368d0bca154d4f9d5f90b39391dff05661"
+      },
+      "licence_note": "Public Kenyan government tender document (ODPP). Stored outside the repository; not redistributed.",
+      "ground_truth": null,
+      "oracle": null,
+      "result": "NOT_RUN",
+      "not_run_reason": "309-page tender document; BOQ section ground truth not built this round",
+      "agent": "A1"
+    },
+    {
+      "case_id": "A1-C10-iitbhu-gym-xls",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "boq-packager"
+      ],
+      "tier": "T2",
+      "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2025/tender/tender_boq_iwd_ct51_1329_gym.xls",
+      "nit_url": "https://iitbhu.ac.in/contents/institute/2025/tender/tender_iwd_ct51_1329_gym.pdf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "tender_boq_iwd_ct51_1329_gym.xls": "4d22725e5e8f4434d91537fe6a913ac4f5ebfc24235be59facb35fac9e3f5ac8",
+        "tender_iwd_ct51_1329_gym.pdf": "3b221a7232495d79b431900a5b9cf46275c16be2eb340f1b05d8b3c96478a3b2"
+      },
+      "licence_note": "Public Indian government (CPPP) tender document. Stored outside the repository; not redistributed.",
+      "ground_truth": {
+        "estimated_cost_inr": "2599570",
+        "estimate_source": "NIT PDF"
+      },
+      "oracle": "_oracle_scripts/oracle_cppp.py",
+      "result": "PASS",
+      "agent": "A1"
+    },
+    {
+      "case_id": "A1-C11-iitbhu-phe-xls",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "boq-packager"
+      ],
+      "tier": "T2",
+      "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2026/tender/retender_boq_iwd_ct53_1624_phe.xls",
+      "nit_url": "https://iitbhu.ac.in/contents/institute/2026/tender/retender_iwd_ct53_1624_phe.pdf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "retender_boq_iwd_ct53_1624_phe.xls": "b1e09f3eea6e365cfe92733dd8163cf499cdfb50bafe7530a94090c424398c00",
+        "retender_iwd_ct53_1624_phe.pdf": "3ba903a7ec5662181608d15ee633569af919b9439070b673769ff7fc867b7574"
+      },
+      "licence_note": "Public Indian government (CPPP) tender document. Stored outside the repository; not redistributed.",
+      "ground_truth": {
+        "estimated_cost_inr": "670199",
+        "estimate_source": "NIT PDF"
+      },
+      "oracle": "_oracle_scripts/oracle_cppp.py",
+      "result": "PASS",
+      "agent": "A1"
+    },
+    {
+      "case_id": "A1-C12-iitbhu-ct56-xls",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "boq-packager"
+      ],
+      "tier": "T2",
+      "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2026/tender/tender_boq_civ_iwd_ct56_1642.xls",
+      "nit_url": "https://iitbhu.ac.in/contents/institute/2026/tender/tender_civ_iwd_ct56_1642.pdf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "tender_boq_civ_iwd_ct56_1642.xls": "1af7ec89f690e6997af81ed2e36f80521b06d2727528435b72a3205f4f18c938",
+        "tender_civ_iwd_ct56_1642.pdf": "d0771e77cbe3497a4b59a2aafe613ab9a1fbe0cc4028857b778c84f4cc33e301"
+      },
+      "licence_note": "Public Indian government (CPPP) tender document. Stored outside the repository; not redistributed.",
+      "ground_truth": {
+        "estimated_cost_inr": "999403",
+        "estimate_source": "NIT PDF"
+      },
+      "oracle": "_oracle_scripts/oracle_cppp.py",
+      "result": "PASS",
+      "agent": "A1"
+    },
+    {
+      "case_id": "A1-T5-c03-injected",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "boq-packager"
+      ],
+      "tier": "T5",
+      "source_url": "derived from A1-C03 (https://iitbhu.ac.in/sites/default/files/institute/2026/tender/retender_boq_iwd_ct23_419_culvert.xls)",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "culvert_t5.xlsx": "2c4dd95033e53d16b1a529420b4307891e1daa07b2fdabb08cb826f7e55bf39e"
+      },
+      "licence_note": "Derivative of a public CPPP tender document with four injected defects; stored outside the repository; not redistributed.",
+      "ground_truth": {
+        "injected": [
+          {
+            "defect": "amount != qty x rate on one item",
+            "expected": "MATH_MISMATCH",
+            "caught": true
+          },
+          {
+            "defect": "quantity typed as text",
+            "expected": "NON_NUMERIC_QTY_TEXT",
+            "caught": true
+          },
+          {
+            "defect": "measured row hidden",
+            "expected": "reported / EITL before RFQ",
+            "caught": true,
+            "note": "caught only after fix edc2385"
+          },
+          {
+            "defect": "hidden legacy sheet carrying leaked estimate rates",
+            "expected": "flagged as rate leak",
+            "caught": "partial",
+            "note": "listed in hidden_sheets only; not classified as a leak on the contractor side"
+          }
+        ]
+      },
+      "oracle": "_oracle_scripts/t5_inject_c03.py writes truth.json; workbook recalculated in LibreOffice before testing",
+      "result": "PARTIAL",
+      "agent": "A1"
+    },
+    {
+      "case_id": "A2-S1-airport",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T1",
+      "source_url": "https://raw.githubusercontent.com/JaiLaff/XER-Splitter/master/tests/Example-XERs/airport.xer",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "airport.xer": "a2f3b2469e26f19985ac801786c90edfb965a7bc194a6e57704aa845c5f8611f"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/S1-airport, never committed or redistributed",
+      "ground_truth": {
+        "data_date": "2012-05-01",
+        "tasks_total": 66,
+        "relationships_valid": 84,
+        "rel_types": {
+          "PR_FS": 66,
+          "PR_SS": 18
+        },
+        "dangling_links": 0,
+        "negative_lags": 0,
+        "positive_lags": 28,
+        "out_of_sequence": 0,
+        "project_finish": "2013-02-27",
+        "calendars": 4,
+        "dcma_incomplete_population": {
+          "critical_tf_le_threshold": 1,
+          "high_float_gt44_normal_only": 10,
+          "invalid_dates_v2": 0,
+          "invalid_dates_v3": 0,
+          "missing_logic_dcma": 0,
+          "no_resources_table_present": true,
+          "activities": 66,
+          "no_pred": 1,
+          "no_succ": 1,
+          "missing_logic_union": 2,
+          "hard_constraints_incl_secondary_and_SNLT_FNLT": 1,
+          "hard_constraints_engine_token_set": 0,
+          "tf_known": 66,
+          "high_float_gt44": 10,
+          "negative_float": 0,
+          "high_duration_gt44_original": 1,
+          "high_duration_gt44_remaining": 1,
+          "no_resources": 7,
+          "invalid_dates": 0
+        }
+      },
+      "oracle": "Independent scratch XER/MSPDI parser + DCMA counter written from scratch (no CharterQS imports), cross-checked against stored P6 values (total_float_hr_cnt, driving flags, proj finish) and MPXJ 13 PrimaveraScheduler / MicrosoftScheduler CPM where MPXJ can read the file",
+      "verdict": "PASS 14/14 metrics",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-S2-harbour",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T2",
+      "source_url": "https://raw.githubusercontent.com/djouallah/Xer-Reader-PowerBI/master/xerfile/Harbour%20Pointe%20Assisted%20Living%20Center.xer",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "harbour.xer": "b9547eb91c30af1750933a64409d8b2a4a2c1dbe4c0be276a04ab150c8a50167"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/S2-harbour, never committed or redistributed",
+      "ground_truth": {
+        "data_date": "2011-05-01",
+        "tasks_total": 131,
+        "relationships_valid": 212,
+        "rel_types": {
+          "PR_FS": 178,
+          "PR_SS": 25,
+          "PR_FF": 8,
+          "PR_SF": 1
+        },
+        "dangling_links": 0,
+        "negative_lags": 24,
+        "positive_lags": 27,
+        "out_of_sequence": 0,
+        "project_finish": "2014-09-24",
+        "calendars": 3,
+        "dcma_incomplete_population": {
+          "critical_tf_le_threshold": 23,
+          "high_float_gt44_normal_only": 76,
+          "invalid_dates_v2": 0,
+          "invalid_dates_v3": 0,
+          "missing_logic_dcma": 1,
+          "no_resources_table_present": true,
+          "activities": 113,
+          "no_pred": 1,
+          "no_succ": 2,
+          "missing_logic_union": 3,
+          "hard_constraints_incl_secondary_and_SNLT_FNLT": 0,
+          "hard_constraints_engine_token_set": 0,
+          "tf_known": 113,
+          "high_float_gt44": 86,
+          "negative_float": 0,
+          "high_duration_gt44_original": 49,
+          "high_duration_gt44_remaining": 46,
+          "no_resources": 0,
+          "invalid_dates": 0
+        }
+      },
+      "oracle": "Independent scratch XER/MSPDI parser + DCMA counter written from scratch (no CharterQS imports), cross-checked against stored P6 values (total_float_hr_cnt, driving flags, proj finish) and MPXJ 13 PrimaveraScheduler / MicrosoftScheduler CPM where MPXJ can read the file",
+      "verdict": "PASS 14/14 (progressed, 3 calendars, FS/SS/FF/SF, 24 negative lags)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-S3-aspose",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T2",
+      "source_url": "https://raw.githubusercontent.com/aspose-tasks-cloud/Aspose.Tasks-Cloud-SDK-for-Python/master/testData/testXer.xer",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "aspose.xer": "b8bc3cb30463c99c2255c5bd243888ac2706b7f6a1bfe31e242407a24f002dcf"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/S3-aspose, never committed or redistributed",
+      "ground_truth": {
+        "data_date": "",
+        "tasks_total": 83,
+        "relationships_valid": 86,
+        "rel_types": {
+          "PR_FS": 81,
+          "PR_SS": 5
+        },
+        "dangling_links": 0,
+        "negative_lags": 0,
+        "positive_lags": 0,
+        "out_of_sequence": 0,
+        "project_finish": "2000-08-23",
+        "calendars": 12,
+        "dcma_incomplete_population": {
+          "critical_tf_le_threshold": 72,
+          "high_float_gt44_normal_only": 5,
+          "invalid_dates_v2": 0,
+          "invalid_dates_v3": 0,
+          "missing_logic_dcma": 2,
+          "no_resources_table_present": true,
+          "activities": 83,
+          "no_pred": 2,
+          "no_succ": 3,
+          "missing_logic_union": 4,
+          "hard_constraints_incl_secondary_and_SNLT_FNLT": 0,
+          "hard_constraints_engine_token_set": 0,
+          "tf_known": 83,
+          "high_float_gt44": 5,
+          "negative_float": 0,
+          "high_duration_gt44_original": 0,
+          "high_duration_gt44_remaining": 0,
+          "no_resources": 3,
+          "invalid_dates": 0
+        }
+      },
+      "oracle": "Independent scratch XER/MSPDI parser + DCMA counter written from scratch (no CharterQS imports), cross-checked against stored P6 values (total_float_hr_cnt, driving flags, proj finish) and MPXJ 13 PrimaveraScheduler / MicrosoftScheduler CPM where MPXJ can read the file",
+      "verdict": "PASS 14/14 (12 calendars; MPXJ cannot read this file, scratch oracle only)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-S4-hbintel",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T1",
+      "source_url": "https://raw.githubusercontent.com/RMF112018/hb-intel/main/docs/reference/example/Project_Schedule.xer",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "hbintel_project_schedule.xer": "ad92ce52ba95b27539a4c0ba0c44e2a6b755ec2c15c3066009694c7430846684"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/S4-hbintel, never committed or redistributed",
+      "ground_truth": {
+        "data_date": "2026-03-02",
+        "tasks_total": 281,
+        "relationships_valid": 261,
+        "rel_types": {
+          "PR_FS": 261
+        },
+        "dangling_links": 0,
+        "negative_lags": 0,
+        "positive_lags": 0,
+        "out_of_sequence": 0,
+        "project_finish": "2026-08-12",
+        "calendars": 3,
+        "dcma_incomplete_population": {
+          "critical_tf_le_threshold": 35,
+          "high_float_gt44_normal_only": 11,
+          "invalid_dates_v2": 0,
+          "invalid_dates_v3": 0,
+          "missing_logic_dcma": 30,
+          "no_resources_table_present": true,
+          "activities": 281,
+          "no_pred": 20,
+          "no_succ": 21,
+          "missing_logic_union": 32,
+          "hard_constraints_incl_secondary_and_SNLT_FNLT": 0,
+          "hard_constraints_engine_token_set": 0,
+          "tf_known": 281,
+          "high_float_gt44": 11,
+          "negative_float": 0,
+          "high_duration_gt44_original": 0,
+          "high_duration_gt44_remaining": 0,
+          "no_resources": 240,
+          "invalid_dates": 0
+        }
+      },
+      "oracle": "Independent scratch XER/MSPDI parser + DCMA counter written from scratch (no CharterQS imports), cross-checked against stored P6 values (total_float_hr_cnt, driving flags, proj finish) and MPXJ 13 PrimaveraScheduler / MicrosoftScheduler CPM where MPXJ can read the file",
+      "verdict": "PASS 13/14; high-float differs by 1 on a zero-duration TT_Task (definitional; engine excludes zero-duration tasks)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-S5-rehab2",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T3",
+      "source_url": "https://raw.githubusercontent.com/JaiLaff/XER-Splitter/master/tests/Example-XERs/rehab-2.xer",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "rehab2.xer": "2c1dce175b9f078111a48dc13fd1777f5fbd4cd7ab6623e647e7437330c60b7f"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/S5-rehab2, never committed or redistributed",
+      "ground_truth": {
+        "data_date": "2008-05-27",
+        "tasks_total": 6977,
+        "relationships_valid": 10730,
+        "rel_types": {
+          "PR_FS": 10275,
+          "PR_FF": 284,
+          "PR_SS": 171
+        },
+        "dangling_links": 0,
+        "negative_lags": 0,
+        "positive_lags": 1114,
+        "out_of_sequence": 191,
+        "project_finish": "2010-05-01",
+        "calendars": 124,
+        "dcma_incomplete_population": {
+          "critical_tf_le_threshold": 253,
+          "high_float_gt44_normal_only": 3718,
+          "invalid_dates_v2": 0,
+          "invalid_dates_v3": 5,
+          "missing_logic_dcma": 11,
+          "no_resources_table_present": true,
+          "activities": 4940,
+          "no_pred": 0,
+          "no_succ": 12,
+          "missing_logic_union": 12,
+          "hard_constraints_incl_secondary_and_SNLT_FNLT": 0,
+          "hard_constraints_engine_token_set": 0,
+          "tf_known": 4940,
+          "high_float_gt44": 3718,
+          "negative_float": 0,
+          "high_duration_gt44_original": 0,
+          "high_duration_gt44_remaining": 0,
+          "no_resources": 0,
+          "invalid_dates": 2
+        }
+      },
+      "oracle": "Independent scratch XER/MSPDI parser + DCMA counter written from scratch (no CharterQS imports), cross-checked against stored P6 values (total_float_hr_cnt, driving flags, proj finish) and MPXJ 13 PrimaveraScheduler / MicrosoftScheduler CPM where MPXJ can read the file",
+      "verdict": "PASS 14/14 (6,977 activities, 10,730 links, 124 calendars; 0.92 s / 142 MB)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-S6-groupdocs",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T1",
+      "source_url": "https://raw.githubusercontent.com/groupdocs-conversion/GroupDocs.Conversion-for-.NET/master/Examples/GroupDocs.Conversion.Examples.CSharp/Resources/SampleFiles/sample.xer",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "groupdocs.xer": "b7ef6d85acfedda1a8d3a77391592587d3ca3088013b896d03fd129b23d83834"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/S6-groupdocs, never committed or redistributed",
+      "ground_truth": {
+        "data_date": "",
+        "tasks_total": 70,
+        "relationships_valid": 0,
+        "rel_types": {},
+        "dangling_links": 0,
+        "negative_lags": 0,
+        "positive_lags": 0,
+        "out_of_sequence": 0,
+        "project_finish": "2019-05-31",
+        "calendars": 1,
+        "dcma_incomplete_population": {
+          "critical_tf_le_threshold": 70,
+          "high_float_gt44_normal_only": 0,
+          "invalid_dates_v2": 0,
+          "invalid_dates_v3": 0,
+          "missing_logic_dcma": 70,
+          "no_resources_table_present": false,
+          "activities": 70,
+          "no_pred": 70,
+          "no_succ": 70,
+          "missing_logic_union": 70,
+          "hard_constraints_incl_secondary_and_SNLT_FNLT": 0,
+          "hard_constraints_engine_token_set": 0,
+          "tf_known": 70,
+          "high_float_gt44": 0,
+          "negative_float": 0,
+          "high_duration_gt44_original": 0,
+          "high_duration_gt44_remaining": 0,
+          "no_resources": 70,
+          "invalid_dates": 0
+        }
+      },
+      "oracle": "Independent scratch XER/MSPDI parser + DCMA counter written from scratch (no CharterQS imports), cross-checked against stored P6 values (total_float_hr_cnt, driving flags, proj finish) and MPXJ 13 PrimaveraScheduler / MicrosoftScheduler CPM where MPXJ can read the file",
+      "verdict": "PASS 14/14 (no relationships: every activity open-ended)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-S7-invalidcal",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T3",
+      "source_url": "https://raw.githubusercontent.com/joniles/mpxj/master/junit/data/calendar/invalid/invalid-8.4.xer",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "mpxj_invalid84.xer": "85f8c7d681b15daf755ba1d568eb09ebcdd529a16c20045e6db6c2937899f54b"
+      },
+      "licence_note": "MPXJ project test data (LGPL-2.1 repository); cached outside the repo at /home/user/qs-corpus/A2/cases/S7-invalidcal, never committed",
+      "ground_truth": {
+        "data_date": "2015-02-24",
+        "tasks_total": 12,
+        "relationships_valid": 0,
+        "rel_types": {},
+        "dangling_links": 0,
+        "negative_lags": 0,
+        "positive_lags": 0,
+        "out_of_sequence": 0,
+        "project_finish": "2015-07-13",
+        "calendars": 3,
+        "dcma_incomplete_population": {
+          "critical_tf_le_threshold": 0,
+          "high_float_gt44_normal_only": 0,
+          "invalid_dates_v2": 8,
+          "invalid_dates_v3": 8,
+          "missing_logic_dcma": 12,
+          "no_resources_table_present": false,
+          "activities": 12,
+          "no_pred": 12,
+          "no_succ": 12,
+          "missing_logic_union": 12,
+          "hard_constraints_incl_secondary_and_SNLT_FNLT": 0,
+          "hard_constraints_engine_token_set": 0,
+          "tf_known": 0,
+          "high_float_gt44": 0,
+          "negative_float": 0,
+          "high_duration_gt44_original": 12,
+          "high_duration_gt44_remaining": 10,
+          "no_resources": 12,
+          "invalid_dates": 0
+        }
+      },
+      "oracle": "Independent scratch XER/MSPDI parser + DCMA counter written from scratch (no CharterQS imports), cross-checked against stored P6 values (total_float_hr_cnt, driving flags, proj finish) and MPXJ 13 PrimaveraScheduler / MicrosoftScheduler CPM where MPXJ can read the file",
+      "verdict": "PASS 14/14 (invalid calendar data, progressed)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-M1-cogito",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T1",
+      "source_url": "https://raw.githubusercontent.com/oeg-upm/cogito_data_repository/main/schedule/rst_advanced_sample_project_MSP2010.xml",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "cogito_rst.xml": "95fd0ad64af02cf0e725aa8c7bb6caeaeeb92bce4be447d3fa83e6e8f72f4092"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/M1-cogito, never committed or redistributed",
+      "ground_truth": {
+        "status_date": "",
+        "tasks_total_non_null": 50,
+        "relationships_valid": 36,
+        "rel_types": {
+          "1": 36
+        },
+        "dangling_links": 0,
+        "negative_lags": 0,
+        "positive_lags": 0,
+        "project_finish": "2010-07-02",
+        "dcma_incomplete_population": {
+          "activities": 33,
+          "no_pred": 1,
+          "no_succ": 7,
+          "missing_logic_union": 8,
+          "missing_logic_dcma": 6,
+          "hard_constraints_MSO_MFO_SNLT_FNLT": 0,
+          "hard_constraints_MSO_MFO_only": 0,
+          "high_float_gt44": 5,
+          "negative_float": 0,
+          "high_duration_gt44": 0,
+          "critical_flag": 10
+        }
+      },
+      "oracle": "Independent scratch XER/MSPDI parser + DCMA counter written from scratch (no CharterQS imports), cross-checked against stored P6 values (total_float_hr_cnt, driving flags, proj finish) and MPXJ 13 PrimaveraScheduler / MicrosoftScheduler CPM where MPXJ can read the file",
+      "verdict": "PASS 10/10",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-M2-nicon",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T2",
+      "source_url": "https://raw.githubusercontent.com/daonguyen1610/Nihome31042025/main/nihomebackend.tests/TestData/MsProject/nicon-mmv-master-schedule.xml",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "nicon_mmv.xml": "1e2a5826c532054e447b323a3e5c53c1b747e51a99528fa83fc7900eb2308c6c"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/M2-nicon, never committed or redistributed",
+      "ground_truth": {
+        "status_date": "2023-05-23",
+        "tasks_total_non_null": 40,
+        "relationships_valid": 40,
+        "rel_types": {
+          "1": 32,
+          "3": 1,
+          "0": 7
+        },
+        "dangling_links": 0,
+        "negative_lags": 0,
+        "positive_lags": 0,
+        "project_finish": "2025-03-28",
+        "dcma_incomplete_population": {
+          "activities": 33,
+          "no_pred": 1,
+          "no_succ": 8,
+          "missing_logic_union": 9,
+          "missing_logic_dcma": 7,
+          "hard_constraints_MSO_MFO_SNLT_FNLT": 0,
+          "hard_constraints_MSO_MFO_only": 0,
+          "high_float_gt44": 4,
+          "negative_float": 0,
+          "high_duration_gt44": 1,
+          "critical_flag": 11
+        }
+      },
+      "oracle": "Independent scratch XER/MSPDI parser + DCMA counter written from scratch (no CharterQS imports), cross-checked against stored P6 values (total_float_hr_cnt, driving flags, proj finish) and MPXJ 13 PrimaveraScheduler / MicrosoftScheduler CPM where MPXJ can read the file",
+      "verdict": "PASS 10/10 (FF/SS mix, summary tasks)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-M3-downtown",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T1",
+      "source_url": "https://raw.githubusercontent.com/andrewbergsma/msp-export/main/test_data/Downtown%20Bank%20XML.xml",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "downtown_bank.xml": "96a56d00353fd4f3cb94375005aef7fbbe4bc70fc1a058a67856f932ce081c66"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/M3-downtown, never committed or redistributed",
+      "ground_truth": {
+        "status_date": "2025-10-22",
+        "tasks_total_non_null": 15,
+        "relationships_valid": 9,
+        "rel_types": {
+          "1": 9
+        },
+        "dangling_links": 0,
+        "negative_lags": 0,
+        "positive_lags": 0,
+        "project_finish": "2025-10-29",
+        "dcma_incomplete_population": {
+          "activities": 8,
+          "no_pred": 0,
+          "no_succ": 1,
+          "missing_logic_union": 1,
+          "missing_logic_dcma": 0,
+          "hard_constraints_MSO_MFO_SNLT_FNLT": 0,
+          "hard_constraints_MSO_MFO_only": 0,
+          "high_float_gt44": 0,
+          "negative_float": 0,
+          "high_duration_gt44": 0,
+          "critical_flag": 4
+        }
+      },
+      "oracle": "Independent scratch XER/MSPDI parser + DCMA counter written from scratch (no CharterQS imports), cross-checked against stored P6 values (total_float_hr_cnt, driving flags, proj finish) and MPXJ 13 PrimaveraScheduler / MicrosoftScheduler CPM where MPXJ can read the file",
+      "verdict": "PASS 10/10",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-B1-fzkhaus-ifc4",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T1",
+      "source_url": "https://media.githubusercontent.com/media/bldrs-ai/test-models/main/ifc/thatopen/ifcfiles/AC20-FZK-Haus.ifc",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "AC20-FZK-Haus.ifc": "70cc8ff245fc0894201d96496c031005a5cbd7a96b22d8a1b87c5a883fb77994"
+      },
+      "licence_note": "buildingSMART Community Sample Test Files (public test models); licence per that repository; cached outside the repo at /home/user/qs-corpus/A2/cases/B1-fzkhaus-ifc4, never committed or redistributed",
+      "ground_truth": {
+        "schema": "IFC4",
+        "unit_scales_to_SI": {
+          "LENGTHUNIT": 1.0,
+          "AREAUNIT": 1.0,
+          "VOLUMEUNIT": 1.0,
+          "MASSUNIT": 1.0
+        },
+        "elements": 102,
+        "spaces": 7,
+        "counts": {
+          "IfcMember": 42,
+          "IfcOpeningElement": 17,
+          "IfcWallStandardCase": 13,
+          "IfcWindow": 11,
+          "IfcDoor": 5,
+          "IfcBeam": 4,
+          "IfcSlab": 4,
+          "IfcVirtualElement": 3,
+          "IfcRailing": 2,
+          "IfcStair": 1
+        },
+        "occurrence_qsets_links": 172,
+        "type_qsets_links": 0,
+        "class_quantity_totals": 568,
+        "qset_qualified_totals": 592,
+        "ambiguous_names": [
+          "IFCDOOR|BREITE",
+          "IFCDOOR|HÖHE",
+          "IFCWINDOW|HÖHE"
+        ],
+        "sample_si_totals": {
+          "IFCBEAM|ANZAHL DURCHBRUCH": "0.0000",
+          "IFCBEAM|BREITE": "0.2000",
+          "IFCBEAM|BREITE (B)": "3.0000",
+          "IFCBEAM|CROSSSECTIONAREA": "0.0480",
+          "IFCBEAM|DEPTH": "0.2400",
+          "IFCBEAM|DURCHBRUCH BREITE": "0.0000"
+        }
+      },
+      "oracle": "IfcOpenShell 0.8 (ifcopenshell.util.element.get_psets qtos_only + util.unit scale) totals per class/quantity",
+      "verdict": "PASS 1160/1160 totals; 7 case-variant duplicate names withheld as AMBIGUOUS_QUANTITY_SET (deliberate EITL divergence: oracle sums them)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-B2-duplex-ifc2x3-geomonly",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T3",
+      "source_url": "https://media.githubusercontent.com/media/buildingsmart-community/Community-Sample-Test-Files/main/IFC%202.3.0.1%20(IFC%202x3)/Duplex%20Apartment/Duplex_A_20110907.ifc",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "Duplex_A_20110907.ifc": "b347a2c8aa8fff6db896a4417a9c50c22ac0ccd7c5cfc22b99b8d29336c606ed"
+      },
+      "licence_note": "buildingSMART Community Sample Test Files (public test models); licence per that repository; cached outside the repo at /home/user/qs-corpus/A2/cases/B2-duplex-ifc2x3-geomonly, never committed or redistributed",
+      "ground_truth": {
+        "schema": "IFC2X3",
+        "unit_scales_to_SI": {
+          "LENGTHUNIT": 1.0,
+          "AREAUNIT": 1.0,
+          "VOLUMEUNIT": 1.0,
+          "MASSUNIT": 1
+        },
+        "elements": 268,
+        "spaces": 21,
+        "counts": {
+          "IfcFurnishingElement": 61,
+          "IfcWallStandardCase": 56,
+          "IfcOpeningElement": 50,
+          "IfcWindow": 24,
+          "IfcSlab": 21,
+          "IfcDoor": 14,
+          "IfcCovering": 13,
+          "IfcBeam": 8,
+          "IfcFooting": 7,
+          "IfcMember": 4,
+          "IfcRailing": 4,
+          "IfcStair": 2,
+          "IfcStairFlight": 2,
+          "IfcRoof": 1,
+          "IfcWall": 1
+        },
+        "occurrence_qsets_links": 21,
+        "type_qsets_links": 0,
+        "class_quantity_totals": 1,
+        "qset_qualified_totals": 1,
+        "ambiguous_names": [],
+        "sample_si_totals": {
+          "IFCSPACE|GSA BIM AREA": "422.0466"
+        }
+      },
+      "oracle": "IfcOpenShell 0.8 (ifcopenshell.util.element.get_psets qtos_only + util.unit scale) totals per class/quantity",
+      "verdict": "PASS 17/17 (geometry-only: mapped quantities return NOT_MEASURABLE, never 0 variance)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-B3-schependomlaan-ifc2x3-mm",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T2",
+      "source_url": "https://media.githubusercontent.com/media/buildingsmart-community/Community-Sample-Test-Files/main/IFC%202.3.0.1%20(IFC%202x3)/Schependomlaan/Design%20model%20IFC/IFC%20Schependomlaan.ifc",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "Schependomlaan.ifc": "2c3565ca1904f2aa61adab92024cf3755b2c5b21a498144d3094d7cb58cebec7"
+      },
+      "licence_note": "buildingSMART Community Sample Test Files (public test models); licence per that repository; cached outside the repo at /home/user/qs-corpus/A2/cases/B3-schependomlaan-ifc2x3-mm, never committed or redistributed",
+      "ground_truth": {
+        "schema": "IFC2X3",
+        "unit_scales_to_SI": {
+          "LENGTHUNIT": 0.001,
+          "AREAUNIT": 1.0,
+          "VOLUMEUNIT": 1.0,
+          "MASSUNIT": 1.0
+        },
+        "elements": 3714,
+        "spaces": 100,
+        "counts": {
+          "IfcCovering": 1262,
+          "IfcWall": 652,
+          "IfcWallStandardCase": 282,
+          "IfcSlab": 279,
+          "IfcBuildingElementPart": 277,
+          "IfcWindow": 259,
+          "IfcDoor": 205,
+          "IfcBeam": 174,
+          "IfcRailing": 90,
+          "IfcOpeningElement": 79,
+          "IfcFlowSegment": 60,
+          "IfcBuildingElementProxy": 27,
+          "IfcColumn": 23,
+          "IfcVirtualElement": 14,
+          "IfcDistributionElement": 13,
+          "IfcMember": 9,
+          "IfcStair": 9
+        },
+        "occurrence_qsets_links": 6142,
+        "type_qsets_links": 0,
+        "class_quantity_totals": 1145,
+        "qset_qualified_totals": 2587,
+        "ambiguous_names": [
+          "IFCDOOR|HEIGHT",
+          "IFCDOOR|WIDTH",
+          "IFCWALL|HEIGHT",
+          "IFCWINDOW|HEIGHT",
+          "IFCWINDOW|WIDTH"
+        ],
+        "sample_si_totals": {
+          "IFCBEAM|AREA": "224.4003",
+          "IFCBEAM|BALK LENGTE (A)": "109.9947",
+          "IFCBEAM|BALK LENGTE (A_TEMP)": "109.9947",
+          "IFCBEAM|BALK LENGTE (ZZYZX)": "6.0420",
+          "IFCBEAM|BOTTOM SURFACE AREA": "203.5462",
+          "IFCBEAM|CONDITIONAL SURFACE AREA OF THE BOTTOM": "4.3890"
+        },
+        "agent_reconcile_expected": {
+          "W-01 walls NetVolume": "PARTIAL_MODEL_COVERAGE 313.52 m3",
+          "W-02": "SIGNIFICANT_OVERRUN 756.50",
+          "S-02 slabs": "SIGNIFICANT_UNDERRUN 2497.61",
+          "D-01 doors COUNT": "SIGNIFICANT_OVERRUN 205",
+          "W-03 ambiguous name": "AMBIGUOUS_QUANTITY_SET",
+          "P-01 no quantity": "NOT_MEASURABLE",
+          "CW-01 absent class": "NO_MODEL_SOURCE",
+          "WIN-01 BOQ 0": "UNMEASURED_IN_BOQ 122.46",
+          "note": "BOQ quantities built from the IfcOpenShell totals with known perturbations"
+        }
+      },
+      "oracle": "IfcOpenShell 0.8 (ifcopenshell.util.element.get_psets qtos_only + util.unit scale) totals per class/quantity",
+      "verdict": "PASS 3750/3750 after fix (was 531/1145 lengths 1000x wrong); agent reconcile 9/9 statuses",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-B4-clinic-structural-ifc2x3",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T3",
+      "source_url": "https://media.githubusercontent.com/media/buildingsmart-community/Community-Sample-Test-Files/main/IFC%202.3.0.1%20(IFC%202x3)/Medical-Dental%20Clinic/Clinic_Structural.ifc",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "Clinic_Structural.ifc": "325287b375f154dc79504c4bbf67b40c501f458f23a8c4ba13b27171e00533d8"
+      },
+      "licence_note": "buildingSMART Community Sample Test Files (public test models); licence per that repository; cached outside the repo at /home/user/qs-corpus/A2/cases/B4-clinic-structural-ifc2x3, never committed or redistributed",
+      "ground_truth": {
+        "schema": "IFC2X3",
+        "unit_scales_to_SI": {
+          "LENGTHUNIT": 1.0,
+          "AREAUNIT": 1.0,
+          "VOLUMEUNIT": 1.0,
+          "MASSUNIT": 1
+        },
+        "elements": 1094,
+        "spaces": 0,
+        "counts": {
+          "IfcBeam": 738,
+          "IfcColumn": 195,
+          "IfcFooting": 96,
+          "IfcWallStandardCase": 26,
+          "IfcSlab": 13,
+          "IfcRoof": 12,
+          "IfcOpeningElement": 7,
+          "IfcRailing": 3,
+          "IfcRamp": 1,
+          "IfcRampFlight": 1,
+          "IfcStair": 1,
+          "IfcStairFlight": 1
+        },
+        "occurrence_qsets_links": 0,
+        "type_qsets_links": 0,
+        "class_quantity_totals": 0,
+        "qset_qualified_totals": 0,
+        "ambiguous_names": [],
+        "sample_si_totals": {}
+      },
+      "oracle": "IfcOpenShell 0.8 (ifcopenshell.util.element.get_psets qtos_only + util.unit scale) totals per class/quantity",
+      "verdict": "PASS 12/12 (geometry-only structural model)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-B5-slab-openings-ifc4",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T1",
+      "source_url": "https://media.githubusercontent.com/media/buildingsmart-community/Community-Sample-Test-Files/main/IFC%204.0.2.1%20(IFC%204)/ISO%20Spec%20archive/slab-openings.ifc",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "slab-openings.ifc": "ad8708583a490eda9d44196067e64fa15c6a585a596951275312f09d3249d1bc"
+      },
+      "licence_note": "buildingSMART Community Sample Test Files (public test models); licence per that repository; cached outside the repo at /home/user/qs-corpus/A2/cases/B5-slab-openings-ifc4, never committed or redistributed",
+      "ground_truth": {
+        "schema": "IFC4",
+        "unit_scales_to_SI": {
+          "LENGTHUNIT": 0.001,
+          "AREAUNIT": 1,
+          "VOLUMEUNIT": 1,
+          "MASSUNIT": 1
+        },
+        "elements": 3,
+        "spaces": 0,
+        "counts": {
+          "IfcOpeningStandardCase": 2,
+          "IfcSlabStandardCase": 1
+        },
+        "occurrence_qsets_links": 0,
+        "type_qsets_links": 0,
+        "class_quantity_totals": 0,
+        "qset_qualified_totals": 0,
+        "ambiguous_names": [],
+        "sample_si_totals": {}
+      },
+      "oracle": "IfcOpenShell 0.8 (ifcopenshell.util.element.get_psets qtos_only + util.unit scale) totals per class/quantity",
+      "verdict": "PASS 2/2",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-D1-ctr-willy-revit-dxf",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T2",
+      "source_url": "https://raw.githubusercontent.com/OpeningDesign/CTR/master/Transfer/20180904%20-%20CAD%20floor%20plans%20from%20Madison/Willy-Floor%20Plan%20-%20FLOOR%20PLAN%20-%205TH%20FLOOR.dxf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "ctr_willy_5th.dxf": "e887aae4df706180d93b030f60235a2e9b01ae86050e7a87ac619eb8fda3d30f"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/D1-ctr-willy-revit-dxf, never committed or redistributed",
+      "ground_truth": {
+        "insunits": 1,
+        "measured_layers": 11,
+        "blocks_top": {
+          "Family - ___-627289-FLOOR PLAN - 5TH FLOOR": 1,
+          "Family - ___-627377-FLOOR PLAN - 5TH FLOOR": 1,
+          "Family - ___-940451-FLOOR PLAN - 5TH FLOOR": 1,
+          "Family - ___-940483-FLOOR PLAN - 5TH FLOOR": 1,
+          "Family - ___-940702-FLOOR PLAN - 5TH FLOOR": 1,
+          "Section - Section Head - Filled-22785-FLOOR PLAN - 5TH FLOOR": 8
+        },
+        "sample_layers_raw_drawing_units": {
+          "G-ANNO-SYMB": {
+            "hatch_boundary_area_sum": 3076.1512,
+            "hatch_count": 32.0,
+            "hatch_even_odd_area": 3076.1512,
+            "open_len.ARC": 2238.0448,
+            "open_len.LINE": 9480.2035
+          },
+          "S-STRS": {
+            "hatch_boundary_area_sum": 21736.0,
+            "hatch_count": 42.0,
+            "hatch_even_odd_area": 21736.0,
+            "open_len.LINE": 3190.0
+          },
+          "A-AREA-PATT-1": {
+            "hatch_boundary_area_sum": 675214.9385,
+            "hatch_count": 13.0,
+            "hatch_even_odd_area": 675214.9385
+          },
+          "A-AREA-PATT-2": {
+            "hatch_boundary_area_sum": 903734.9912,
+            "hatch_count": 2.0,
+            "hatch_even_odd_area": 903734.9912
+          }
+        },
+        "not_measured_types": {
+          "MTEXT": 46
+        }
+      },
+      "oracle": "Independent ezdxf 1.4 scratch measurement script (own bulge arc maths, shapely nesting-parity hatch area); no CharterQS imports",
+      "verdict": "PASS 49/49; hatch areas 1177.15 / 583.05 m2 reconciled",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-D2-richland-house-dxf",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T1",
+      "source_url": "https://raw.githubusercontent.com/jfishe/Richland_prefab_2br/master/House_Plan-01.dxf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "richland_house_plan01.dxf": "83bdfc6d1ab582b11e15bd2321980c801bfe0c5a9fe9baa5cd15e1173271d2bf"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/D2-richland-house-dxf, never committed or redistributed",
+      "ground_truth": {
+        "insunits": 1,
+        "measured_layers": 13,
+        "blocks_top": {
+          "Title_Block-0": 1,
+          "Door": 1,
+          "Room_Labels": 1
+        },
+        "sample_layers_raw_drawing_units": {
+          "Actual_Closets": {
+            "closed_area.LWPOLYLINE": 6499.3398,
+            "closed_perim.LWPOLYLINE": 596.625,
+            "open_len.LINE": 33.0
+          },
+          "Actual_Walls": {
+            "closed_area.LWPOLYLINE": 1772.5859,
+            "closed_perim.LWPOLYLINE": 1157.8125,
+            "open_len.LINE": 3374.9062
+          },
+          "Original_Walls": {
+            "closed_area.LWPOLYLINE": 1867.0,
+            "closed_perim.LWPOLYLINE": 1462.0,
+            "open_len.LINE": 2514.0
+          },
+          "Actual_Rooms": {
+            "closed_area.LWPOLYLINE": 72991.6699,
+            "closed_perim.LWPOLYLINE": 2354.8125
+          }
+        },
+        "not_measured_types": {
+          "INSERT_EXPLODE_ERR": 1,
+          "MTEXT": 6
+        }
+      },
+      "oracle": "Independent ezdxf 1.4 scratch measurement script (own bulge arc maths, shapely nesting-parity hatch area); no CharterQS imports",
+      "verdict": "PASS 57/57; reconcile 3/3 (rooms 47.09 m2)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-D3-hackney-basement-dxf",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T1",
+      "source_url": "https://raw.githubusercontent.com/londonhackspace/hackneyroad/master/basement.dxf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "hackney_basement.dxf": "1d449e702837631fd317af8fd8b79b11bd95cee72292b15739d0a0e72efdd93f"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/D3-hackney-basement-dxf, never committed or redistributed",
+      "ground_truth": {
+        "insunits": 4,
+        "measured_layers": 5,
+        "blocks_top": {
+          "Pillar": 5
+        },
+        "sample_layers_raw_drawing_units": {
+          "Proposed ventilation": {
+            "closed_area.CIRCLE": 62831.8531,
+            "closed_perim.CIRCLE": 888.5766,
+            "open_len.LINE": 67920.1448
+          },
+          "External Wall": {
+            "open_len.LINE": 171655.6207
+          },
+          "Frame": {
+            "open_len.LINE": 100800.0
+          },
+          "Internal wall": {
+            "open_len.LINE": 98694.8397
+          }
+        },
+        "not_measured_types": {
+          "IMAGE": 1,
+          "MTEXT": 8
+        }
+      },
+      "oracle": "Independent ezdxf 1.4 scratch measurement script (own bulge arc maths, shapely nesting-parity hatch area); no CharterQS imports",
+      "verdict": "PASS 33/33",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-D4-punggol-r12-dxf",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T3",
+      "source_url": "https://raw.githubusercontent.com/JustHallowed/GAM300-CROWDCRUSH/main/Floorplans/PunggolCoast.dxf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "punggol_coast.dxf": "a2f33d79cb66e56ebfa40f562c83b39a44d8b8729cef03253af5e36ab924028a"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/D4-punggol-r12-dxf, never committed or redistributed",
+      "ground_truth": {
+        "insunits": 4,
+        "measured_layers": 11,
+        "blocks_top": {
+          "COLUMN_900": 2,
+          "COLUMN_1600": 11,
+          "GANTRY_1500x1500": 4,
+          "GANTRY_1500x1000": 8,
+          "GRID_BUBBLE": 2
+        },
+        "sample_layers_raw_drawing_units": {
+          "A-ANNO": {
+            "closed_area.POLYLINE": 210000000.0,
+            "closed_perim.POLYLINE": 426000.0,
+            "open_len.LINE": 83200.0
+          },
+          "A-ESCL": {
+            "closed_area.POLYLINE": 206544006.6224,
+            "closed_perim.POLYLINE": 238543.9998,
+            "open_len.LINE": 130809.7642
+          },
+          "A-GANTRY": {
+            "closed_area.POLYLINE": 16200000.0,
+            "closed_perim.POLYLINE": 93600.0,
+            "open_len.LINE": 32000.0
+          },
+          "A-SECT": {
+            "closed_area.POLYLINE": 4163831927.9086,
+            "closed_perim.POLYLINE": 3329807.382,
+            "open_len.POLYLINE": 118361.4499
+          }
+        },
+        "not_measured_types": {
+          "TEXT": 59
+        }
+      },
+      "oracle": "Independent ezdxf 1.4 scratch measurement script (own bulge arc maths, shapely nesting-parity hatch area); no CharterQS imports",
+      "verdict": "PASS 45/45 after fix (old engine wrong on 10/11 POLYLINE layers); A-FLOR 5999.91 m2, A-WALL perimeter 1154.00 m",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-D5-open-house-r12-dxf",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T3",
+      "source_url": "https://raw.githubusercontent.com/Duncan-Haywood/oss-monorepo/main/ventures/wall-framing-takeoff/fixtures/open-house-plans-1.dxf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "open_house_plans1.dxf": "57dbee7499f7d88aabb9f8f0e61148be0d8753a19a588846952a281e1e62e559"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/D5-open-house-r12-dxf, never committed or redistributed",
+      "ground_truth": {
+        "insunits": 1,
+        "measured_layers": 7,
+        "blocks_top": {},
+        "sample_layers_raw_drawing_units": {
+          "A-FIXT": {
+            "closed_area.CIRCLE": 877.6353,
+            "closed_area.POLYLINE": 18402.3616,
+            "closed_perim.CIRCLE": 233.7345,
+            "closed_perim.POLYLINE": 2090.3686
+          },
+          "A-DOOR": {
+            "open_len.ARC": 260.9144,
+            "open_len.LINE": 219.08,
+            "open_len.POLYLINE": 212.0292
+          },
+          "A-FURN": {
+            "closed_area.POLYLINE": 17221.32,
+            "closed_perim.POLYLINE": 1891.68,
+            "open_len.LINE": 259.8
+          },
+          "A-PORCH": {
+            "closed_area.POLYLINE": 7303.68,
+            "closed_perim.POLYLINE": 417.6
+          }
+        },
+        "not_measured_types": {
+          "TEXT": 23
+        }
+      },
+      "oracle": "Independent ezdxf 1.4 scratch measurement script (own bulge arc maths, shapely nesting-parity hatch area); no CharterQS imports",
+      "verdict": "PASS 33/33 after fix (old engine 5/8 layers wrong)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-D6-qcad-floorplan-dxf",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T1",
+      "source_url": "https://raw.githubusercontent.com/hermixy/biluna/master/thrd/qcad2/qcad/data/floorplan01.dxf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "qcad_floorplan01.dxf": "e98e1961924f7ab1a5bb0cd042751cd3b28de9f9e24c2ce862aa081b9860d49b"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/D6-qcad-floorplan-dxf, never committed or redistributed",
+      "ground_truth": {
+        "insunits": 6,
+        "measured_layers": 6,
+        "blocks_top": {
+          "door_70-1": 5,
+          "toilet-0": 2,
+          "bed_single_90_200-0": 3,
+          "bed_double_180_200-0": 1,
+          "shower-0": 1,
+          "sink-0": 2,
+          "bath-0": 1,
+          "window_70-0": 3
+        },
+        "sample_layers_raw_drawing_units": {
+          "interiors": {
+            "closed_area.CIRCLE": 0.0048,
+            "closed_area.ELLIPSE": 0.0942,
+            "closed_perim.CIRCLE": 0.6786,
+            "closed_perim.ELLIPSE": 1.5866,
+            "open_len.ARC": 6.9768,
+            "open_len.ELLIPSE": 3.7941,
+            "open_len.LINE": 60.5764
+          },
+          "filling": {
+            "hatch_boundary_area_sum": 4.2576,
+            "hatch_count": 1.0,
+            "hatch_even_odd_area": 4.2576
+          },
+          "doors": {
+            "open_len.ARC": 4.637,
+            "open_len.LINE": 16.6
+          },
+          "staircases": {
+            "open_len.LINE": 11.7238
+          }
+        },
+        "not_measured_types": {
+          "IMAGE": 1,
+          "LEADER": 1,
+          "MTEXT": 6
+        }
+      },
+      "oracle": "Independent ezdxf 1.4 scratch measurement script (own bulge arc maths, shapely nesting-parity hatch area); no CharterQS imports",
+      "verdict": "PASS 37/37",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-D7-qiaosheng-nested-dxf",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T2",
+      "source_url": "https://raw.githubusercontent.com/AiyuZhu/QiaoSheng/main/Case_for_RC/BIM_model/model_for_slam/unit_without_beam_in_room%20-%20Floor%20Plan%20-%20Level%201.dxf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "qiaosheng_level1.dxf": "62b30c5d2665f87d940a813471c52e9f26282a01e939891fbb984620c3277d6a"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/D7-qiaosheng-nested-dxf, never committed or redistributed",
+      "ground_truth": {
+        "insunits": 4,
+        "measured_layers": 8,
+        "blocks_top": {
+          "steel_foundation - B50x50x1_75-303696-Level 1": 1,
+          "steel_foundation - B50x50x1_75-V1-Level 1": 1,
+          "steel_foundation - B50x50x1_75-V2-Level 1": 1,
+          "steel_foundation - B50x50x1_75-V3-Level 1": 1,
+          "supporter_column_2 - B50x50x1_75-303819-Level 1": 4,
+          "M_Single-Flush - 0915 x 2134mm-305102-Level 1": 1,
+          "System Panel - Glazed-307455-Level 1": 1,
+          "System Panel - Glazed-308661-Level 1": 1,
+          "Grid - M_Grid Head - Circle-11506-Level 1": 8
+        },
+        "sample_layers_raw_drawing_units": {
+          "A-DOOR": {
+            "open_len.ARC": 1389.066,
+            "open_len.LINE": 1932.5433
+          },
+          "S-GRID-IDEN": {
+            "closed_area.CIRCLE": 10618583.1691,
+            "closed_perim.CIRCLE": 32672.5636
+          },
+          "A-FLOR": {
+            "open_len.LINE": 38200.0
+          },
+          "A-GLAZ-CURT": {
+            "open_len.LINE": 59694.6891
+          }
+        },
+        "not_measured_types": {
+          "MTEXT": 8
+        }
+      },
+      "oracle": "Independent ezdxf 1.4 scratch measurement script (own bulge arc maths, shapely nesting-parity hatch area); no CharterQS imports",
+      "verdict": "PASS 33/33 (nested blocks)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-D8-vayu-a101-dxf",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T2",
+      "source_url": "https://raw.githubusercontent.com/vijethmd/vayu-hotel/main/cad/A-101%20Ground%20floor%20plan%20L00.dxf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "vayu_a101.dxf": "ffe2d6318ccc8d2215b9903031a6667474d30de15d101a6fd670598b1a281fcd"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/D8-vayu-a101-dxf, never committed or redistributed",
+      "ground_truth": {
+        "insunits": 6,
+        "measured_layers": 18,
+        "blocks_top": {},
+        "sample_layers_raw_drawing_units": {
+          "A-ANNO": {
+            "closed_area.CIRCLE": 66.4761,
+            "closed_area.LWPOLYLINE": 8.7088,
+            "closed_perim.CIRCLE": 152.0531,
+            "closed_perim.LWPOLYLINE": 49.2891,
+            "hatch_boundary_area_sum": 4.7087,
+            "hatch_count": 3.0,
+            "hatch_even_odd_area": 4.7087
+          },
+          "A-SHAD": {
+            "hatch_boundary_area_sum": 8.64,
+            "hatch_count": 4.0,
+            "hatch_even_odd_area": 8.64,
+            "open_len.LINE": 23.0512
+          },
+          "A-COLS": {
+            "hatch_boundary_area_sum": 16.36,
+            "hatch_count": 28.0,
+            "hatch_even_odd_area": 16.36
+          },
+          "A-DOOR": {
+            "closed_area.CIRCLE": 6.1575,
+            "closed_perim.CIRCLE": 8.7965,
+            "open_len.LINE": 5.6
+          }
+        },
+        "not_measured_types": {
+          "TEXT": 85,
+          "MTEXT": 3
+        }
+      },
+      "oracle": "Independent ezdxf 1.4 scratch measurement script (own bulge arc maths, shapely nesting-parity hatch area); no CharterQS imports",
+      "verdict": "PASS 73/73 (file may be machine-generated)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-D9-gp-shearwalls-dxf",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T1",
+      "source_url": "https://raw.githubusercontent.com/AqramJR/GP/main/High%20Rise/Models/DXF/Shear-walls.dxf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "gp_shearwalls.dxf": "1960e4877b5c30328f153508bf9fe0854a1542f1f5ba28412a3a9316d1b8c2dd"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/D9-gp-shearwalls-dxf, never committed or redistributed",
+      "ground_truth": {
+        "insunits": 1,
+        "measured_layers": 1,
+        "blocks_top": {},
+        "sample_layers_raw_drawing_units": {
+          "S-W": {
+            "open_len.LINE": 100.64
+          }
+        },
+        "not_measured_types": {}
+      },
+      "oracle": "Independent ezdxf 1.4 scratch measurement script (own bulge arc maths, shapely nesting-parity hatch area); no CharterQS imports",
+      "verdict": "PASS 5/5",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-T3-non-mspdi-xml",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T3",
+      "source_url": null,
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "model_ifcxml.xml": "2d79615a3eaf0430ad870b154263e94723974ef84a8cb90563be163d1e575e3a"
+      },
+      "licence_note": "Synthetic robustness input written by agent A2 (no third-party content); outside the repo at /home/user/qs-corpus/A2/cases/T3-non-mspdi-xml (synthetic input: no source URL)",
+      "ground_truth": {
+        "expected": "probe parse_note \"not a Microsoft Project XML (MSPDI) schedule\"; ingest PARSE_FAILED + SCHEDULE_UNREADABLE_OR_NOT_A_SCHEDULE flag; no crash, no fabricated tasks"
+      },
+      "oracle": "Format definition (root element is <ifcXML>, no <Tasks>)",
+      "verdict": "PASS (previously crashed the ingest)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-T5-xer-adversarial",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T5",
+      "source_url": "https://raw.githubusercontent.com/JaiLaff/XER-Splitter/master/tests/Example-XERs/airport.xer",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "airport_loop_dangling_neglag.xer": "ff2c6ad796a20d667a1b5c9910f7526d1775d0882efb99bb620656a6321abc71"
+      },
+      "licence_note": "Adversarial derivative built by agent A2 from the real file airport.xer with the scratch script make_t5.py (outside the repo); same licence as the source; never committed",
+      "ground_truth": {
+        "injected": "one reversed FS link (logic loop A1010 <-> BA-P1-10), one link to a non-existent task, one -80 h lag",
+        "expected": {
+          "cycle_count": 1,
+          "broken_links_count": 1,
+          "leads_negative_lag_count": 1,
+          "dcma_compliant": false
+        },
+        "self_injected_note": "Injected by the grading agent itself; PROTOCOL T5 asks for a different agent, so treat as T5-candidate until cross-injected"
+      },
+      "oracle": "Known injection (oracle = the injection itself)",
+      "verdict": "PASS",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-T5-xer-truncated",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "tender-brief"
+      ],
+      "tier": "T5",
+      "source_url": "https://raw.githubusercontent.com/JaiLaff/XER-Splitter/master/tests/Example-XERs/airport.xer",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "airport_truncated.xer": "6c90b437f4b5e07dc2c01a066438e45b09d54641c07ad7905883f49b24fde331"
+      },
+      "licence_note": "Adversarial derivative built by agent A2 from the real file airport.xer with the scratch script make_t5.py (outside the repo); same licence as the source; never committed",
+      "ground_truth": {
+        "injected": "file cut at 2/3 of its bytes inside TASKPRED (no %E)",
+        "expected": {
+          "file_integrity_ok": false,
+          "dcma_compliant": false,
+          "integrity_warnings": 2,
+          "ingest_flag": "SCHEDULE_FILE_INCOMPLETE"
+        },
+        "self_injected_note": "Injected by the grading agent itself; PROTOCOL T5 asks for a different agent, so treat as T5-candidate until cross-injected"
+      },
+      "oracle": "Known injection",
+      "verdict": "PASS after fix (was silently analysed as a complete schedule)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-T5-ifc-unit-mislabel",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T5",
+      "source_url": "https://media.githubusercontent.com/media/buildingsmart-community/Community-Sample-Test-Files/main/IFC%202.3.0.1%20(IFC%202x3)/Schependomlaan/Design%20model%20IFC/IFC%20Schependomlaan.ifc",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "schependomlaan_length_unit_metre.ifc": "5e551c5639066ac6754436bee32535bcba822b455973a3a5370a5e406e395294"
+      },
+      "licence_note": "Adversarial derivative built by agent A2 from the real file Schependomlaan.ifc with the scratch script make_t5.py (outside the repo); same licence as the source; never committed",
+      "ground_truth": {
+        "injected": "MILLI prefix removed from the IFCSIUNIT LENGTHUNIT (millimetre values now declared as metres)",
+        "expected": {
+          "probe_unit_plausibility": "median element length 630 m flagged",
+          "reconcile": "all length/area/volume rows UNIT_CHECK_REQUIRED; COUNT rows still measured (D-01 205)"
+        },
+        "self_injected_note": "Injected by the grading agent itself; PROTOCOL T5 asks for a different agent, so treat as T5-candidate until cross-injected"
+      },
+      "oracle": "Known injection + IfcOpenShell totals of the unmodified model",
+      "verdict": "PASS 9/9",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-T5-dxf-exploded-block",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T5",
+      "source_url": "https://raw.githubusercontent.com/jfishe/Richland_prefab_2br/master/House_Plan-01.dxf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "richland_exploded.dxf": "76fb2b411bed6fcbd2dca0f182a6378b3e3a6c7f000e630192ab72ec86ff90c5"
+      },
+      "licence_note": "Adversarial derivative built by agent A2 from the real file richland_house_plan01.dxf with the scratch script make_t5.py (outside the repo); same licence as the source; never committed",
+      "ground_truth": {
+        "injected": "every INSERT of block Door exploded into raw geometry",
+        "expected": {
+          "blocks_defined_not_inserted": [
+            "Door"
+          ],
+          "reconcile_CAD_BLOCK_Door": "POSSIBLE_EXPLODED_BLOCK"
+        },
+        "self_injected_note": "Injected by the grading agent itself; PROTOCOL T5 asks for a different agent, so treat as T5-candidate until cross-injected"
+      },
+      "oracle": "Known injection",
+      "verdict": "PASS",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-T5-dxf-unit-mislabel",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T5",
+      "source_url": "https://raw.githubusercontent.com/AqramJR/GP/main/High%20Rise/Models/DXF/Columns.dxf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "gp_columns.dxf": "52f3da08b46c8beaaae61520c115ebc5cbf7cb11579182a9150eed78cca6d614"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/T5-dxf-unit-mislabel, never committed or redistributed",
+      "ground_truth": {
+        "note": "real file: metre geometry tagged $INSUNITS=1 (inches); not injected",
+        "expected": {
+          "probe_warning": "extents 1.34 m read as inches: implausible",
+          "reconcile_unconfirmed": "UNIT_CHECK_REQUIRED",
+          "reconcile_confirmed_insunits_6_closed_area_m2": "13.40"
+        }
+      },
+      "oracle": "Independent ezdxf 1.4 scratch measurement script (own bulge arc maths, shapely nesting-parity hatch area); no CharterQS imports",
+      "verdict": "PASS",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A2-T5-dxf-corrupt",
+      "role": "Main Contractor",
+      "skills": [
+        "tender-graph",
+        "qto-takeoff-verifier"
+      ],
+      "tier": "T5",
+      "source_url": "https://raw.githubusercontent.com/yorikvanhavre/FreeCAD-testhouse/master/testhouse.dxf",
+      "retrieved": "2026-12-06",
+      "sha256": {
+        "freecad_testhouse.dxf": "dc1b1634dcb0a6c38a206fcd4d1f6af0255af0240d5c5179e55400553083b22d"
+      },
+      "licence_note": "Public GitHub repository file; licence as stated by that repository (not re-verified per file); cached outside the repo at /home/user/qs-corpus/A2/cases/T5-dxf-corrupt, never committed or redistributed",
+      "ground_truth": {
+        "note": "real file: R2000 SPLINE without AcDbSpline subclass; unreadable by ezdxf even in recover mode",
+        "expected": {
+          "probe": "parse_note, no crash",
+          "ingest": "PARSE_FAILED + CAD_DXF_UNREADABLE",
+          "reconcile": "UNREADABLE_SOURCE, listed in unreadable_sources"
+        }
+      },
+      "oracle": "ezdxf strict + recover read outcome",
+      "verdict": "PASS after fix (previously crashed probe and ingest)",
+      "agent": "A2"
+    },
+    {
+      "case_id": "A3-TE-01",
+      "role": "consultant",
+      "skills": [
+        "tender-evaluation-report"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.tampa.gov/sites/default/files/bid/docs/migrated/19-c-00010_itemizedbidtabu.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "607e7b09508eaaf06222f5540ad0d11362687cb72fe3d1135aa1df8172cf1d7f",
+          "cache_path": "/home/user/qs-corpus/A3/raw/tampa_19c00010.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed corrected bid totals (asterisked) + scratch recomputation",
+        "Ajax": "5383651.71",
+        "Preferred": "5529698.37",
+        "C.W. Roberts": "6074227.41",
+        "Hubbard (printed)": "7026254.74",
+        "Gator": "9168310.22",
+        "ranking": [
+          "Ajax",
+          "Preferred",
+          "C.W. Roberts",
+          "Hubbard",
+          "Gator"
+        ]
+      },
+      "verdict": "PASS (source-rounding exemption on 1 of 5 bidders: Hubbard 0.01)",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-TE-02",
+      "role": "consultant",
+      "skills": [
+        "tender-evaluation-report"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.a2gov.org/media/cvwnrfxa/itb_4529_detailedbidtab.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "768c99976bfec5f340ac8fcd770b77172fa0f440dd3570fcfaf21fc5528dd1a6",
+          "cache_path": "/home/user/qs-corpus/A3/raw/annarbor_4529.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed bid tab totals",
+        "engineer_opinion": "5032397.47",
+        "Ajax": "4928322.54",
+        "Cadillac": "5048800.00"
+      },
+      "verdict": "PASS",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-TE-05",
+      "role": "consultant",
+      "skills": [
+        "tender-evaluation-report"
+      ],
+      "tier": "T5-lite (self-injected; not a protocol T5 case)",
+      "files": [
+        {
+          "source_url": "https://www.a2gov.org/media/cvwnrfxa/itb_4529_detailedbidtab.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "768c99976bfec5f340ac8fcd770b77172fa0f440dd3570fcfaf21fc5528dd1a6",
+          "cache_path": "/home/user/qs-corpus/A3/raw/annarbor_4529.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "M1_extension_error": "Cadillac total unchanged 5048800.00, correction -1000.00 logged",
+        "M2_unpriced": "Ajax INCOMPLETE, Cadillac lowest",
+        "M3_duplicate_id": "exit 3",
+        "M4_no_rule": "exit 3"
+      },
+      "verdict": "PASS 4/4",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-CP-01",
+      "role": "consultant",
+      "skills": [
+        "cost-plan-nrm"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://camdocs.camden.gov.uk/CMWebDrawer/Record/10511977/file/document",
+          "retrieved": "2026-12-06",
+          "sha256": "e4615e079dfe542b916a744d71999b88b1baf2b356ffec3b1c18ac21ff3fbe55",
+          "cache_path": "/home/user/qs-corpus/A3/CP-01/camden_10511977.pdf",
+          "licence_note": "UK local authority planning record (viability appendix); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed cost plan summary",
+        "works": "4291720",
+        "preliminaries": "600841",
+        "contingency": "244628",
+        "ohp": "513719",
+        "total": "5650908",
+        "cost_per_m2_printed": "4181 (source converts ft2 with 0.0929)"
+      },
+      "verdict": "PASS (money lines exact; cost/m2 4180.47 with 0.09290304)",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-AG-01",
+      "role": "client",
+      "skills": [
+        "award-governance-gate"
+      ],
+      "tier": "T2",
+      "files": [
+        {
+          "source_url": "https://www.a2gov.org/media/cvwnrfxa/itb_4529_detailedbidtab.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "768c99976bfec5f340ac8fcd770b77172fa0f440dd3570fcfaf21fc5528dd1a6",
+          "cache_path": "/home/user/qs-corpus/A3/raw/annarbor_4529.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "hand recomputation",
+        "variance": "-104074.93",
+        "variance_pct": "-2.07",
+        "conditions": [
+          "LOW_COMPETITION_ALERT",
+          "UNBALANCED_BID_SAFEGUARD"
+        ]
+      },
+      "verdict": "PASS (budget is the Engineer's Opinion used as proxy; security % Engineer-confirmed test value)",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-IPC-02",
+      "role": "consultant",
+      "skills": [
+        "interim-valuation-certifier"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.pbcchicago.com/wp-content/uploads/2024/02/CDOT-WPA-Street-Reconstruction-Medill-Avenue-3.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "140864a81e90f952ab3d179cda98b36fa89bcb7bd04053155e7ca352b6b47395",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/pbc_medill_3.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed certificate + its own retention clause",
+        "retention_printed": "116685.97",
+        "retention_cap_5pct": "73554.63",
+        "over_retention": "43131.34",
+        "certified_printed": "255455.95",
+        "paid_printed": "255455.96",
+        "internal_inconsistency": "G703 previous 794717.74 vs G702 794717.73"
+      },
+      "verdict": "PASS (anomaly detected)",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-IPC-01-8766-03",
+      "role": "consultant",
+      "skills": [
+        "interim-valuation-certifier"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-03.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "b3f28de07ca4a55e97ad5679255eb234828dae0695247117204e3c813ccd4513",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-03.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed G702-style lines",
+        "C": "3077730.72",
+        "D": "1071556.36",
+        "E": "53577.84",
+        "H": "331195.39"
+      },
+      "verdict": "PASS",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-IPC-01-8766-05",
+      "role": "consultant",
+      "skills": [
+        "interim-valuation-certifier"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-05.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "b75b1d846f61871634f4ef00aba6bbad84d32239da7c985a061ba3a4a888b80b",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-05.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed G702-style lines",
+        "C": "3077730.72",
+        "D": "1662171.25",
+        "E": "76943.27",
+        "H": "223796.36"
+      },
+      "verdict": "PASS",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-IPC-01-8766-06",
+      "role": "consultant",
+      "skills": [
+        "interim-valuation-certifier"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-06.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "d07d7f0e56ed14d0f12b701e8af8acd817a436259af5bf63fd4f0b800fd4af0a",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-06.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed G702-style lines",
+        "C": "3077730.72",
+        "D": "1915726.33",
+        "E": "76943.27",
+        "H": "253555.08"
+      },
+      "verdict": "PASS",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-IPC-01-8766-11",
+      "role": "consultant",
+      "skills": [
+        "interim-valuation-certifier"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-11.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed G702-style lines",
+        "C": "3117480.50",
+        "D": "2993040.78",
+        "E": "77937.01",
+        "H": "63112.30"
+      },
+      "verdict": "PASS",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-IPC-01-9591-09",
+      "role": "consultant",
+      "skills": [
+        "interim-valuation-certifier"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-09.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed G702-style lines",
+        "C": "1633169.32",
+        "D": "1395689.48",
+        "E": "40829.23",
+        "H": "2583.74"
+      },
+      "verdict": "PASS",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-IPC-01-8635-05",
+      "role": "consultant",
+      "skills": [
+        "interim-valuation-certifier"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8635-05.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "6801e7da5aa8ed8afc0d35e3a4c362ec7f0e82ed3c19d4877b2d71882d086b90",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8635-05.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed G702-style lines",
+        "C": "1678500.50",
+        "D": "1474483.44",
+        "E": "41962.51",
+        "H": "349490.02"
+      },
+      "verdict": "PARTIAL (0.01, one line, display-rounded quantity)",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-IPC-01-8762-15",
+      "role": "consultant",
+      "skills": [
+        "interim-valuation-certifier"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-15.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "51ba7fded877fed93df6a24cc79d66280b7d7dcbfd42041a25b8e43a5db3af74",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-15.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed G702-style lines",
+        "C": "4490469.06",
+        "D": "4154336.02",
+        "E": "112261.73",
+        "H": "208.32"
+      },
+      "verdict": "PARTIAL (0.01, one line, display-rounded quantity)",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-IPC-01-8762-16_FINAL",
+      "role": "consultant",
+      "skills": [
+        "interim-valuation-certifier"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "ba2b59cacf582101845b38fe5814e3afb244187e3ae2e2d532ef2438a41ad6bc",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed G702-style lines",
+        "C": "4490469.06",
+        "D": "4154336.02",
+        "E": "0.00",
+        "H": "112261.73"
+      },
+      "verdict": "PARTIAL (0.01, one line, display-rounded quantity)",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-IPC-01-9591-08",
+      "role": "consultant",
+      "skills": [
+        "interim-valuation-certifier"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-08.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "c9df38984e568030df8c2c3284971e48d6559861127400548eb59a3f24602ddc",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-08.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed G702-style lines",
+        "C": "1633169.32",
+        "D": "1393105.74",
+        "E": "40829.23",
+        "H": "7192.46"
+      },
+      "verdict": "PARTIAL (0.01, one line, display-rounded quantity)",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-FA-01-8766-11",
+      "role": "consultant",
+      "skills": [
+        "variation-and-final-account"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-11.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed Final Quantities application",
+        "A": "3077730.72",
+        "B": "39749.78",
+        "D": "2993040.78",
+        "H": "63112.30"
+      },
+      "verdict": "PASS",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-FA-01-8762-16",
+      "role": "consultant",
+      "skills": [
+        "variation-and-final-account"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "ba2b59cacf582101845b38fe5814e3afb244187e3ae2e2d532ef2438a41ad6bc",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed final (retention release) application",
+        "D": "4154336.02",
+        "H": "112261.73"
+      },
+      "verdict": "PARTIAL with qty_x_rate (0.01, implied qty 7706.6988); PASS with stated_amount_when_given",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-FA-01-9591-09",
+      "role": "consultant",
+      "skills": [
+        "variation-and-final-account"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-09.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed CO-001 lines and totals",
+        "B": "211687.42",
+        "D": "1395689.48",
+        "H": "2583.74"
+      },
+      "verdict": "PASS",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-LG-01",
+      "role": "client",
+      "skills": [
+        "drawdown-and-retention-ledger"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-03.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "b3f28de07ca4a55e97ad5679255eb234828dae0695247117204e3c813ccd4513",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-03.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        },
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-05.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "b75b1d846f61871634f4ef00aba6bbad84d32239da7c985a061ba3a4a888b80b",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-05.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        },
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-06.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "d07d7f0e56ed14d0f12b701e8af8acd817a436259af5bf63fd4f0b800fd4af0a",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-06.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        },
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-11.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        },
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-15.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "51ba7fded877fed93df6a24cc79d66280b7d7dcbfd42041a25b8e43a5db3af74",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-15.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        },
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "ba2b59cacf582101845b38fe5814e3afb244187e3ae2e2d532ef2438a41ad6bc",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        },
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-08.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "c9df38984e568030df8c2c3284971e48d6559861127400548eb59a3f24602ddc",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-08.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        },
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-09.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        },
+        {
+          "source_url": "https://www.pbcchicago.com/wp-content/uploads/2024/02/CDOT-WPA-Street-Reconstruction-Medill-Avenue-3.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "140864a81e90f952ab3d179cda98b36fa89bcb7bd04053155e7ca352b6b47395",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/pbc_medill_3.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed lines G(n)=F(n-1) and I = C - F",
+        "chains_intact": [
+          "8766-05>06",
+          "8762-15>16",
+          "9591-08>09"
+        ],
+        "balance_to_finish": {
+          "8766-11": "202376.73",
+          "8762-16": "336133.04",
+          "9591-09": "278309.07",
+          "PBC-3": "420918.82"
+        },
+        "pbc": {
+          "over_retention": "43131.34",
+          "overpayment": "0.01"
+        }
+      },
+      "verdict": "PASS (4 ledgers)",
+      "agent": "A3"
+    },
+    {
+      "case_id": "A3-CCB-01",
+      "role": "client",
+      "skills": [
+        "change-control-board"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cityofmadison.com/employeenet/engineering/documents/ChangeOrderPolicy.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "a6f237c8acc59ccf14b53df7015a3b0b199160b068e7ab1ba35836aaf77b0565",
+          "cache_path": "/home/user/qs-corpus/A3/CCB-01/madison_change_order_policy.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        },
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-11.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        },
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "ba2b59cacf582101845b38fe5814e3afb244187e3ae2e2d532ef2438a41ad6bc",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        },
+        {
+          "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-09.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f",
+          "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+          "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "printed contract sums + policy applied by hand",
+        "revised": {
+          "8766": "3117480.50",
+          "8762": "4490469.06",
+          "9591": "1633169.32"
+        },
+        "growth_9591_pct": "14.89",
+        "authority": {
+          "8766 CO-001/002": "City Engineer",
+          "8762 CO-001/002": "City Engineer",
+          "9591 CO-001": "Board of Public Works"
+        }
+      },
+      "verdict": "PASS (3 contracts; contingency 8% is the policy's 'generally' figure, not the project award figure)",
+      "agent": "A3"
+    },
+    {
+      "case_id": "SC-ATT-CHANNEL",
+      "role": "subcontractor",
+      "skills": [
+        "scope-and-attendance-auditor"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.channelfire.uk/wp-content/uploads/2026/03/CHA-TC-STD-0004-2026-1-Channel-SubContract-Order-Major-Form-Part-A.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "0dad7e7231ee53e1727ef941a1e96f098df1f0f5520d1cf9845f70e96f896397",
+          "cache_path": "/home/user/qs-corpus/A4/SC-TERMS-CHANNEL/CHA-TC-STD-0004-Part-A.pdf",
+          "licence_note": "Publicly posted contractor standard subcontract form; copyright of the publisher; cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "expert hand count of the PDF tick-box attendance schedule (PDF pages 7-8)",
+        "rows": 42,
+        "ticked_to_subcontractor": [
+          "29"
+        ],
+        "no_party_ticked": 40,
+        "row_without_boxes": "48",
+        "numbering_gap": "12 -> 25"
+      },
+      "verdict": "PASS (legacy auditor crashed on this file; rebuilt auditor matches every count)",
+      "agent": "A4"
+    },
+    {
+      "case_id": "SC-KE-ISIOLO-RFQ",
+      "role": "subcontractor",
+      "skills": [
+        "scope-and-attendance-auditor",
+        "trade-quotation-builder"
+      ],
+      "tier": "T2",
+      "files": [
+        {
+          "source_url": "https://tenders.go.ke/storage/Documents/1751536499869-bill-of-quantities-revision-electrical.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "1ca203cc298beaedb35c9307a30dad3316894e496db387fcab2236a4ede228c7",
+          "cache_path": "/home/user/qs-corpus/A4/SC-KE-ISIOLO-ELEC/boq-electrical-addendum.pdf",
+          "licence_note": "Kenya Public Procurement Information Portal published tender document (public record); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "scratch Decimal recomputation (no CharterQS imports) + LibreOffice headless recalculation",
+        "note": "BOQ structure and quantities are real; quoted rates are Engineer inputs",
+        "priced_lines": 50,
+        "total_incl_tax": "12104024.55",
+        "libreoffice_cells_checked": 48,
+        "libreoffice_mismatches": 0
+      },
+      "verdict": "PASS (legacy builder silently produced a wrong result on this file; fixed)",
+      "agent": "A4"
+    },
+    {
+      "case_id": "SC-PAY-KE-ISIOLO",
+      "role": "subcontractor",
+      "skills": [
+        "subcontract-payment-application"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://tenders.go.ke/storage/Documents/1751536499869-bill-of-quantities-revision-electrical.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "1ca203cc298beaedb35c9307a30dad3316894e496db387fcab2236a4ede228c7",
+          "cache_path": "/home/user/qs-corpus/A4/SC-KE-ISIOLO-ELEC/boq-electrical-addendum.pdf",
+          "licence_note": "Kenya Public Procurement Information Portal published tender document (public record); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "scratch Decimal recomputation (no CharterQS imports) + LibreOffice recalculation (41 cells)",
+        "note": "contract quantities from the real BOQ; rates, progress, variations, retention terms and dates are Engineer inputs",
+        "measured": "1674705.98",
+        "variations": "61254.30",
+        "materials_on_site": "88740.00",
+        "gross": "1824700.28",
+        "retention": "182470.03",
+        "net_cumulative": "1633480.25",
+        "due_excl_vat": "383480.25",
+        "due_date": "2025-12-12",
+        "final_date": "2026-01-11"
+      },
+      "verdict": "PASS",
+      "agent": "A4"
+    },
+    {
+      "case_id": "SC-TERMS-CHANNEL",
+      "role": "subcontractor",
+      "skills": [
+        "subcontract-terms-risk-review"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.channelfire.uk/wp-content/uploads/2026/03/CHA-TC-STD-0004-2026-1-Channel-SubContract-Order-Major-Form-Part-A.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "0dad7e7231ee53e1727ef941a1e96f098df1f0f5520d1cf9845f70e96f896397",
+          "cache_path": "/home/user/qs-corpus/A4/SC-TERMS-CHANNEL/CHA-TC-STD-0004-Part-A.pdf",
+          "licence_note": "Publicly posted contractor standard subcontract form; copyright of the publisher; cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "expert clause-by-clause reading of PDF pages 1-3, written before the run; text search confirms the absences",
+        "expected_hits": 9,
+        "expected_not_found": [
+          "Retention",
+          "Liquidated damages",
+          "Set-off / contra charges",
+          "Performance bond / parent guarantee",
+          "Payment period and final date"
+        ]
+      },
+      "verdict": "PARTIAL (precision 0.917, recall 1.0, NOT_FOUND list exact; 1 arguable false positive: cl. 3.5 tagged as design responsibility)",
+      "agent": "A4"
+    },
+    {
+      "case_id": "SC-TERMS-ISIOLO",
+      "role": "subcontractor",
+      "skills": [
+        "subcontract-terms-risk-review"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://tenders.go.ke/storage/Documents/1751536499869-bill-of-quantities-revision-electrical.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "1ca203cc298beaedb35c9307a30dad3316894e496db387fcab2236a4ede228c7",
+          "cache_path": "/home/user/qs-corpus/A4/SC-KE-ISIOLO-ELEC/boq-electrical-addendum.pdf",
+          "licence_note": "Kenya Public Procurement Information Portal published tender document (public record); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "expert clause-by-clause reading of the BOQ preamble + Bill 1 Preliminaries, PDF pages 10-14",
+        "expected_hits": 11,
+        "expected_not_found": [
+          "Liquidated damages",
+          "Set-off / contra charges",
+          "Payment period in days"
+        ]
+      },
+      "verdict": "PASS (precision 1.0, recall 1.0 after the agent corrected its own contract JSON; first pass precision was 0.182)",
+      "agent": "A4"
+    },
+    {
+      "case_id": "CL-CPM-EXPRESSWAY",
+      "role": "claims",
+      "skills": [
+        "delay-analysis-tia"
+      ],
+      "tier": "T2",
+      "files": [
+        {
+          "source_url": "https://github.com/MutahirAbbas/xer-checker/blob/main/data/Expressway_Project.xer",
+          "retrieved": "2026-12-06",
+          "sha256": "f8efbb5305d3ce36be968ea5c736da194ce144ebad90781191082a43bc886e00",
+          "cache_path": "/home/user/qs-corpus/A4/_repos/xer-checker/data/Expressway_Project.xer",
+          "licence_note": "Public P6 sample folder https://drive.google.com/drive/folders/1ge9H0n2Nwjge17_P3TQKNPhARbThoR3R, obtained unmodified via https://github.com/MutahirAbbas/xer-checker (data/, SHA-256 matches that README); original author and licence unknown; cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "P6 stored early/late dates and total float in the XER (P6 v7.0)",
+        "activities": 823,
+        "values_checked": 4115,
+        "mismatches": 0,
+        "project_finish": "2016-08-28 17:00"
+      },
+      "verdict": "PASS (1 value is the same working instant with a different clock label; reported separately)",
+      "agent": "A4"
+    },
+    {
+      "case_id": "CL-CPM-POTDAR",
+      "role": "claims",
+      "skills": [
+        "delay-analysis-tia"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://github.com/Suyash119/Primavera-P6-Project-",
+          "retrieved": "2026-12-06",
+          "sha256": "7485c31ce0a5ca5d521be4ea3d022971e29909451d9840f3ef876a3a24eb153f",
+          "cache_path": "/home/user/qs-corpus/A4/_repos/potdar/PotdarS.xer",
+          "licence_note": "Public GitHub repository without a licence file (all rights reserved by default); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "P6 stored dates in a progressed XER",
+        "activities": 103,
+        "values_checked": 495,
+        "mismatches": 0,
+        "project_finish": "2014-11-29 16:00"
+      },
+      "verdict": "PASS",
+      "agent": "A4"
+    },
+    {
+      "case_id": "CL-CPM-CCA",
+      "role": "claims",
+      "skills": [
+        "delay-analysis-tia"
+      ],
+      "tier": "T4",
+      "files": [
+        {
+          "source_url": "https://github.com/MutahirAbbas/xer-checker/blob/main/data/CCA_R03_dt_24Oct11SC.xer",
+          "retrieved": "2026-12-06",
+          "sha256": "8f00d46101be2c56e23f761bd9fadfb10471ea77c79cb604f0510c4922a9e7d8",
+          "cache_path": "/home/user/qs-corpus/A4/_repos/xer-checker/data/CCA_R03_dt_24Oct11SC.xer",
+          "licence_note": "Public P6 sample folder https://drive.google.com/drive/folders/1ge9H0n2Nwjge17_P3TQKNPhARbThoR3R, obtained unmodified via https://github.com/MutahirAbbas/xer-checker (data/, SHA-256 matches that README); original author and licence unknown; cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "P6 stored dates (P6 v6.0; 16146 activities, heavily progressed, ALAP constraints)",
+        "project_finish": "2013-06-22"
+      },
+      "observed": {
+        "values_checked": 72775,
+        "mismatches": 16685,
+        "engine_finish": "2013-07-02",
+        "runtime_s": 6.5
+      },
+      "verdict": "PARTIAL (engine does not reproduce progressed-schedule semantics; delay-analysis-tia correctly refuses with exit 5 UNIMPACTED_BASELINE_NOT_REPRODUCED)",
+      "agent": "A4"
+    },
+    {
+      "case_id": "CL-TIA-EXPRESSWAY",
+      "role": "claims",
+      "skills": [
+        "delay-analysis-tia"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://github.com/MutahirAbbas/xer-checker/blob/main/data/Expressway_Project.xer",
+          "retrieved": "2026-12-06",
+          "sha256": "f8efbb5305d3ce36be968ea5c736da194ce144ebad90781191082a43bc886e00",
+          "cache_path": "/home/user/qs-corpus/A4/_repos/xer-checker/data/Expressway_Project.xer",
+          "licence_note": "Public P6 sample folder https://drive.google.com/drive/folders/1ge9H0n2Nwjge17_P3TQKNPhARbThoR3R, obtained unmodified via https://github.com/MutahirAbbas/xer-checker (data/, SHA-256 matches that README); original author and licence unknown; cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "analytic hand calculation from P6 stored dates/float; MPXJ scheduler delta as independent cross-check",
+        "note": "programme is real; the two fragnets are illustrative events authored by the evaluating agent",
+        "DE-01": {
+          "key_finish": "2016-09-07 17:00",
+          "delay_days": "10.00"
+        },
+        "DE-02": {
+          "delay_days": "0.00 (absorbed by 395.5 h total float)"
+        },
+        "cumulative": {
+          "delay_days": "10.00"
+        }
+      },
+      "verdict": "PASS",
+      "agent": "A4"
+    },
+    {
+      "case_id": "CL-HOOH-CMAA",
+      "role": "claims",
+      "skills": [
+        "delay-quantum"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.cmaanet.org/sites/default/files/inline-files/home_office_overhead.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "51dbcc0459f8536b0e6418829500d1e0595d6c3f4f1e089b6d69b50b614fec35",
+          "cache_path": "/home/user/qs-corpus/A4/CL-HOOH-CMAA/home_office_overhead.pdf",
+          "licence_note": "CMAA publicly posted technical paper; copyright CMAA; cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "figures printed in the source (pages 6-11)",
+        "methods": 9,
+        "printed_values": 18,
+        "note": "the source rounds the billing ratio to 6 dp; the contract declares this"
+      },
+      "verdict": "PASS (18/18 printed values; LibreOffice 38 cells, 0 mismatches)",
+      "agent": "A4"
+    },
+    {
+      "case_id": "CL-NOTICE-KESRA",
+      "role": "claims",
+      "skills": [
+        "notice-time-bar-tracker"
+      ],
+      "tier": "T3",
+      "files": [
+        {
+          "source_url": "https://www.kra.go.ke/images/tenders/Standard-Tender-Document-for-Proposed-Refurbishment-Works-for-Kenya-School-of-Revenue-Administration-KESRA-Mombasa-for-a-Period-of-One-1-Year.-25.10.23.pdf",
+          "retrieved": "2026-12-06",
+          "sha256": "6f04324169a525a9ec65f5050e2a3576cd6c7ba63bf5b94135853639ca2700b8",
+          "cache_path": "/home/user/qs-corpus/A4/SC-PAY-KE-KESRA/kesra_std_tender.pdf",
+          "licence_note": "Kenya Revenue Authority published standard tender document (public record); cached outside the repo, not redistributed"
+        }
+      ],
+      "ground_truth": {
+        "oracle": "hand date arithmetic from KESRA GCC 24.1.1 (30 d, condition precedent), 24.1.5 (42 d), 24.1.5(c) (30 d after end of effects), pp. 76-77",
+        "note": "clause periods are real; event and submission dates are illustrative Engineer inputs",
+        "rows": 9,
+        "next_deadline": [
+          "E3",
+          "GCC 24.1.1",
+          "2025-12-20",
+          14
+        ]
+      },
+      "verdict": "PASS (9/9 rows + next deadline; LibreOffice 14 cells)",
+      "agent": "A4"
+    }
+  ]
+}
