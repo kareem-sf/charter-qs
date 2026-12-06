@@ -16,7 +16,7 @@
   <a href="https://github.com/kareem-sf/charter-qs/actions/workflows/ci.yml"><img src="https://github.com/kareem-sf/charter-qs/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.0.1-0E1B2C.svg" alt="Version 0.0.1"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/licence-PolyForm_Noncommercial_1.0.0-8A5F12.svg" alt="Licence: PolyForm Noncommercial 1.0.0"></a>
-  <a href="#roles-and-skills"><img src="https://img.shields.io/badge/skills-34_across_5_role_packs-1E3A5A.svg" alt="34 skills across 5 role packs"></a>
+  <a href="#roles-and-skills"><img src="https://img.shields.io/badge/skills-42_across_7_role_packs-1E3A5A.svg" alt="42 skills across 7 role packs"></a>
 </p>
 
 <p align="center">
@@ -94,7 +94,7 @@ python scripts/install_local.py --target all --role all
 ```bash
 # Claude Code
 /plugin marketplace add https://github.com/kareem-sf/charter-qs.git
-/plugin install contractor@charter-qs      # also: consultant, subcontractor, client
+/plugin install contractor@charter-qs      # also: consultant, subcontractor, client, claims, supplier, lender
 
 # Gemini CLI
 gemini extensions install https://github.com/kareem-sf/charter-qs
@@ -106,7 +106,7 @@ Tagged releases attach one `<role>-plugin-bundle.zip` per role pack (built by `s
 
 ## Roles and skills
 
-Thirty-four self-contained skills in five role packs. Each pack has a router that reads Arabic or English intent and sends the request to the right skill.
+Forty-two self-contained skills in seven role packs. Each pack has a router that reads Arabic or English intent and sends the request to the right skill.
 
 ### Main Contractor · المقاول الرئيسي (`contractor/skills/`, 14)
 
@@ -118,7 +118,7 @@ Thirty-four self-contained skills in five role packs. Each pack has a router tha
 | `tender-rfi-hunter` | Finds conflicts across BOQ, specs, drawings and programme; writes a consultant RFI log and a separate internal risk log |
 | `qto-takeoff-verifier` | Compares DXF and IFC take-off against the client BOQ (`REMEASURED` vs `LUMP_SUM`) |
 | `boq-packager` | Parses the BOQ hierarchy, plans make-vs-buy, checks 100% quantity conservation and writes price-free RFQs |
-| `bid-leveler` | Extracts returned RFQs, flags tampered units, quantities or descriptions, normalises FX/VAT and plugs missing rates from Engineer-confirmed Facts, and builds `Bid_Comparison.xlsx` |
+| `bid-leveler` | Extracts returned RFQs, flags tampered units, quantities or descriptions, reads returned quotes in any declared layout, flags every change to the issued RFQ, normalises FX/VAT, plugs missing rates from Engineer-confirmed Facts (the peer rule only where two or more bidders priced the line) and builds `Bid_Comparison.xlsx` |
 | `dry-cost-builder` | First-principles M + L + P + S rate cards, zero-blank gate, Pareto drivers and `Master_Dry_Cost_Workbook.xlsx` |
 | `commercial-closer` | Preliminaries, S-curve cash flow and net financing cost, markup spread and non-destructive client BOQ write-back |
 | `xlsx` | QS workbook builder and formula checker (LibreOffice recalculation, or a static check without it) |
@@ -167,9 +167,23 @@ Thirty-four self-contained skills in five role packs. Each pack has a router tha
 | `delay-quantum` | Prolongation cost, head-office overhead (Eichleay, Hudson, Emden and others) and measured-mile disruption |
 | `notice-time-bar-tracker` | Notice deadlines and time bars (for example FIDIC 20.2) and the claim compliance timeline |
 
-### In progress
+### Supplier / Manufacturer · المورد / المصنّع (`supplier/skills/`, 4)
 
-Supplier · المورد and Lender / Funder · الممول. Their colours and glyphs are already in the [brand tokens](./brand/tokens/tokens.json), but their skills haven't shipped yet.
+| Skill | What it does |
+|---|---|
+| `supplier-router` | Routes supplier, manufacturer and distributor requests (Arabic / English) |
+| `supplier-quote-builder` | Prices the buyer's RFQ schedule from the supplier price list with definitional unit conversions only; incoterms, lead time, validity, payment, tax and surcharges are cited facts |
+| `price-escalation-calculator` | Index-linked contract price adjustment (FIDIC 13.8, MDB and public-authority rise-and-fall formulas) with cited coefficients and base / current indices |
+| `delivery-schedule-from-programme` | Order-by and required-on-site dates worked back from a P6 / MS Project programme and cited lead times; matching activities are offered as options, never picked |
+
+### Lender / Funder · الجهة الممولة (`lender/skills/`, 4)
+
+| Skill | What it does |
+|---|---|
+| `lender-router` | Routes requests from a lender's technical advisor, independent engineer or monitoring surveyor |
+| `drawdown-verification` | Reconciles a drawdown request line by line against certified payment certificates, retention, advance and amounts already funded |
+| `cost-to-complete-and-contingency-adequacy` | Budget vs committed vs certified vs forecast per cost line, re-adding every printed subtotal, with contingency adequacy against cited risks |
+| `programme-slippage-monitor` | Key-date and float slippage between two programme updates or two monitoring reports, with citations |
 
 ## Verification
 
@@ -178,8 +192,8 @@ Every row below is a command you can run. The numbers are from a local run of th
 | Command | What it checks | Result |
 |---|---|---|
 | `python scripts/validate_repo.py` | Manifests and version sync, skill frontmatter, referenced files, no symlinks | 0 errors |
-| `pytest -q` | End-to-end CLI tests for all five packs, hardening and real-corpus regressions, real-browser hub tests (XSS, GZIP, RTL, dark mode) | 75 passed |
-| `python scripts/run_evals_and_benchmarks.py` | 34 skill specs, 37 cross-role Arabic/English routing cases, routing collision gate | 34/34 valid · 37/37 routed |
+| `pytest -q` | End-to-end CLI tests for all seven packs, strict-EITL fact-gate and detection regressions, real-corpus regressions, real-browser hub tests (XSS, GZIP, RTL, dark mode) | 387 passed |
+| `python scripts/run_evals_and_benchmarks.py` | 42 skill specs, 49 cross-role Arabic/English routing cases, routing collision gate | 42/42 valid · 49/49 routed |
 | `python scripts/build_llms_full.py --check` | `llms-full.txt` is rebuilt from `CLAUDE.md`, `llms.txt` and every `SKILL.md` | no drift |
 | `python evals/artificial_analysis_extreme_evals.py` | Float traps, Arabic-Indic digits and bidi, RFQ sabotage, FTS5 injection, GZIP/XSS | 12/12 |
 | `python evals/brutal_adversarial_gauntlet.py` | 35 adversarial and scale cases across PDF, Excel, commercial, CAD, IFC, P6, WAL/FTS5 and bilingual routing | 35/35 |
@@ -200,15 +214,15 @@ python evals/brutal_adversarial_gauntlet.py
 
 The scripted suites above use synthetic data. On top of them, agents acting as senior quantity surveyors run the skills on **real, published tender documents** and grade every figure against an oracle outside CharterQS: totals printed in the document, LibreOffice recalculation, IfcOpenShell, MPXJ or an independent recomputation. Difficulty ratchets from T1 (one clean file) to T5 (faults planted by a different agent) and up whenever a tier reaches 100%. Raw third-party files are never committed; each case records its source URL and SHA-256.
 
-See [`evals/agentic/PROTOCOL.md`](./evals/agentic/PROTOCOL.md), the [scoreboard](./evals/agentic/scoreboard.json) and the round logs in [`evals/agentic/rounds/`](./evals/agentic/rounds/). Round 1 found and fixed defects that every scripted suite had passed; the counts and evidence are in the round logs.
+See [`evals/agentic/PROTOCOL.md`](./evals/agentic/PROTOCOL.md), the [scoreboard](./evals/agentic/scoreboard.json) and the round logs in [`evals/agentic/rounds/`](./evals/agentic/rounds/). Round 1 found and fixed defects that every scripted suite had passed. Round 2 enforced the strict Engineer-in-the-loop rule in every engine. A blind red-team set of 40 sealed cases (56 injected faults, 30 traps where the only correct behaviour is to stop and ask) is graded by an independent grader against a sealed key; results per round are in the scoreboard, and a harder sealed T6 set (44 cases, 7 parties) follows once T5 reaches 100%.
 
-LibreOffice is optional. CharterQS finds it on `PATH`, in the standard Windows/macOS folders, or through `CHARTERQS_SOFFICE`. Without it, workbooks get a static formula check instead of a full recalculation.
+LibreOffice is optional. CharterQS finds it on `PATH`, in the standard Windows/macOS folders, or through `CHARTERQS_SOFFICE`. Without it, workbooks get a static formula check and their formula verification reports `NOT_VERIFIED`, never `ok`.
 
 ## بالعربي
 
 <div dir="rtl">
 
-**تشارتر كيو إس** مجموعة مهارات متاحة المصدر لوكلاء الذكاء الاصطناعي في حساب الكميات والمناقصات، بالعربي والإنجليزي. بتغطي خمس أطراف: **المقاول الرئيسي (14)**، **الاستشاري / مساح الكميات (6)**، **مقاول الباطن (5)**، **المالك / صاحب العمل (5)**، و**المطالبات والنزاعات (4)**.
+**تشارتر كيو إس** مجموعة مهارات متاحة المصدر لوكلاء الذكاء الاصطناعي في حساب الكميات والمناقصات، بالعربي والإنجليزي. بتغطي سبع أطراف: **المقاول الرئيسي (14)**، **الاستشاري / مساح الكميات (6)**، **مقاول الباطن (5)**، **المالك / صاحب العمل (5)**، **المطالبات والنزاعات (4)**، **المورد / المصنّع (4)**، و**الجهة الممولة (4)**.
 
 - **موثّق:** كل رقم معاه مصدره `[الملف - الصفحة/الشيت/الصف]` أو تأكيد صريح من المهندس.
 - **محسوب:** حساب المقايسة والتدفق النقدي وتكلفة التمويل والضخ العكسي في مقايسة العميل بيتعمل بسكربتات بايثون بدقة `Decimal`، مش بالكلام.

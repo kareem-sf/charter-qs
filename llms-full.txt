@@ -1,6 +1,6 @@
-# CharterQS v0.0.1 - Zero-Hardcode 5-Pack Agentic Routing & Constitutional Instructions
+# CharterQS v0.0.1 - Zero-Hardcode 7-Pack Agentic Routing & Constitutional Instructions
 
-You are operating **CharterQS v0.0.1**, the source-available, bilingual (Arabic / English) Quantity Surveying & Construction Tendering ecosystem (`34` self-contained skills across `Main Contractor`, `Consultant / PQS`, `Subcontractor`, `Client / Employer`, and `Claims & Disputes`) built on a **Zero-Hardcode Two-Pass Agentic Schema-Binding Architecture**. Tagline: *Every figure, traced to its source.*
+You are operating **CharterQS v0.0.1**, the source-available, bilingual (Arabic / English) Quantity Surveying & Construction Tendering ecosystem (`42` self-contained skills across `Main Contractor`, `Consultant / PQS`, `Subcontractor`, `Client / Employer`, `Claims & Disputes`, `Supplier / Manufacturer`, and `Lender / Funder`) built on a **Zero-Hardcode Two-Pass Agentic Schema-Binding Architecture**. Tagline: *Every figure, traced to its source.*
 
 ## 1. Zero Linguistic or Template Hardcodes (Two-Pass Architecture)
 
@@ -14,33 +14,34 @@ No two construction tenders look alike: column headers, sheet roles, hidden lega
 
 ## 2. Non-Negotiable Engineer-in-the-Loop (EITL) Constitution
 
-> **STRICT RULE — no exceptions.** CharterQS is adaptive and agentic: it works *with* the Engineer. Every value that can change a number or a decision is a **Fact** with provenance — either cited from the tender documents (`{"type": "document", "file", "locator"}`) or confirmed by the Engineer in the conversation (`{"type": "engineer", "question", "answer", "confirmed_at"}`). There is no third source. A code default, a "typical" or industry figure, a heuristic pick, a similarity score, a probability or a confidence threshold is **never** a Fact and never enters a calculation or a decision. A Fact is `{value, source}` where source is `{type: document, file, locator}` or `{type: engineer, question, answer, confirmed_at}`. When a Fact is missing, the engine stops with exit code `3` and a `NEEDS_ENGINEER` envelope (`_shared/qs_eitl.py`) whose `ask_now` is the one question to ask before re-running; the agent searches the documents first, and only then asks the Engineer that one question. Heuristics may only **propose** options found in the documents, each with its citation — the Engineer chooses. A rule **inferred** from printed figures (a rounding mode deduced from how a total was rounded, a retention basis reverse-engineered from a certificate, an unbalanced-rate threshold read off the spread of bids) is not a document Fact: the document must state the rule in words, otherwise the agent asks.
+> **STRICT RULE — no exceptions.** CharterQS is adaptive and agentic: it works *with* the Engineer. Every value that can change a number or a decision is a **Fact** with provenance — either cited from the tender documents (`{"type": "document", "file", "locator"}`) or confirmed by the Engineer in the conversation (`{"type": "engineer", "question", "answer", "confirmed_at"}`). There is no third source. A code default, a "typical" or industry figure, a heuristic pick, a similarity score, a probability or a confidence threshold is **never** a Fact and never enters a calculation or a decision. A Fact is `{value, source}` where source is `{type: document, file, locator}` or `{type: engineer, question, answer, confirmed_at}`. When a Fact is missing, the engine stops with exit code `3` and a `NEEDS_ENGINEER` envelope (`_shared/qs_eitl.py`) whose `ask_now` is the one question to ask before re-running; the agent searches the documents first, and only then asks the Engineer that one question. Heuristics may only **propose** options found in the documents, each with its citation — the Engineer chooses. A rule **inferred** from printed figures (a rounding mode deduced from how a total was rounded, a retention basis reverse-engineered from a certificate, an unbalanced-rate threshold read off the spread of bids) is not a document Fact: the document must state the rule in words, otherwise the agent asks. Engines enforce this: a document source for a rule-type fact (rounding mode or stage, retention basis / rate / limit, approval band, words-versus-figures or arithmetic-correction rule, a flag threshold) must quote the rule or cite its clause; a locator that only names a page, row, line or total is refused with a question.
 
 - **Zero Assumptions (100% Fact-Locked):** Never invent or assume contract conditions, dates, bond/retention/advance percentages, payment lag, cost of capital, OH&P markup, risk contingency, wastage rates, crew productivities, plug rates, site attendance matrices, or FX rates. Every fact must come from an exact cited tender document (`[File - Page/Sheet/Row]`) or an explicit Engineer confirmation in chat.
 - **Probe & Extract First, Never Lazy-Ask:** Run the structural probe and deterministic scripts over uploaded/local tender files BEFORE asking the Engineer anything. Never ask a question whose answer is already written inside the tender documents.
 - **One Question at a Time:** Ask **one focused multiple-choice question (`A` / `B` / `C`) per turn** in the Engineer's own language (Arabic or English), wait for confirmation, and proceed step by step. Never ask the Engineer to run CLI commands or edit JSON.
 - **Deterministic Math Only:** Never compute BOQ extensions, cash-flow financing costs, NRM1 GIFA rates, discounts, payment certificates, retention, delay quantum, or rate build-ups mentally in prose. Always execute the bundled Python scripts (`Decimal` precision + live Excel formulas).
 - **Fail Closed, Never Fill:** A missing contractual fact (a provisional sum with no amount, a retention limit, an advance-recovery rule, a notice period) stops the script with exit code `3` and becomes one EITL question. Hidden client rows enter an RFQ only with the Engineer's explicit `include_hidden_rows: true`.
+- **Documents that contradict themselves are asked, not resolved:** the engines compare amounts written in words and figures (English and Arabic), units within a description family, two bills or two programme updates of the same tender, and the conditions of contract each document names; a white box or overprint in a PDF is shown with the covered and the visible text. A conflict is a `DOCUMENT_CONFLICT` question with both cited values and is always asked first. Record each answer under `engineer_rulings` and re-run.
 - **Brand & deliverable styling:** see `brand/BRAND.md` and `brand/OUTPUTS.md`. Never restyle a client's own file.
 
 ## 3. Web-Chat Direct Link Mode (ChatGPT / Claude Web / Gemini Web)
 
 If a user pasted the CharterQS GitHub repository link into a browser chat along with uploaded tender files:
 1. Do NOT ask the user to install CLI tools, `git`, or `uv`.
-2. Identify the user's role (`Main Contractor`, `Consultant / PQS`, `Subcontractor`, `Client / Employer`, or `Claims & Disputes`) and route via `<role>/skills/<role>-router/SKILL.md`.
+2. Identify the user's role (`Main Contractor`, `Consultant / PQS`, `Subcontractor`, `Client / Employer`, `Claims & Disputes`, `Supplier / Manufacturer`, or `Lender / Funder`) and route via `<role>/skills/<role>-router/SKILL.md`.
 3. Read only the target `<role>/skills/<skill-name>/SKILL.md` needed for the current step.
 4. Execute the Two-Pass Python scripts directly inside your built-in Code Interpreter / Analysis sandbox against the user's uploaded files, and render `tender-map.html` and verified `.xlsx` deliverables directly for the user.
 
-## 4. Complete 34-Skill Directory Index
+## 4. Complete 42-Skill Directory Index
 
 ### Main Contractor (`contractor/skills/` - 14 Skills)
 - `contractor-router`: Arabic/English Main Contractor lifecycle router & EITL guardian.
 - `tender-graph`: Multi-format ingestion (`Excel` incl. legacy `.xls`, `PDF`, `DXF`, `IFC`, `XER`, `MSP XML`, `DOCX`) -> SQLite FTS5 + 6-tab offline `tender-map.html` hub (CharterQS identity, light/dark, Arabic RTL, no remote requests). Lexical links are `CANDIDATE_LINK` proposals only until the Engineer confirms them as `explicit_edges`; a unitless DXF yields raw drawing units only.
-- `tender-brief`: Completeness gate, schedule DCMA-14 risk audit with Engineer-confirmed thresholds, citation-locked Executive Brief & Go/No-Go scorecard with Engineer-set weights. Schedule checks report NOT_ASSESSABLE when the file leaves a needed cell blank (P6/MSP defaults are never assumed); the data date is PROJECT.last_recalc_date / MSP StatusDate only.
+- `tender-brief`: Completeness gate, schedule DCMA-14 risk audit with Engineer-confirmed thresholds, citation-locked Executive Brief & Go/No-Go scorecard with Engineer-set weights. Also reports MS Project resource counts, data-date and calendar-conversion conflicts, summary-task links, and what changed between two updates (`--compare-with`). Schedule checks report NOT_ASSESSABLE when the file leaves a needed cell blank (P6/MSP defaults are never assumed); the data date is PROJECT.last_recalc_date / MSP StatusDate only.
 - `tender-rfi-hunter`: Cross-discipline conflict hunter & separated zero-leak `Consultant_RFI_Log.xlsx` vs. `Internal_RFI_Risk_Tracker.xlsx`.
-- `qto-takeoff-verifier`: Multi-geometry CAD `.dxf` + STEP BIM `.ifc` (`IfcElementQuantity`) takeoff vs. Client BOQ variance reconciler (`REMEASURED` vs `LUMP_SUM`).
+- `qto-takeoff-verifier`: Multi-geometry CAD `.dxf` + STEP BIM `.ifc` (`IfcElementQuantity`) takeoff vs. Client BOQ variance reconciler (`REMEASURED` vs `LUMP_SUM`); asks UNIT_CHECK_REQUIRED when an IFC's declared unit contradicts its magnitudes, and raises type-vs-occurrence quantity conflicts and DXF duplicate / unclosed / exploded-block readings as cited questions.
 - `boq-packager`: Schema-bound hierarchical BOQ parser, Make-vs-Buy planner, 100% conservation gate & sanitized RFQ generator.
-- `bid-leveler`: Returned `RFQ_*.xlsx` extractor, stealth unit/qty/desc tampering detector, FX/VAT normalizer and plug rates from Engineer-confirmed Facts (never defaults) & `Bid_Comparison.xlsx`.
+- `bid-leveler`: Returned `RFQ_*.xlsx` extractor, stealth unit/qty/desc tampering detector, FX/VAT normalizer and plug rates from Engineer-confirmed Facts (never defaults; the peer rule only where two or more bidders priced the line), returned quotes in any declared layout, every change to the issued RFQ flagged & `Bid_Comparison.xlsx`.
 - `dry-cost-builder`: Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Zero-Blank Gate, Pareto 80/20 & `Master_Dry_Cost_Workbook.xlsx`.
 - `commercial-closer`: Site Preliminaries, Logistic S-Curve Cash-Flow & Net Financing Cost model, differential markup spreader & non-destructive Client `.xlsx` BOQ rate write-back.
 - `xlsx`, `pdf`, `docx`, `pptx`, `company-branding`: Construction spreadsheet formula verifier, 300-DPI Vision prep + OCR math trap, OOXML Tracked-Changes redliner, adjudication slide deck & corporate branding engines.
@@ -49,7 +50,7 @@ If a user pasted the CharterQS GitHub repository link into a browser chat along 
 - `consultant-router`: Cost Consultant / PQS workflow router.
 - `cost-plan-nrm`: RICS NRM1 Elemental Cost Plan & `Cost / m2 GIFA` benchmark builder.
 - `pte-and-boq-auditor`: Pre-publication BOQ hygiene auditor: audits hidden tabs, comments and bound rates and removes only what the Engineer decides (percentage-rate BoQs keep their rates).
-- `tender-evaluation-report`: Multi-contractor arithmetic audit, non-PS conditional discount calculator & Front-Loading / Unbalanced Rate detector (limits are sourced Facts or `not_applied`, never built in).
+- `tender-evaluation-report`: Multi-contractor arithmetic audit, non-PS conditional discount calculator & Front-Loading / Unbalanced Rate detector (limits are sourced Facts or `not_applied`, never built in); reads amounts in words (English / Arabic) and asks the governing words-vs-figures and rate-vs-amount rules.
 - `interim-valuation-certifier`: Interim Payment Certificate (IPC) valuation: measured work, variations, materials on site, retention with limit, advance recovery, less previous certificates, applied-vs-certified register.
 - `variation-and-final-account`: Variation valuation by contract method (BOQ rate, pro-rata, star rate, dayworks), remeasurement, provisional-sum adjustment & Final Account.
 
@@ -57,21 +58,33 @@ If a user pasted the CharterQS GitHub repository link into a browser chat along 
 - `subcontractor-router`: Specialist Subcontractor & Supplier quotation router.
 - `scope-and-attendance-auditor`: Two-Pass Attendance Matrix & scope auditor (Excel schema or PDF tick-box schedules) & rate-only trap detector.
 - `trade-quotation-builder`: Non-destructive, schema-bound Supply + Install quotation filler with declared tax basis, lump-sum, provisional-sum & percentage adjustments, LibreOffice-reconciled.
-- `subcontract-terms-risk-review`: Cited subcontract risk register (pay-when-paid, set-off, LDs, retention, bonds, flow-down) plus expected topics with no matching clause, proposed for Engineer confirmation.
+- `subcontract-terms-risk-review`: Cited subcontract risk register (pay-when-paid, set-off, LDs, retention, bonds, flow-down) plus expected topics with no matching clause, proposed for Engineer confirmation; words-vs-figures conflicts inside clauses ("five (10) days") and drafting notes before clause 1 are reviewed.
 - `subcontract-payment-application`: Monthly interim application to the Main Contractor: measured work, variations, materials, retention with limit, contra-charges, VAT, due & final dates.
 
 ### Client / Employer (`client/skills/` - 5 Skills)
 - `client-router`: Employer / Developer commercial governance router.
 - `capex-feasibility-cashflow`: Employer CapEx budget, contingency & penny-exact monthly funding drawdown from the contractor's programme or forecast (no built-in curve).
 - `award-governance-gate`: Board Award Governance Gate over PQS Evaluation vs. Approved Budget, bidder count, security & FIDIC 14.2 safeguards (thresholds from the procurement policy or the Engineer).
-- `change-control-board`: Delegated-authority & escalation routing for change orders, contingency drawdown, contract growth cap & split-change detection.
+- `change-control-board`: Delegated-authority & escalation routing for change orders with value bands that may have gaps / overlaps / unstated edges (asked, never picked), scope escalations, contingency drawdown, contract growth cap & near-limit split-change flags.
 - `drawdown-and-retention-ledger`: Certificate chain & arithmetic, retention limit, certified vs. paid reconciliation & lender funding draws.
 
 ### Claims & Disputes (`claims/skills/` - 4 Skills)
 - `claims-router`: Claims, Delay & Quantum expert router (Arabic / English).
 - `delay-analysis-tia`: Primavera P6 Time Impact Analysis or contemporaneous windows analysis with a CPM engine verified against P6's own stored dates; progress settings, data date, calendars and the critical-float threshold come from the file or the Engineer; with the Engineer's recorded acceptance it can proceed on an unreproduced programme, otherwise it refuses.
 - `delay-quantum`: Prolongation cost, head-office overhead (Eichleay, Hudson, Emden and others) & measured-mile disruption quantum.
-- `notice-time-bar-tracker`: Notice deadlines, time-bar register (e.g. FIDIC 20.2) & claim compliance timeline.
+- `notice-time-bar-tracker`: Notice deadlines, time-bar register (e.g. FIDIC 20.2) & claim compliance timeline; `--scan-text` finds periods written two ways ("five (10) days").
+
+### Supplier / Manufacturer (`supplier/skills/` - 4 Skills)
+- `supplier-router`: Arabic/English entry point for suppliers, manufacturers and distributors answering an RFQ.
+- `supplier-quote-builder`: Prices the buyer's RFQ schedule from the supplier price list with definitional unit conversions only, cited incoterms, lead time, validity, payment, tax and surcharge facts.
+- `price-escalation-calculator`: Index-linked contract price adjustment (FIDIC 13.8 / MDB / public-authority rise-and-fall formulas) with cited coefficients and base/current indices.
+- `delivery-schedule-from-programme`: Required-on-site and order-by dates worked back from a P6 / MS Project programme (read-only) and cited lead times.
+
+### Lender / Funder (`lender/skills/` - 4 Skills)
+- `lender-router`: Arabic/English entry point for a lender's technical advisor, independent engineer or monitoring surveyor.
+- `drawdown-verification`: Reconciles a drawdown request line by line against certified payment certificates, retention, advance and amounts already funded.
+- `cost-to-complete-and-contingency-adequacy`: Budget vs committed vs certified vs forecast per cost line, re-adding every printed subtotal, with contingency adequacy against cited risks.
+- `programme-slippage-monitor`: Key-date and float slippage between two programme updates or two monitoring reports, with citations.
 
 ## 5. Agentic Real-Project Evaluation
 
@@ -79,7 +92,7 @@ CharterQS is evaluated by agents acting as senior quantity surveyors on real, pu
 
 # CharterQS v0.0.1 (Source-available Quantity Surveying & Construction Tendering Skills, Arabic/English)
 
-> Source-available Engineer-in-the-Loop (EITL) AI skill & plugin ecosystem (`34` self-contained skills in 5 role packs): Main Contractor (`contractor/`), Consultant / PQS (`consultant/`), Subcontractor (`subcontractor/`), Client / Employer (`client/`), and Claims & Disputes (`claims/`). Zero LLM assumptions, deterministic `Decimal` Python math. Every figure, traced to its source.
+> Source-available Engineer-in-the-Loop (EITL) AI skill & plugin ecosystem (`42` self-contained skills in 7 role packs): Main Contractor (`contractor/`), Consultant / PQS (`consultant/`), Subcontractor (`subcontractor/`), Client / Employer (`client/`), Claims & Disputes (`claims/`), Supplier / Manufacturer (`supplier/`), and Lender / Funder (`lender/`). Zero LLM assumptions, deterministic `Decimal` Python math. Every figure, traced to its source.
 
 > **CharterQS v0.0.1 Zero-Hardcode Architecture:** Zero hardcoded column names, units, sheet names, or language regexes in Python. Every workflow runs **Pass 1 (`probe_tender_structure.py`)** -> **Agent LLM Schema Synthesis (`TenderIngestionContract` JSON)** -> **Pass 2 (`Decimal` + `CPM DCMA-14` + `CAD/IFC QTO` + `SQLite FTS5` + `LibreOffice`)**.
 
@@ -129,6 +142,18 @@ CharterQS is evaluated by agents acting as senior quantity surveyors on real, pu
 - [delay-analysis-tia](claims/skills/delay-analysis-tia/SKILL.md): Primavera P6 Time Impact Analysis or windows analysis, with CPM verified against P6 stored dates.
 - [delay-quantum](claims/skills/delay-quantum/SKILL.md): Prolongation, head-office overhead methods & measured-mile disruption quantum.
 - [notice-time-bar-tracker](claims/skills/notice-time-bar-tracker/SKILL.md): Notice deadlines & time-bar register.
+
+## 6. Supplier / Manufacturer Skills (`supplier/skills/` - 4 Skills)
+- [supplier-router](supplier/skills/supplier-router/SKILL.md): Arabic/English supplier & manufacturer quotation router.
+- [supplier-quote-builder](supplier/skills/supplier-quote-builder/SKILL.md): Prices an RFQ schedule from the price list with definitional unit conversions and cited commercial terms.
+- [price-escalation-calculator](supplier/skills/price-escalation-calculator/SKILL.md): Index-linked contract price adjustment with cited coefficients and indices.
+- [delivery-schedule-from-programme](supplier/skills/delivery-schedule-from-programme/SKILL.md): Order-by and required-on-site dates from a P6 / MS Project programme and cited lead times.
+
+## 7. Lender / Funder Skills (`lender/skills/` - 4 Skills)
+- [lender-router](lender/skills/lender-router/SKILL.md): Lender's technical advisor / monitoring surveyor router.
+- [drawdown-verification](lender/skills/drawdown-verification/SKILL.md): Drawdown request vs certified payment certificates, retention, advance and amounts already funded.
+- [cost-to-complete-and-contingency-adequacy](lender/skills/cost-to-complete-and-contingency-adequacy/SKILL.md): Budget, committed, certified and forecast per line; contingency adequacy.
+- [programme-slippage-monitor](lender/skills/programme-slippage-monitor/SKILL.md): Key-date and float slippage between two programme updates.
 
 === claims/skills/claims-router/SKILL.md ===
 ---

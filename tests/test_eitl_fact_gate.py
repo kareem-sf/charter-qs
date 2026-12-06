@@ -151,3 +151,14 @@ def test_fact_keys_may_contain_dots() -> None:
     assert fb.get("items.2.1.rate", q("items.2.1.rate")) == Decimal("150.50")
     assert fb.get("clause.14.3", q("clause.14.3"), kind="percent") == Decimal("5")
     fb.require_complete()
+
+
+def test_decisive_document_conflicts_are_asked_before_material_ones() -> None:
+    from qs_eitl import _ask_order
+
+    doc = lambda loc: {"type": "document", "file": "Contract.pdf", "locator": loc}  # noqa: E731
+    two = [{"value": "a", "source": doc("p.1")}, {"value": "b", "source": doc("p.2")}]
+    unit = {"field": "unit", "question": {"impact": "MATERIAL", "options": two}}
+    form = {"field": "contract_form", "question": {"impact": "DECISIVE", "options": two}}
+    plain = {"field": "retention", "question": {"impact": "DECISIVE", "options": []}}
+    assert [m["field"] for m in _ask_order([plain, unit, form])] == ["contract_form", "unit", "retention"]

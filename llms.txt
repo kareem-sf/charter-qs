@@ -1,6 +1,6 @@
 # CharterQS v0.0.1 (Source-available Quantity Surveying & Construction Tendering Skills, Arabic/English)
 
-> Source-available Engineer-in-the-Loop (EITL) AI skill & plugin ecosystem (`34` self-contained skills in 5 role packs): Main Contractor (`contractor/`), Consultant / PQS (`consultant/`), Subcontractor (`subcontractor/`), Client / Employer (`client/`), and Claims & Disputes (`claims/`). Zero LLM assumptions, deterministic `Decimal` Python math. Every figure, traced to its source.
+> Source-available Engineer-in-the-Loop (EITL) AI skill & plugin ecosystem (`42` self-contained skills in 7 role packs): Main Contractor (`contractor/`), Consultant / PQS (`consultant/`), Subcontractor (`subcontractor/`), Client / Employer (`client/`), Claims & Disputes (`claims/`), Supplier / Manufacturer (`supplier/`), and Lender / Funder (`lender/`). Zero LLM assumptions, deterministic `Decimal` Python math. Every figure, traced to its source.
 
 > **CharterQS v0.0.1 Zero-Hardcode Architecture:** Zero hardcoded column names, units, sheet names, or language regexes in Python. Every workflow runs **Pass 1 (`probe_tender_structure.py`)** -> **Agent LLM Schema Synthesis (`TenderIngestionContract` JSON)** -> **Pass 2 (`Decimal` + `CPM DCMA-14` + `CAD/IFC QTO` + `SQLite FTS5` + `LibreOffice`)**.
 
@@ -50,3 +50,15 @@
 - [delay-analysis-tia](claims/skills/delay-analysis-tia/SKILL.md): Primavera P6 Time Impact Analysis or windows analysis, with CPM verified against P6 stored dates.
 - [delay-quantum](claims/skills/delay-quantum/SKILL.md): Prolongation, head-office overhead methods & measured-mile disruption quantum.
 - [notice-time-bar-tracker](claims/skills/notice-time-bar-tracker/SKILL.md): Notice deadlines & time-bar register.
+
+## 6. Supplier / Manufacturer Skills (`supplier/skills/` - 4 Skills)
+- [supplier-router](supplier/skills/supplier-router/SKILL.md): Arabic/English supplier & manufacturer quotation router.
+- [supplier-quote-builder](supplier/skills/supplier-quote-builder/SKILL.md): Prices an RFQ schedule from the price list with definitional unit conversions and cited commercial terms.
+- [price-escalation-calculator](supplier/skills/price-escalation-calculator/SKILL.md): Index-linked contract price adjustment with cited coefficients and indices.
+- [delivery-schedule-from-programme](supplier/skills/delivery-schedule-from-programme/SKILL.md): Order-by and required-on-site dates from a P6 / MS Project programme and cited lead times.
+
+## 7. Lender / Funder Skills (`lender/skills/` - 4 Skills)
+- [lender-router](lender/skills/lender-router/SKILL.md): Lender's technical advisor / monitoring surveyor router.
+- [drawdown-verification](lender/skills/drawdown-verification/SKILL.md): Drawdown request vs certified payment certificates, retention, advance and amounts already funded.
+- [cost-to-complete-and-contingency-adequacy](lender/skills/cost-to-complete-and-contingency-adequacy/SKILL.md): Budget, committed, certified and forecast per line; contingency adequacy.
+- [programme-slippage-monitor](lender/skills/programme-slippage-monitor/SKILL.md): Key-date and float slippage between two programme updates.

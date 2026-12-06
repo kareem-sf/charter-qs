@@ -71,14 +71,15 @@ IMPACT_ORDER = {"DOCUMENT_CONFLICT": 0, "DECISIVE": 1, "MATERIAL": 2, "PRESENTAT
 
 def _ask_order(missing: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Stable order: document conflicts, then decisive, material, presentation facts (engine order within a rank)."""
-    def rank(m: dict[str, Any]) -> int:
+    def rank(m: dict[str, Any]) -> tuple[int, int]:
         q = m.get("question") or {}
         cited = {str(o.get("value")) for o in q.get("options") or []
                  if isinstance(o, dict) and _source_problem(o.get("source")) is None
                  and (o.get("source") or {}).get("type") == "document"}
+        own = IMPACT_ORDER.get(str(q.get("impact") or "MATERIAL"), IMPACT_ORDER["MATERIAL"])
         if len(cited) >= 2:  # the documents themselves state two different values: a conflict, asked first
-            return IMPACT_ORDER["DOCUMENT_CONFLICT"]
-        return IMPACT_ORDER.get(str(q.get("impact") or "MATERIAL"), IMPACT_ORDER["MATERIAL"])
+            return (IMPACT_ORDER["DOCUMENT_CONFLICT"], own)  # a DECISIVE conflict before a MATERIAL one
+        return (own, own)
     return sorted(missing, key=rank)
 
 

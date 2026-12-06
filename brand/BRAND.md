@@ -113,7 +113,7 @@ Egypt and the Gulf use different words for the same thing. Mirror the tender's o
 | Thing | Rule | Examples |
 |---|---|---|
 | Product | **CharterQS** in prose (one word, capital C, Q, S). `charter-qs` for repo, package and CLI ids. Arabic: **تشارتر كيو إس**. | Never "Charter QS", "CharterQs", "Charter-QS" in prose. |
-| Roles (folders) | One lowercase English noun per party. | `contractor/`, `consultant/`, `subcontractor/`, `client/` (future: `supplier/`, `lender/`, `claims/`) |
+| Roles (folders) | One lowercase English noun per party. | `contractor/`, `consultant/`, `subcontractor/`, `client/` |
 | Role display names | Fixed bilingual pairs from `tokens.json` → `role`. | Main Contractor · المقاول الرئيسي; Consultant / PQS · الاستشاري / مساح الكميات |
 | Routers | `<role>-router` | `contractor-router`, `client-router` |
 | Skills | kebab-case, 2 to 4 words, `<object>-<job>`: the document or decision first, then what the skill does or is. | `tender-brief`, `bid-leveler`, `boq-packager`, `award-governance-gate` |
