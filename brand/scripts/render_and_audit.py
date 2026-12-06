@@ -24,7 +24,9 @@ import argparse
 import json
 import os
 import subprocess
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
@@ -142,6 +144,18 @@ def render_social(browser, axe_src: str | None) -> dict:
     return rec
 
 
+def shrink_pngs(folder: Path) -> None:
+    """Re-encode screenshots as 256-colour palette PNGs (flat UI survives this; keeps the repo set small)."""
+    try:
+        from PIL import Image
+    except ImportError:  # Pillow is optional; full-colour PNGs are still valid
+        return
+    for png in folder.glob("*.png"):
+        with Image.open(png) as im:
+            q = im.convert("RGB").quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        q.save(png, optimize=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, required=True)
@@ -150,10 +164,11 @@ def main() -> None:
     ap.add_argument("--final", action="store_true", help="Only write the curated screenshot set")
     ap.add_argument("--surfaces", default="hub,brand,social", help="Comma list of hub, brand, social")
     args = ap.parse_args()
+    args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     axe_src = args.axe.read_text(encoding="utf-8") if args.axe else None
 
-    hub = args.out / "_demo-tender-map.html"
+    hub = Path(tempfile.mkdtemp(prefix="charterqs-demo-")) / "demo-tender-map.html"
     subprocess.run([sys.executable, str(BRAND_DIR / "scripts" / "build_demo_hub.py"), "--out", str(hub)], check=True,
                    capture_output=True)
     with sync_playwright() as p:
@@ -167,7 +182,9 @@ def main() -> None:
         if "social" in surfaces:
             results.append(render_social(browser, axe_src))
         browser.close()
-    hub.unlink(missing_ok=True)
+    shutil.rmtree(hub.parent, ignore_errors=True)
+    if args.final:
+        shrink_pngs(args.out)
 
     summary = {
         "states": len(results),
@@ -179,7 +196,10 @@ def main() -> None:
         "drawer_keyboard": [{k: r[k] for k in ("state", "drawer_open", "focus_in_drawer", "focus_restored_to")}
                             for r in results if "drawer_open" in r],
     }
-    (args.out / "_audit.json").write_text(json.dumps({"summary": summary, "results": results}, ensure_ascii=False, indent=2), encoding="utf-8")
+    # The curated set keeps only the summary next to the screenshots; exploratory runs keep every result.
+    report = {"summary": summary} if args.final else {"summary": summary, "results": results}
+    (args.out / ("audit-summary.json" if args.final else "_audit.json")).write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 

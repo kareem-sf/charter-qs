@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>CharterQS identity · Brand guidelines</title>
+<meta name="description" content="The CharterQS identity: datum mark, colour, type, iconography, data visualisation and voice, in English and Arabic.">
+<link rel="icon" type="image/svg+xml" href="logo/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="tokens/tokens.css">
+<script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var lang = q.get("lang") === "ar" ? "ar" : "en";
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+    var t = q.get("theme");
+    if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+  })();
+</script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--cq-bg);
+    color: var(--cq-text-1);
+    font-family: var(--cq-font-sans);
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    border-top: 4px solid var(--cq-accent-line);
+  }
+  html[lang="ar"] body { font-family: var(--cq-font-arabic); line-height: 1.75; }
+  html[lang="en"] .t-ar, html[lang="ar"] .t-en { display: none !important; }
+  a { color: var(--cq-link); text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--cq-focus); outline-offset: 3px; border-radius: 3px; }
+  code, .mono { font-family: var(--cq-font-mono); font-size: 0.86em; }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
+  .skip { position: absolute; top: -60px; inset-inline-start: 12px; background: var(--cq-action); color: var(--cq-action-fg); padding: 8px 14px; border-radius: 6px; z-index: 10; }
+  .skip:focus { top: 12px; }
+
+  /* Header */
+  .site-hdr { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--cq-border); }
+  .site-hdr img { height: 34px; width: auto; display: block; }
+  .hdr-actions { display: flex; gap: 8px; }
+  .btn {
+    height: 36px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--cq-border-strong);
+    background: var(--cq-surface); color: var(--cq-text-2); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
+  }
+  .btn:hover { color: var(--cq-text-1); border-color: var(--cq-text-3); }
+
+  /* Logo swap for theme */
+  .on-dark { display: none !important; }
+  @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .on-dark { display: block !important; } :root:where(:not([data-theme="light"])) .on-light { display: none !important; } }
+  :root[data-theme="dark"] .on-dark { display: block !important; }
+  :root[data-theme="dark"] .on-light { display: none !important; }
+
+  /* Hero */
+  .hero { padding: 72px 0 56px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 48px; align-items: end; }
+  .eyebrow { font-size: 13px; font-weight: 600; color: var(--cq-accent); letter-spacing: 0.02em; margin: 0 0 14px; }
+  html[lang="en"] .eyebrow { text-transform: uppercase; letter-spacing: 0.08em; }
+  h1 { font-size: clamp(36px, 5.4vw, 60px); line-height: 1.08; letter-spacing: -0.025em; margin: 0 0 20px; font-weight: 600; }
+  html[lang="ar"] h1 { letter-spacing: 0; line-height: 1.3; }
+  .lede { font-size: 19px; color: var(--cq-text-2); max-width: 46ch; margin: 0; }
+  .pillars { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; padding: 0; list-style: none; }
+  .pillars li { border: 1px solid var(--cq-border-strong); border-radius: 999px; padding: 4px 14px; font-size: 14px; font-weight: 500; color: var(--cq-text-1); background: var(--cq-surface); }
+  .pillars li b { color: var(--cq-accent); font-weight: 600; margin-inline-end: 6px; font-family: var(--cq-font-mono); }
+
+  /* Drawing title block */
+  .titleblock { border: 1.5px solid var(--cq-text-1); background: var(--cq-surface); font-size: 13px; }
+  .titleblock .tb-art { padding: 28px; border-bottom: 1.5px solid var(--cq-text-1); display: flex; align-items: center; justify-content: center; min-height: 170px; }
+  .titleblock .tb-art img { width: min(100%, 300px); height: auto; }
+  .titleblock dl { display: grid; grid-template-columns: 1fr 1fr; margin: 0; }
+  .titleblock dl > div { padding: 8px 12px; border-top: 1px solid var(--cq-border-strong); }
+  .titleblock dl > div:nth-child(odd) { border-inline-end: 1px solid var(--cq-border-strong); }
+  .titleblock dl > div:nth-child(-n+2) { border-top: none; }
+  .titleblock dt { color: var(--cq-text-3); font-size: 11.5px; }
+  .titleblock dd { margin: 0; font-weight: 600; font-family: var(--cq-font-mono); font-size: 13px; }
+  .titleblock dd .t-ar { font-family: var(--cq-font-arabic); font-size: 14px; }
+
+  /* Sections */
+  section { padding: 64px 0; border-top: 1px solid var(--cq-border); }
+  .sec-hdr { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 24px; margin-bottom: 32px; }
+  .sec-no { font-family: var(--cq-font-mono); font-size: 13px; color: var(--cq-accent); padding-top: 8px; border-top: 2px solid var(--cq-accent-line); align-self: start; }
+  h2 { font-size: 30px; line-height: 1.2; letter-spacing: -0.015em; margin: 0 0 10px; font-weight: 600; }
+  html[lang="ar"] h2 { letter-spacing: 0; }
+  h3 { font-size: 17px; margin: 0 0 8px; font-weight: 600; }
+  .sec-hdr p { margin: 0; color: var(--cq-text-2); max-width: 68ch; }
+  .grid { display: grid; gap: 20px; }
+  .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .card { background: var(--cq-surface); border: 1px solid var(--cq-border); border-radius: 10px; padding: 22px; }
+  .card p, .card li { color: var(--cq-text-2); font-size: 15px; }
+  .card ul { padding-inline-start: 18px; margin: 8px 0 0; }
+  .caption { font-size: 13px; color: var(--cq-text-3); margin-top: 10px; }
+  .plate { border-radius: 10px; border: 1px solid var(--cq-border); display: flex; align-items: center; justify-content: center; padding: 32px; min-height: 160px; }
+  .plate.paper { background: #F8F6F1; }
+  .plate.ink { background: #0E1B2C; border-color: #0E1B2C; }
+  .plate.theme { background: var(--cq-surface); }
+  .plate img { max-width: 100%; height: auto; }
+
+  /* Construction drawing */
+  .construction svg { width: 100%; height: auto; display: block; direction: ltr; }
+  .construction .cl { stroke: var(--cq-text-3); stroke-width: 0.25; stroke-dasharray: 1.2 0.8; fill: none; }
+  .construction .dim { stroke: var(--cq-accent); stroke-width: 0.3; fill: none; }
+  .construction text { font-family: var(--cq-font-mono); font-size: 2.4px; fill: var(--cq-accent); }
+  .construction .ink { fill: var(--cq-text-1); }
+  .construction .acc { fill: var(--cq-accent-line); }
+
+  /* Colour */
+  .ramp { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); border-radius: 10px; overflow: hidden; border: 1px solid var(--cq-border); }
+  .sw { background: var(--cq-surface); color: var(--cq-text-2); font-family: var(--cq-font-mono); font-size: 11.5px; line-height: 1.35; padding-bottom: 10px; }
+  .sw i { display: block; height: 56px; margin-bottom: 8px; border-bottom: 1px solid var(--cq-border); }
+  .sw b { display: block; font-weight: 500; color: var(--cq-text-1); padding: 0 10px; }
+  .sw span { display: block; padding: 0 10px; }
+  /* Codes, tokens and hex values keep their own direction inside RTL text. */
+  .sw span, .tk, code, .titleblock dd .t-en { unicode-bidi: plaintext; }
+  .ramp-label { font-size: 14px; font-weight: 600; margin: 20px 0 8px; }
+  .ramp-label span { font-weight: 400; color: var(--cq-text-3); }
+
+  .roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+  .role { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--cq-border); background: var(--cq-surface); }
+  .role .glyph { width: 36px; height: 36px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .role svg { width: 22px; height: 22px; }
+  .role .nm { font-weight: 600; font-size: 15px; line-height: 1.3; }
+  .role .tk { font-family: var(--cq-font-mono); font-size: 12px; color: var(--cq-text-3); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .chip svg { width: 15px; height: 15px; }
+
+  .contrast-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .contrast-table th, .contrast-table td { text-align: start; padding: 9px 12px; border-bottom: 1px solid var(--cq-border); }
+  .contrast-table th { color: var(--cq-text-2); font-weight: 600; font-size: 13px; background: var(--cq-subtle); }
+  .contrast-table td.n { font-family: var(--cq-font-mono); text-align: end; }
+  .pass { font-weight: 600; color: var(--cq-pos); }
+
+  /* Type */
+  .card p.specimen { font-size: 34px; line-height: 1.15; letter-spacing: -0.02em; margin: 6px 0 4px; font-weight: 600; }
+  .card p.specimen.ar { font-family: var(--cq-font-arabic); letter-spacing: 0; line-height: 1.4; }
+  .card p.specimen.mono { font-family: var(--cq-font-mono); font-size: 30px; letter-spacing: 0; font-weight: 500; }
+  .scale-row { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 16px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--cq-border); }
+  .scale-row .tk { font-family: var(--cq-font-mono); font-size: 12px; color: var(--cq-text-3); }
+  .boq-sample { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .boq-sample th, .boq-sample td { padding: 8px 10px; border-bottom: 1px solid var(--cq-border); text-align: start; }
+  .boq-sample th { background: var(--cq-subtle); font-size: 12.5px; color: var(--cq-text-2); }
+  .boq-sample td.n, .boq-sample th.n { text-align: end; font-family: var(--cq-font-mono); }
+  .boq-sample td.d { unicode-bidi: plaintext; }
+
+  /* Icons */
+  .icon-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+  .icon-cell { border: 1px solid var(--cq-border); border-radius: 10px; background: var(--cq-surface); padding: 18px 10px 12px; text-align: center; font-size: 13px; color: var(--cq-text-2); }
+  .icon-cell svg { width: 32px; height: 32px; color: var(--cq-text-1); display: block; margin: 0 auto 10px; }
+
+  /* Charts */
+  .chart { width: 100%; height: auto; display: block; overflow: visible; }
+  .chart .grid line { stroke: var(--cq-border); stroke-width: 1; }
+  .chart .axis text, .chart .lbl { font-family: var(--cq-font-sans); font-size: 12px; fill: var(--cq-text-3); }
+  .chart .dl { font-size: 12.5px; font-weight: 600; fill: var(--cq-text-1); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; padding: 0; list-style: none; font-size: 13.5px; color: var(--cq-text-2); }
+  .legend li { display: inline-flex; align-items: center; gap: 8px; }
+  .legend svg { width: 28px; height: 10px; }
+  .tip { position: absolute; pointer-events: none; background: var(--cq-surface); color: var(--cq-text-1); border: 1px solid var(--cq-border-strong); border-radius: 6px; padding: 6px 10px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.12); display: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .chart-wrap { position: relative; }
+  .cvd-row { display: grid; grid-template-columns: 110px repeat(6, 1fr); gap: 4px; align-items: center; font-size: 12.5px; color: var(--cq-text-3); margin-top: 4px; }
+  .cvd-row span.s { height: 22px; border-radius: 4px; }
+
+  /* Voice */
+  .say { border-inline-start: 3px solid var(--cq-pos); padding: 8px 14px; margin: 10px 0; background: var(--cq-surface); border-radius: 0 6px 6px 0; }
+  .nosay { border-inline-start: 3px solid var(--cq-neg); padding: 8px 14px; margin: 10px 0; background: var(--cq-surface); color: var(--cq-text-2); border-radius: 0 6px 6px 0; }
+  [dir="rtl"] .say, [dir="rtl"] .nosay { border-radius: 6px 0 0 6px; }
+  .say small, .nosay small { display: block; font-size: 12px; font-weight: 600; color: var(--cq-text-3); }
+
+  footer { padding: 40px 0 64px; border-top: 1px solid var(--cq-border); color: var(--cq-text-3); font-size: 14px; }
+  footer p { margin: 6px 0; max-width: 80ch; }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; padding: 48px 0 40px; gap: 32px; }
+    .g3, .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sec-hdr { grid-template-columns: 1fr; gap: 12px; }
+    .sec-no { width: 80px; }
+  }
+  @media (max-width: 600px) {
+    .wrap { padding: 0 18px; }
+    .g2, .g3, .g4 { grid-template-columns: minmax(0, 1fr); }
+    .site-hdr img { height: 28px; }
+    section { padding: 48px 0; }
+    h2 { font-size: 25px; }
+    .card p.specimen { font-size: 28px; }
+    .cvd-row { grid-template-columns: 76px repeat(6, 1fr); }
+    .hide-sm { display: none; }
+  }
+  @media print { .hdr-actions, .skip { display: none; } section { break-inside: avoid-page; } body { border-top: none; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#content"><span class="t-en">Skip to content</span><span class="t-ar">انتقل إلى المحتوى</span></a>
+<div class="wrap">
+  <header class="site-hdr">
+    <a href="./" aria-label="CharterQS">
+      <img class="on-light" src="logo/charterqs-logo.svg" alt="CharterQS">
+      <img class="on-dark" src="logo/charterqs-logo-reversed.svg" alt="CharterQS">
+    </a>
+    <div class="hdr-actions">
+      <button class="btn" id="btn-lang" type="button"><span class="t-en" lang="ar">عربي</span><span class="t-ar" lang="en">English</span></button>
+      <button class="btn" id="btn-theme" type="button" aria-pressed="false"><span class="t-en">Theme</span><span class="t-ar">المظهر</span></button>
+    </div>
+  </header>
+
+  <main id="content">
+    <div class="hero">
+      <div>
+        <p class="eyebrow"><span class="t-en">Identity guidelines · v1</span><span class="t-ar">دليل الهوية · الإصدار 1</span></p>
+        <h1><span class="t-en">Every figure, traced to its source.</span><span class="t-ar">كل رقم منسوب لمصدره.</span></h1>
+        <p class="lede"><span class="t-en">CharterQS is a source-available, bilingual skill set that lets AI agents do quantity surveying and tendering work the way a senior quantity surveyor would check it: cited, calculated, confirmed.</span><span class="t-ar">تشارتر كيو إس مجموعة مهارات متاحة المصدر وثنائية اللغة تخلي وكلاء الذكاء الاصطناعي يشتغلوا في حساب الكميات والمناقصات بالطريقة اللي يراجع بيها مساح الكميات الخبير: موثّق، محسوب، ومعتمد.</span></p>
+        <ul class="pillars">
+          <li><b>01</b><span class="t-en">Cited</span><span class="t-ar">موثّق</span></li>
+          <li><b>02</b><span class="t-en">Calculated</span><span class="t-ar">محسوب</span></li>
+          <li><b>03</b><span class="t-en">Confirmed</span><span class="t-ar">معتمد</span></li>
+        </ul>
+      </div>
+      <div class="titleblock" aria-label="Drawing title block">
+        <div class="tb-art">
+          <img class="on-light" src="logo/charterqs-lockup-bilingual.svg" alt="CharterQS · تشارتر كيو إس">
+          <img class="on-dark" src="logo/charterqs-lockup-bilingual-reversed.svg" alt="CharterQS · تشارتر كيو إس">
+        </div>
+        <dl>
+          <div><dt><span class="t-en">Project</span><span class="t-ar">المشروع</span></dt><dd>CharterQS identity</dd></div>
+          <div><dt><span class="t-en">Sheet</span><span class="t-ar">اللوحة</span></dt><dd>BR-001</dd></div>
+          <div><dt><span class="t-en">Revision</span><span class="t-ar">الإصدار</span></dt><dd>P01</dd></div>
+          <div><dt><span class="t-en">Status</span><span class="t-ar">الحالة</span></dt><dd><span class="t-en">For adoption</span><span class="t-ar">للاعتماد</span></dd></div>
+        </dl>
+      </div>
+    </div>
+
+    <!-- 01 MARK -->
+    <section aria-labelledby="h-mark">
+      <div class="sec-hdr">
+        <div class="sec-no">01</div>
+        <div>
+          <h2 id="h-mark"><span class="t-en">The datum mark</span><span class="t-ar">علامة المنسوب</span></h2>
+          <p><span class="t-en">On every section and elevation, levels are measured from a datum, drawn as a quartered target sitting on a line. The mark is that symbol. Its line doubles as the tail of a Q. It says what the product does: every number is measured from a fixed, cited reference.</span><span class="t-ar">في كل قطاع وواجهة، المناسيب بتتقاس من منسوب مرجعي بيترسم كدائرة مقسومة أرباع فوق خط. العلامة هي الرمز ده نفسه، والخط بتاعها هو كمان ذيل حرف Q. وده بالظبط شغل المنتج: كل رقم متقاس من مرجع ثابت وموثّق. وفي العربي الكلمة نفسها بتقول المعنى: الرقم «منسوب» لمصدره.</span></p>
+        </div>
+      </div>
+      <div class="grid g2">
+        <div class="card construction">
+          <svg viewBox="-6 -4 76 58" role="img" aria-labelledby="cons-t">
+            <title id="cons-t">Construction of the datum mark on a grid where R is the outer radius</title>
+            <line class="cl" x1="-4" y1="24" x2="60" y2="24"/><line class="cl" x1="24" y1="-2" x2="24" y2="50"/>
+            <path class="ink" fill-rule="evenodd" d="M6 24a18 18 0 1 0 36 0a18 18 0 1 0 -36 0zM9.6 24a14.4 14.4 0 1 1 28.8 0a14.4 14.4 0 1 1 -28.8 0z"/>
+            <path class="acc" d="M24 24V12A12 12 0 0 1 36 24z"/><path class="ink" d="M24 24V36A12 12 0 0 1 12 24z"/><path class="ink" d="M24 38.4H51V42H24z"/>
+            <path class="dim" d="M24 46.5H42M24 45.5v2M42 45.5v2"/><text x="30" y="50.5">R</text>
+            <path class="dim" d="M42 46.5H51M51 45.5v2"/><text x="44" y="50.5">R/2</text>
+            <path class="dim" d="M19 6v3.6M18 6h2M18 9.6h2"/><text x="8" y="9">R/5</text>
+            <path class="dim" d="M56 38.4V42M55 38.4h2M55 42h2"/><text x="58" y="41">R/5</text>
+            <path class="dim" d="M33.3 14.7L43 6.5H46"/><text x="47" y="7.5">gap R/7.5</text>
+          </svg>
+          <p class="caption"><span class="t-en">Built on R (outer radius). Ring and datum line R/5. Quadrant gap R/7.5. Line runs R/2 past the ring. The favicon drops the gap for 16 px.</span><span class="t-ar">مبني على R (نصف القطر الخارجي). سمك الحلقة والخط R/5. الفراغ R/7.5. الخط يمتد R/2 بعد الدائرة. أيقونة المتصفح من غير فراغ عشان مقاس 16 بكسل.</span></p>
+        </div>
+        <div class="grid g2" style="gap:12px">
+          <div class="plate paper"><img src="logo/charterqs-mark.svg" alt="Mark on paper" width="120"></div>
+          <div class="plate ink"><img src="logo/charterqs-mark-reversed.svg" alt="Mark reversed on ink" width="120"></div>
+          <div class="plate theme" style="gap:18px;flex-wrap:wrap">
+            <img src="logo/favicon.svg" alt="Favicon at 16 px" width="16" height="16">
+            <img src="logo/favicon.svg" alt="Favicon at 24 px" width="24" height="24">
+            <img src="logo/favicon.svg" alt="Favicon at 32 px" width="32" height="32">
+            <img class="on-light" src="logo/charterqs-mark.svg" alt="Mark at 48 px" width="57" height="48">
+            <img class="on-dark" src="logo/charterqs-mark-reversed.svg" alt="Mark at 48 px, reversed" width="57" height="48">
+          </div>
+          <div class="card" style="padding:16px">
+            <h3><span class="t-en">Clear space &amp; size</span><span class="t-ar">المساحة والمقاس</span></h3>
+            <ul style="font-size:14px">
+              <li><span class="t-en">Clear space: R on every side.</span><span class="t-ar">مساحة فاضية حوالين العلامة قدّ R.</span></li>
+              <li><span class="t-en">Mark ≥ 16 px (favicon art). Lockup ≥ 96 px wide.</span><span class="t-ar">العلامة 16 بكسل كحد أدنى، والشعار الكامل 96 بكسل عرض.</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <h3 style="margin-top:36px"><span class="t-en">Lockups</span><span class="t-ar">أشكال الشعار</span></h3>
+      <div class="grid g2">
+        <div class="plate paper"><img src="logo/charterqs-logo.svg" alt="CharterQS English lockup" width="320"></div>
+        <div class="plate paper"><img src="logo/charterqs-logo-ar.svg" alt="تشارتر كيو إس Arabic lockup" width="330"></div>
+        <div class="plate ink"><img src="logo/charterqs-logo-reversed.svg" alt="CharterQS reversed lockup" width="320"></div>
+        <div class="plate ink"><img src="logo/charterqs-lockup-bilingual-reversed.svg" alt="Bilingual lockup reversed" width="300"></div>
+      </div>
+      <p class="caption"><span class="t-en">Arabic name: «تشارتر كيو إس», a transliteration, because engineers in Egypt and the Gulf say the name aloud this way, and a translated name («ميثاق») would split the brand in two. In RTL lockups the mark sits on the right and the datum line runs toward the text. Lockups are outlined SVG paths and need no fonts.</span><span class="t-ar">الاسم بالعربي «تشارتر كيو إس» نقل صوتي، لأن المهندسين في مصر والخليج بينطقوه كده، والترجمة («ميثاق») كانت هتقسم العلامة لاسمين. في الشعار العربي العلامة على اليمين والخط ماشي ناحية الكلام. ملفات الشعار مسارات SVG ومش محتاجة خطوط.</span></p>
+      <div class="grid g3" style="margin-top:24px">
+        <div class="card"><h3><span class="t-en">Do</span><span class="t-ar">اعمل</span></h3><ul>
+          <li><span class="t-en">Use the supplied SVGs as they are.</span><span class="t-ar">استخدم ملفات SVG زي ما هي.</span></li>
+          <li><span class="t-en">Use the reversed art on ink or photos.</span><span class="t-ar">استخدم النسخة المعكوسة على الخلفيات الغامقة.</span></li>
+          <li><span class="t-en">Use the one-colour mark for stamps, fax and engraving.</span><span class="t-ar">استخدم النسخة أحادية اللون للأختام والطباعة البسيطة.</span></li>
+        </ul></div>
+        <div class="card"><h3><span class="t-en">Don't</span><span class="t-ar">ما تعملش</span></h3><ul>
+          <li><span class="t-en">Rotate, mirror or re-colour the quadrants.</span><span class="t-ar">تلف أو تعكس أو تغيّر ألوان الأرباع.</span></li>
+          <li><span class="t-en">Put the mark in a seal, shield or laurel.</span><span class="t-ar">تحط العلامة جوه ختم أو درع أو إكليل.</span></li>
+          <li><span class="t-en">Typeset the wordmark in a live font.</span><span class="t-ar">تكتب الاسم بخط بدل الملف الجاهز.</span></li>
+        </ul></div>
+        <div class="card"><h3><span class="t-en">Never imply accreditation</span><span class="t-ar">ممنوع الإيحاء بالاعتماد</span></h3>
+          <p><span class="t-en">CharterQS is not affiliated with, endorsed or accredited by RICS, CIOB, CIArb, ICE or any professional body. Never pair the mark with post-nominals, "Chartered" titles or institution colours.</span><span class="t-ar">تشارتر كيو إس مش تابع ولا معتمد من RICS أو CIOB أو CIArb أو ICE أو أي جهة مهنية. ما تحطش العلامة جنب ألقاب مهنية أو كلمة «Chartered» أو ألوان أي جهة.</span></p></div>
+      </div>
+    </section>
+
+    <!-- 02 COLOUR -->
+    <section aria-labelledby="h-colour">
+      <div class="sec-hdr">
+        <div class="sec-no">02</div>
+        <div>
+          <h2 id="h-colour"><span class="t-en">Colour: ink, paper and brass</span><span class="t-ar">الألوان: حبر وورق ونحاس</span></h2>
+          <p><span class="t-en">Drawing-office colours: Datum Ink for structure and text, Drawing Paper for surfaces, and one accent, Survey Brass, used sparingly as the datum marker. Status colours are reserved for state and always carry a word or icon.</span><span class="t-ar">ألوان مكتب الرسم: حبر المنسوب للنصوص والهيكل، ورق الرسم للخلفيات، ولون مميز واحد هو نحاس المساحة بيُستخدم بحساب. ألوان الحالة محجوزة للحالة بس ودايمًا معاها كلمة أو أيقونة.</span></p>
+        </div>
+      </div>
+      <p class="ramp-label">Datum Ink <span>navy · text, structure, primary action</span></p>
+      <div class="ramp" id="ramp-navy"></div>
+      <p class="ramp-label">Survey Brass <span>accent · 500 decorative only, 700 for text</span></p>
+      <div class="ramp" id="ramp-brass"></div>
+      <p class="ramp-label">Drawing Paper &amp; Graphite <span>surfaces · secondary text · dark mode</span></p>
+      <div class="ramp" id="ramp-paper"></div>
+
+      <h3 style="margin-top:40px"><span class="t-en">Party colours</span><span class="t-ar">ألوان الأطراف</span></h3>
+      <p class="caption" style="margin-top:0;margin-bottom:14px"><span class="t-en">One colour per party, always with its glyph and name. Seven hues at text contrast cannot be told apart by every colour-blind reader, so colour is never the only cue.</span><span class="t-ar">لكل طرف لون، ودايمًا معاه الأيقونة والاسم. سبع ألوان بتباين نصوص مش ممكن تتفرق عند كل اللي عندهم عمى ألوان، فاللون عمره ما يكون العلامة الوحيدة.</span></p>
+      <div class="roles" id="roles"></div>
+
+      <h3 style="margin-top:40px"><span class="t-en">Measured contrast (WCAG 2.2)</span><span class="t-ar">التباين المقاس (WCAG 2.2)</span></h3>
+      <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Contrast table">
+      <table class="contrast-table">
+        <thead><tr><th>Pair</th><th class="hide-sm">Use</th><th style="text-align:end">Light</th><th style="text-align:end">Dark</th><th>Target</th></tr></thead>
+        <tbody>
+          <tr><td>text-1 / surface</td><td class="hide-sm">Body, headings</td><td class="n">17.33</td><td class="n">15.16</td><td class="pass">AAA 7:1</td></tr>
+          <tr><td>text-2 (worst ground)</td><td class="hide-sm">Secondary copy</td><td class="n">7.79</td><td class="n">8.02</td><td class="pass">AAA 7:1</td></tr>
+          <tr><td>text-3 (worst ground)</td><td class="hide-sm">Meta, captions</td><td class="n">5.09</td><td class="n">5.12</td><td class="pass">AA 4.5:1</td></tr>
+          <tr><td>action-fg / action</td><td class="hide-sm">Primary button</td><td class="n">11.61</td><td class="n">11.96</td><td class="pass">AAA 7:1</td></tr>
+          <tr><td>role chips (worst)</td><td class="hide-sm">Party label on tint</td><td class="n">4.60</td><td class="n">5.93</td><td class="pass">AA 4.5:1</td></tr>
+          <tr><td>chart marks (worst)</td><td class="hide-sm">Series vs surface</td><td class="n">3.02</td><td class="n">3.43</td><td class="pass">3:1</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p class="caption"><span class="t-en">150 of 150 pairings pass. Reproduce with <code>python brand/scripts/check_palette.py</code>.</span><span class="t-ar">150 من 150 تركيبة ناجحة. أعد القياس بالأمر <code class="keep" lang="en">python brand/scripts/check_palette.py</code>.</span></p>
+    </section>
+
+    <!-- 03 TYPE -->
+    <section aria-labelledby="h-type">
+      <div class="sec-hdr">
+        <div class="sec-no">03</div>
+        <div>
+          <h2 id="h-type"><span class="t-en">Type: IBM Plex, in both scripts</span><span class="t-ar">الخط: IBM Plex بالحرفين</span></h2>
+          <p><span class="t-en">IBM Plex Sans and IBM Plex Sans Arabic were drawn as one family, so mixed-script BOQ lines share a colour and rhythm. Plex Mono sets codes, cell references and rates. All three are under the SIL Open Font Licence. Offline outputs fall back to Segoe UI, system-ui and Noto.</span><span class="t-ar">IBM Plex Sans و IBM Plex Sans Arabic اتصمموا كعيلة واحدة، فسطر المقايسة اللي فيه عربي وإنجليزي بيبان متناسق. Plex Mono للأكواد ومراجع الخلايا والفئات. التلاتة برخصة SIL المفتوحة، والملفات اللي بتشتغل من غير إنترنت بترجع لخطوط النظام.</span></p>
+        </div>
+      </div>
+      <div class="grid g3">
+        <div class="card"><div class="caption" style="margin:0">IBM Plex Sans · 600</div><p class="specimen keep" lang="en">Bill 02, item 02.01</p></div>
+        <div class="card"><div class="caption" style="margin:0">IBM Plex Sans Arabic · 600</div><p class="specimen ar keep" lang="ar" dir="rtl">مقايسة الأعمال</p></div>
+        <div class="card"><div class="caption" style="margin:0">IBM Plex Mono · 500</div><p class="specimen mono keep" lang="en">Bill_02!R0006</p></div>
+      </div>
+      <div class="grid g2" style="margin-top:20px">
+        <div class="card" id="scale"></div>
+        <div class="card">
+          <h3><span class="t-en">Figures in tables</span><span class="t-ar">الأرقام في الجداول</span></h3>
+          <p style="margin-top:0"><span class="t-en">Tabular lining figures, right-aligned (left-aligned in Arabic tables), two decimals, thousands separator. Western digits in all commercial tables so figures match the workbook.</span><span class="t-ar">أرقام بعرض ثابت، محاذاة لليمين (ولليسار في الجداول العربية)، رقمين عشريين، وفاصل آلاف. الأرقام الغربية في كل الجداول التجارية عشان تطابق ملف الإكسيل.</span></p>
+          <div style="overflow-x:auto" tabindex="0" role="region" aria-label="BOQ sample">
+          <table class="boq-sample">
+            <thead><tr><th>Ref</th><th>Description</th><th class="n">Qty</th><th>Unit</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">02.01</td><td class="d">Reinforced concrete C40/50</td><td class="n">612.50</td><td>m³</td><td class="n">465.00</td><td class="n">284,812.50</td></tr>
+              <tr><td class="mono">09.01</td><td class="d">أسقف معلقة أكوستيك 600 × 600 مم</td><td class="n">1,450.00</td><td>m²</td><td class="n">112.40</td><td class="n">162,980.00</td></tr>
+            </tbody>
+          </table>
+          </div>
+          <p class="caption"><span class="t-en">Illustrative figures.</span><span class="t-ar">أرقام توضيحية.</span></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 ICONS -->
+    <section aria-labelledby="h-icons">
+      <div class="sec-hdr">
+        <div class="sec-no">04</div>
+        <div>
+          <h2 id="h-icons"><span class="t-en">Iconography</span><span class="t-ar">الأيقونات</span></h2>
+          <p><span class="t-en">Drawn like a technical pen: 24 px grid, 2 px margin, 1.5 px round-capped stroke, no fills except the datum quadrant. Objects from site and office, not metaphors: a crane, not a rocket. Icons label; they never replace the word.</span><span class="t-ar">مرسومة زي قلم الرسم الهندسي: شبكة 24 بكسل، هامش 2 بكسل، خط 1.5 بكسل بأطراف مدورة، ومن غير تعبئة. أدوات من الموقع والمكتب مش رموز مجازية: ونش مش صاروخ. الأيقونة بتوضح الكلمة، مش بتحل محلها.</span></p>
+        </div>
+      </div>
+      <div class="icon-grid" id="icons"></div>
+    </section>
+
+    <!-- 05 DATA -->
+    <section aria-labelledby="h-data">
+      <div class="sec-hdr">
+        <div class="sec-no">05</div>
+        <div>
+          <h2 id="h-data"><span class="t-en">Data visualisation</span><span class="t-ar">الرسوم البيانية</span></h2>
+          <p><span class="t-en">Six categorical colours assigned in a fixed order; the first three stay distinct under protanopia, deuteranopia and tritanopia (Machado 2009 simulation). S-curves also differ by line style, so they survive greyscale printing. Variance is blue under / orange over, never red/green.</span><span class="t-ar">ست ألوان بترتيب ثابت؛ أول تلاتة بيفضلوا واضحين مع كل أنواع عمى الألوان (محاكاة Machado 2009). منحنيات S بتختلف كمان في شكل الخط عشان تتطبع أبيض وأسود. الانحراف أزرق للأقل وبرتقالي للأكتر، مش أحمر وأخضر.</span></p>
+        </div>
+      </div>
+      <div class="grid g2">
+        <div class="card">
+          <h3><span class="t-en">Cumulative cost S-curve</span><span class="t-ar">منحنى S للتكلفة التراكمية</span></h3>
+          <ul class="legend" id="sc-legend"></ul>
+          <div class="chart-wrap"><svg class="chart" id="scurve" viewBox="0 0 520 300" role="img" aria-labelledby="sc-t"><title id="sc-t">Illustrative S-curve: planned, actual, forecast and funding drawdown over 18 months</title></svg><div class="tip" id="sc-tip"></div></div>
+          <p class="caption"><span class="t-en">Illustrative data. Hover for values.</span><span class="t-ar">بيانات توضيحية. مرّر المؤشر لعرض القيم.</span></p>
+        </div>
+        <div class="card">
+          <h3><span class="t-en">Take-off vs BOQ variance by trade</span><span class="t-ar">فرق الحصر عن المقايسة حسب البند</span></h3>
+          <div class="chart-wrap"><svg class="chart" id="variance" viewBox="0 0 520 300" role="img" aria-labelledby="va-t"><title id="va-t">Illustrative diverging bar chart of quantity variance by trade, from minus 12 to plus 9 percent</title></svg><div class="tip" id="va-tip"></div></div>
+          <p class="caption"><span class="t-en">Illustrative data.</span><span class="t-ar">بيانات توضيحية.</span></p>
+        </div>
+      </div>
+      <div class="card" style="margin-top:20px">
+        <h3><span class="t-en">Categorical order under simulated colour-vision deficiency</span><span class="t-ar">ترتيب الألوان مع محاكاة عمى الألوان</span></h3>
+        <div id="cvd"></div>
+        <p class="caption"><span class="t-en">Worst adjacent separation, light mode: protan 16.1, deutan 16.9, tritan 18.2 (OKLab ΔE×100; target ≥ 8). All-pairs charts (scatter, small multiples) cap at three series.</span><span class="t-ar">أقل فرق بين لونين متجاورين في الوضع الفاتح: protan 16.1 و deutan 16.9 و tritan 18.2 (الهدف 8 أو أكتر). الرسوم اللي كل ألوانها بتتقابل تقف عند تلات سلاسل.</span></p>
+      </div>
+    </section>
+
+    <!-- 06 VOICE -->
+    <section aria-labelledby="h-voice">
+      <div class="sec-hdr">
+        <div class="sec-no">06</div>
+        <div>
+          <h2 id="h-voice"><span class="t-en">Voice</span><span class="t-ar">نبرة الكلام</span></h2>
+          <p><span class="t-en">A senior QS writing to a colleague: exact, calm, cited. Numbers carry units and a source. Claims are ones the repository can prove.</span><span class="t-ar">مساح كميات خبير بيكتب لزميله: دقيق وهادي ومعاه المرجع. كل رقم معاه وحدته ومصدره. وأي ادعاء لازم المستودع يقدر يثبته.</span></p>
+        </div>
+      </div>
+      <div class="grid g2">
+        <div class="card" lang="en" dir="ltr">
+          <h3>English</h3>
+          <div class="say"><small>Say</small>Retention is 5%, half released at Taking-Over [03_Particular_Conditions.pdf, p. 13]. Confirm?</div>
+          <div class="nosay"><small>Not</small>Our revolutionary AI instantly handles all your retention needs!</div>
+          <div class="say"><small>Say</small>Three benchmark suites need private tender packs, so CI skips them.</div>
+          <div class="nosay"><small>Not</small>100% verified on 250+ MB of real tenders.</div>
+        </div>
+        <div class="card" lang="ar" dir="rtl">
+          <h3>العربية</h3>
+          <div class="say"><small>قول</small>نسبة المحتجزات 5% ونصها بيتصرف عند الاستلام [الشروط الخاصة، صفحة 13]. نعتمدها؟</div>
+          <div class="nosay"><small>ما تقولش</small>ذكاؤنا الاصطناعي الثوري هيحل كل مشاكل التسعير فورًا!</div>
+          <div class="say"><small>قول</small>المقايسة فيها 3 بنود فئة فقط محتاجة استيضاح قبل التسعير.</div>
+          <div class="nosay"><small>ما تقولش</small>دقة 100% مضمونة في كل المناقصات.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p><span class="t-en">CharterQS is not affiliated with, endorsed by or accredited by RICS, CIOB, CIArb, ICE, FIDIC or any other professional or standards body. Names of standards (NRM1, FIDIC, DCMA 14-point) describe what the software reads; they are not endorsements.</span><span class="t-ar">تشارتر كيو إس مش تابع ولا معتمد من RICS أو CIOB أو CIArb أو ICE أو FIDIC أو أي جهة مهنية أو جهة معايير. أسماء المعايير (NRM1 و FIDIC و DCMA) بتوصف اللي البرنامج بيقراه، ومش اعتماد.</span></p>
+    <p><span class="t-en">Fonts: IBM Plex (SIL OFL 1.1). Tokens: <a href="tokens/tokens.json">tokens.json</a> · <a href="tokens/tokens.css">tokens.css</a>. Guidelines: <a href="BRAND.md">BRAND.md</a> · <a href="OUTPUTS.md">OUTPUTS.md</a>.</span><span class="t-ar">الخطوط: IBM Plex (رخصة SIL OFL 1.1). الرموز: <a href="tokens/tokens.json">tokens.json</a> · <a href="tokens/tokens.css">tokens.css</a>. الدليل: <a href="BRAND.md">BRAND.md</a> · <a href="OUTPUTS.md">OUTPUTS.md</a>.</span></p>
+  </footer>
+</div>
+
+<script>
+(function () {
+  const html = document.documentElement;
+  const css = getComputedStyle(html);
+  const v = name => css.getPropertyValue(name).trim();
+  const isAr = () => html.lang === "ar";
+
+  document.getElementById("btn-lang").addEventListener("click", () => {
+    const q = new URLSearchParams(location.search);
+    q.set("lang", isAr() ? "en" : "ar");
+    location.search = q.toString();
+  });
+  const themeBtn = document.getElementById("btn-theme");
+  const effectiveDark = () => html.getAttribute("data-theme") === "dark" || (!html.hasAttribute("data-theme") && matchMedia("(prefers-color-scheme: dark)").matches);
+  themeBtn.setAttribute("aria-pressed", String(effectiveDark()));
+  themeBtn.addEventListener("click", () => {
+    html.setAttribute("data-theme", effectiveDark() ? "light" : "dark");
+    themeBtn.setAttribute("aria-pressed", String(effectiveDark()));
+    drawCharts();
+  });
+
+  // Ramps
+  const RAMPS = {
+    navy: [["950", "#08111D"], ["900", "#0E1B2C"], ["800", "#16283F"], ["700", "#1E3A5A"], ["600", "#2A5480"], ["500", "#3A6EA5"], ["400", "#6A93C2"], ["300", "#9DB8D9"], ["200", "#C9D8EA"], ["100", "#E6EDF5"], ["50", "#F3F6FA"]],
+    brass: [["800", "#6B4A0E"], ["700", "#8A5F12"], ["600", "#A87418"], ["500", "#C08A2A"], ["400", "#D4A54F"], ["300", "#E3C17F"], ["200", "#EFDAB0"], ["100", "#F8EEDB"]],
+    paper: [["paper 0", "#FFFFFF"], ["paper 50", "#F8F6F1"], ["paper 100", "#F1EEE7"], ["paper 200", "#E5E0D6"], ["paper 300", "#D2CBBE"], ["slate 500", "#5A6577"], ["slate 600", "#3B4A5E"], ["slate 900", "#0F1A2A"], ["slate 950", "#0A121E"]]
+  };
+  function lum(h) { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(x => x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+  function cr(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); }
+  Object.entries(RAMPS).forEach(([k, steps]) => {
+    document.getElementById(`ramp-${k}`).innerHTML = steps.map(([n, h]) => {
+      return `<div class="sw"><i style="background:${h}"></i><b>${n}</b><span>${h}</span><span title="contrast on white">${cr(h, "#FFFFFF").toFixed(2)}:1</span></div>`;
+    }).join("");
+  });
+
+  // Roles & icons
+  const ICONS = {
+    contractor: '<path d="M6 21V4M3 21h7M6 5h14M6 9l4-4M17 5v5"/><rect x="15" y="10" width="4" height="3.5"/>',
+    supplier: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
+    subcontractor: '<rect x="2.5" y="8.5" width="19" height="7" rx="1"/><circle cx="12" cy="12" r="1.6"/><path d="M8.5 10v4M15.5 10v4"/>',
+    consultant: '<circle cx="12" cy="4.5" r="1.5"/><path d="M11.3 6 6 20M12.7 6 18 20M8 15.5c2.6 1.4 5.4 1.4 8 0"/>',
+    lender: '<path d="M3 9l9-5 9 5zM5.5 11.5v6M10 11.5v6M14 11.5v6M18.5 11.5v6M3 20.5h18"/>',
+    client: '<path d="M4 21h16M6.5 21V3.5h11V21M9.5 7h1M13.5 7h1M9.5 10.5h1M13.5 10.5h1M9.5 14h1M13.5 14h1M10.5 21v-3.5h3V21"/>',
+    claims: '<circle cx="12" cy="12.5" r="8.5"/><path d="M12 8v4.5l3 2M9.5 2.5h5"/>'
+  };
+  const ROLES = [
+    ["contractor", "Main Contractor", "المقاول الرئيسي"], ["consultant", "Consultant / PQS", "الاستشاري / مساح الكميات"],
+    ["subcontractor", "Subcontractor", "مقاول الباطن"], ["client", "Client / Employer", "المالك / صاحب العمل"],
+    ["claims", "Claims & Delay", "المطالبات والتأخير"], ["supplier", "Supplier", "المورد"], ["lender", "Lender / Funder", "الممول"]
+  ];
+  const svg = (k, attrs = "") => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" ${attrs}>${ICONS[k]}</svg>`;
+  document.getElementById("roles").innerHTML = ROLES.map(([k, en, ar]) => `
+    <div class="role">
+      <span class="glyph" style="background:var(--cq-role-${k}-bg);color:var(--cq-role-${k})">${svg(k)}</span>
+      <div><div class="nm">${isAr() ? ar : en}</div><div class="tk">--cq-role-${k}</div>
+      <span class="chip" style="background:var(--cq-role-${k}-bg);color:var(--cq-role-${k});margin-top:6px">${svg(k)}${isAr() ? ar : en}</span></div>
+    </div>`).join("");
+  document.getElementById("icons").innerHTML = ROLES.map(([k, en, ar]) => `<div class="icon-cell">${svg(k)}${isAr() ? ar : en}</div>`).join("");
+
+  // Type scale
+  const SCALE = [["4xl", 56, "Tender brief"], ["3xl", 40, "Go / No-Go"], ["2xl", 28, "Commercial closure"], ["xl", 23, "Bill 02: Concrete"], ["lg", 19, "Section heading"], ["md", 16, "Body copy in documents"], ["base", 14, "Body copy in the app"], ["sm", 12.5, "Table header"], ["xs", 11.5, "Cell reference R0014"]];
+  const SCALE_AR = ["ملخص المناقصة", "قرار التقدم", "الإغلاق التجاري", "البند 02: الخرسانة", "عنوان فرعي", "نص المستندات", "نص التطبيق", "رأس الجدول", "مرجع الخلية"];
+  document.getElementById("scale").innerHTML = `<h3>${isAr() ? "سلم المقاسات" : "Type scale"}</h3>` + SCALE.map(([t, px, s], i) =>
+    `<div class="scale-row"><span class="tk">${t} · ${px}</span><span style="font-size:${Math.min(px, 40)}px;line-height:1.2;font-weight:${px >= 19 ? 600 : 400}">${isAr() ? SCALE_AR[i] : s}</span></div>`).join("");
+
+  // Charts
+  const tipOn = (tip, wrap, evt, text) => { const r = wrap.getBoundingClientRect(); tip.style.display = "block"; tip.textContent = text; tip.style.left = `${Math.min(evt.clientX - r.left + 12, r.width - tip.offsetWidth - 4)}px`; tip.style.top = `${evt.clientY - r.top - 36}px`; };
+  function drawCharts() {
+    const c = getComputedStyle(html);
+    const col = n => c.getPropertyValue(n).trim();
+    const S1 = col("--cq-viz-1"), S2 = col("--cq-viz-2"), S3 = col("--cq-viz-3");
+    const months = [...Array(19).keys()];
+    const logistic = (m, k = 0.42, mid = 9) => 100 / (1 + Math.exp(-k * (m - mid)));
+    const base = logistic(0), top = logistic(18);
+    const planned = months.map(m => (logistic(m) - base) / (top - base) * 100);
+    const actual = months.slice(0, 10).map(m => planned[m] * (m < 3 ? 1 : 0.9 - (m - 3) * 0.012));
+    const forecast = months.slice(9).map((m, i) => actual[9] + (100 - actual[9]) * ((planned[m] - planned[9]) / (100 - planned[9])));
+    const funding = months.map(m => Math.min(100, Math.ceil((m + 1) / 3) * 3 / 18 * 100));
+    const W = 520, H = 300, L = 44, R = 16, T = 14, B = 34;
+    const x = m => L + (W - L - R) * m / 18, y = p => T + (H - T - B) * (1 - p / 100);
+    const path = (pts, off = 0) => pts.map((p, i) => `${i ? "L" : "M"}${x(i + off).toFixed(1)} ${y(p).toFixed(1)}`).join("");
+    const step = pts => pts.map((p, i) => `${i ? `H${x(i).toFixed(1)}V` : `M${x(i).toFixed(1)} `}${y(p).toFixed(1)}`).join("");
+    const ar = isAr();
+    // SVG text inherits the page direction: in RTL "start" is the right edge, so mirror anchors to keep
+    // physical placement, and isolate signed numbers so "-12.0%" never reorders to "12.0%-".
+    const A = a => (ar && a !== "middle" ? (a === "start" ? "end" : "start") : a);
+    const N = t => (ar ? `\u2066${t}\u2069` : t);
+    const lab = { planned: ar ? "المخطط" : "Planned", actual: ar ? "الفعلي" : "Actual", forecast: ar ? "المتوقع" : "Forecast", funding: ar ? "سحب التمويل" : "Funding drawdown" };
+    let g = '<g class="grid">' + [0, 25, 50, 75, 100].map(p => `<line x1="${L}" x2="${W - R}" y1="${y(p)}" y2="${y(p)}"/>`).join("") + "</g>";
+    g += '<g class="axis">' + [0, 25, 50, 75, 100].map(p => `<text x="${L - 8}" y="${y(p) + 4}" text-anchor="${A("end")}">${N(p + "%")}</text>`).join("") +
+      [0, 3, 6, 9, 12, 15, 18].map(m => `<text x="${x(m)}" y="${H - 12}" text-anchor="middle">${ar ? "ش" : "M"}${m}</text>`).join("") + "</g>";
+    g += `<path d="${step(funding)}" fill="none" stroke="${S3}" stroke-width="2" stroke-dasharray="2 3"/>`;
+    g += `<path d="${path(planned)}" fill="none" stroke="${S1}" stroke-width="2"/>`;
+    g += `<path d="${path(forecast, 9)}" fill="none" stroke="${S2}" stroke-width="2" stroke-dasharray="6 4"/>`;
+    g += `<path d="${path(actual)}" fill="none" stroke="${S2}" stroke-width="2"/>`;
+    g += actual.map((p, i) => `<circle cx="${x(i)}" cy="${y(p)}" r="4" fill="${S2}" stroke="${col("--cq-surface")}" stroke-width="2"/>`).join("");
+    g += `<text class="dl" x="${x(13.2)}" y="${y(planned[13]) - 10}" text-anchor="${A("end")}">${lab.planned}</text>`;
+    g += `<text class="dl" x="${x(9) + 12}" y="${y(actual[9]) + 16}" text-anchor="${A("start")}">${lab.actual} ${N(actual[9].toFixed(1) + "%")}</text>`;
+    g += `<rect id="sc-hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent"/>`;
+    g += `<line id="sc-cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="${col("--cq-text-3")}" stroke-width="1" visibility="hidden"/>`;
+    const sc = document.getElementById("scurve");
+    sc.innerHTML = sc.querySelector("title").outerHTML + g;
+    const legend = [[S1, "none", lab.planned], [S2, "none", lab.actual], [S2, "6 4", lab.forecast], [S3, "2 3", lab.funding]];
+    document.getElementById("sc-legend").innerHTML = legend.map(([cl, d, t]) => `<li><svg viewBox="0 0 28 10" aria-hidden="true"><line x1="1" x2="27" y1="5" y2="5" stroke="${cl}" stroke-width="2.5" stroke-dasharray="${d}"/></svg>${t}</li>`).join("");
+    const wrap = sc.parentElement, tip = document.getElementById("sc-tip"), cross = sc.querySelector("#sc-cross");
+    sc.querySelector("#sc-hit").addEventListener("mousemove", e => {
+      const pt = sc.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+      const loc = pt.matrixTransform(sc.getScreenCTM().inverse());
+      const m = Math.max(0, Math.min(18, Math.round((loc.x - L) / (W - L - R) * 18)));
+      cross.setAttribute("x1", x(m)); cross.setAttribute("x2", x(m)); cross.setAttribute("visibility", "visible");
+      const a = m <= 9 ? `${lab.actual} ${actual[m].toFixed(1)}%` : `${lab.forecast} ${forecast[m - 9].toFixed(1)}%`;
+      tipOn(tip, wrap, e, `M${m} · ${lab.planned} ${planned[m].toFixed(1)}% · ${a} · ${lab.funding} ${funding[m].toFixed(0)}%`);
+    });
+    sc.querySelector("#sc-hit").addEventListener("mouseleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+
+    // Diverging variance
+    const trades = ar ? [["خرسانة", -4.2], ["حديد تسليح", 2.1], ["مباني", -12.0], ["أسقف", 9.0], ["أرضيات", -1.5], ["تكييف", 5.6]]
+                      : [["Concrete", -4.2], ["Rebar", 2.1], ["Blockwork", -12.0], ["Ceilings", 9.0], ["Flooring", -1.5], ["HVAC", 5.6]];
+    const U = col("--cq-div-under-2"), O = col("--cq-div-over-2");
+    const vx = p => 260 + p * 15, rowH = 38;
+    let v = '<g class="grid">' + [-15, -10, -5, 5, 10, 15].map(p => `<line x1="${vx(p)}" x2="${vx(p)}" y1="10" y2="${10 + rowH * trades.length}"/>`).join("") + "</g>";
+    v += `<line x1="${vx(0)}" x2="${vx(0)}" y1="6" y2="${14 + rowH * trades.length}" stroke="${col("--cq-text-2")}" stroke-width="1.5"/>`;
+    v += '<g class="axis">' + [-15, -10, -5, 0, 5, 10, 15].map(p => `<text x="${vx(p)}" y="${28 + rowH * trades.length}" text-anchor="middle">${N((p > 0 ? "+" : "") + p + "%")}</text>`).join("") + "</g>";
+    trades.forEach(([t, p], i) => {
+      const yy = 14 + i * rowH, w = Math.abs(vx(p) - vx(0)), x0 = p < 0 ? vx(p) : vx(0);
+      v += `<rect class="bar" data-t="${t}" data-p="${p}" x="${x0}" y="${yy}" width="${w}" height="24" rx="4" fill="${p < 0 ? U : O}"/>`;
+      const lx = p < 0 ? vx(0) + 8 : vx(0) - 8, anchor = p < 0 ? "start" : "end";
+      v += `<text class="lbl" x="${lx}" y="${yy + 16}" text-anchor="${A(anchor)}">${t}</text>`;
+      const vxp = p < 0 ? vx(p) - 6 : vx(p) + 6;
+      v += `<text class="dl" x="${vxp}" y="${yy + 16}" text-anchor="${A(p < 0 ? "end" : "start")}">${N((p > 0 ? "+" : "") + p.toFixed(1) + "%")}</text>`;
+    });
+    v += `<text class="lbl" x="${vx(-15)}" y="${48 + rowH * trades.length}" text-anchor="${A("start")}">${ar ? "الحصر أقل من المقايسة" : "Take-off under BOQ"}</text>`;
+    v += `<text class="lbl" x="${vx(15)}" y="${48 + rowH * trades.length}" text-anchor="${A("end")}">${ar ? "الحصر أكبر من المقايسة" : "Take-off over BOQ"}</text>`;
+    const va = document.getElementById("variance");
+    va.setAttribute("viewBox", `0 0 520 ${60 + rowH * trades.length}`);
+    va.innerHTML = va.querySelector("title").outerHTML + v;
+    const vtip = document.getElementById("va-tip");
+    va.querySelectorAll(".bar").forEach(b => {
+      b.addEventListener("mousemove", e => tipOn(vtip, va.parentElement, e, `${b.dataset.t}: ${Number(b.dataset.p) > 0 ? "+" : ""}${Number(b.dataset.p).toFixed(1)}%`));
+      b.addEventListener("mouseleave", () => { vtip.style.display = "none"; });
+    });
+
+    // CVD strip (precomputed with brand/scripts/check_palette.py simulation)
+    const light = ["#0954A6", "#D47606", "#1FA5A1", "#733895", "#8E8E1E", "#9A1361"];
+    const sim = {
+      normal: light,
+      protan: ["#225CA9", "#938100", "#9A9CA1", "#125098", "#9A8800", "#324263"],
+      deutan: ["#004FA4", "#A99606", "#888FA2", "#2F5493", "#9B8B28", "#58595E"],
+      tritan: ["#006875", "#E96065", "#00AAA3", "#6F4A61", "#998479", "#A6003A"]
+    };
+    document.getElementById("cvd").innerHTML = Object.entries(sim).map(([k, row]) =>
+      `<div class="cvd-row"><span>${k}</span>${row.map(h => `<span class="s" style="background:${h}"></span>`).join("")}</div>`).join("");
+  }
+  drawCharts();
+})();
+</script>
+</body>
+</html>
