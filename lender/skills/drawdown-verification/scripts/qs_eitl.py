@@ -165,6 +165,10 @@ class FactBook:
         if raw is None:
             self._miss(q, "is not in the documents read so far and was not confirmed by the Engineer", candidates)
             return None
+        if isinstance(raw, dict) and "statements" in raw:
+            raw = self._resolve_statements(raw, q, candidates)
+            if raw is None:
+                return None
         if not isinstance(raw, dict) or "value" not in raw:
             self._miss(q, "was given as a bare value without provenance", candidates)
             return None
@@ -208,6 +212,43 @@ class FactBook:
         self.used.append({"field": q.field, "value": str(value), "source": raw["source"]})
         return value
 
+    def _resolve_statements(
+        self, raw: dict[str, Any], q: Question, candidates: Iterable[dict[str, Any]] | None
+    ) -> dict[str, Any] | None:
+        """A fact the documents state more than once: `{"statements": [{value, source}, ...], "ruling": {...}}`.
+
+        Every statement needs its own citation. If they all agree, the first is used (all are ledgered). If they
+        differ, only an Engineer `ruling` decides; without one the fact is a DOCUMENT_CONFLICT whose options are the
+        cited statements, so the Engineer sees every reading and the engine never picks.
+        """
+        stmts = raw.get("statements")
+        if not isinstance(stmts, list) or not stmts:
+            self._miss(q, "has an empty `statements` list", candidates)
+            return None
+        bad = [i for i, st in enumerate(stmts) if not isinstance(st, dict) or "value" not in st or _source_problem(st.get("source"))]
+        if bad:
+            self._miss(q, f"has statements without a value or a valid source (index {bad})", candidates)
+            return None
+        def _norm(v: Any) -> str:
+            d = _to_decimal(v)  # "5" and "5.0" are one value; text is compared as written
+            return f"#{d.normalize()}" if d is not None else str(v).strip()
+        values = {_norm(st["value"]) for st in stmts}
+        if len(values) == 1:
+            for st in stmts[1:]:
+                self.used.append({"field": q.field, "value": str(st["value"]), "source": st["source"], "role": "corroborating"})
+            return stmts[0]
+        ruling = raw.get("ruling")
+        if isinstance(ruling, dict) and "value" in ruling and (ruling.get("source") or {}).get("type") == "engineer" \
+                and _source_problem(ruling.get("source")) is None:
+            for st in stmts:
+                self.used.append({"field": q.field, "value": str(st["value"]), "source": st["source"], "role": "conflicting_statement"})
+            return ruling
+        q.options = [{"value": st["value"], "source": st["source"]} for st in stmts] + list(q.options)
+        self.missing.append({"field": q.field, "reason": f"'{q.field}' is stated {len(stmts)} times in the documents with "
+                             f"different values ({[str(st['value']) for st in stmts]}); only the Engineer's ruling decides",
+                             "question": q.as_dict()})
+        return None
+
     def require_complete(self) -> None:
         if self.missing:
             raise NeedsEngineer(self.missing)
@@ -217,8 +258,13 @@ class FactBook:
         return list(self.used)
 
 
-def emit_needs_engineer(err: NeedsEngineer, *, language: str | None = None) -> None:
-    """Print the NEEDS_ENGINEER envelope and exit 3. The agent asks `ask_now` only, then re-runs."""
+def emit_needs_engineer(err: NeedsEngineer, *, language: str | None = None,
+                        findings: list[dict[str, Any]] | None = None) -> None:
+    """Print the NEEDS_ENGINEER envelope and exit 3. The agent asks `ask_now` only, then re-runs.
+
+    `findings` carries every flag the engine already established from cited facts (overpayment, over-retention,
+    arithmetic errors...), so a pending question never hides what the documents already show.
+    """
     ordered = _ask_order(err.missing)
     envelope = {
         "status": "NEEDS_ENGINEER",
@@ -233,6 +279,7 @@ def emit_needs_engineer(err: NeedsEngineer, *, language: str | None = None) -> N
         "missing_count": len(err.missing),
         "ask_now": ordered[0]["question"] if ordered else None,
         "missing": ordered,
+        "findings_so_far": list(findings or []),
     }
     _write_utf8(json.dumps(envelope, ensure_ascii=False, indent=2))
     sys.exit(EXIT_NEEDS_ENGINEER)

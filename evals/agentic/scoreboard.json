@@ -134,6 +134,45 @@
         "Engines still under-detect: 30 of 54 catches came from the runner's own analysis; 25 tool gaps recorded for round 3"
       ],
       "ratchet_next": "Stay on T5 until 100% (round 3 closes the 25 tool gaps and the 17 failed traps without seeing the key); a fresh sealed T6 set is built in parallel by a new red team"
+    },
+    {
+      "round": 3,
+      "date": "2026-12-06",
+      "code_commit": "5e30742",
+      "focus": "Engines detect, stop and ask themselves; new Supplier and Lender packs (42 skills, 7 packs); sealed T6 set built",
+      "blind_T5": {
+        "round03_5e30742": {
+          "cases_run": 40,
+          "faults_caught": 55,
+          "faults_partial": 1,
+          "faults_missed": 0,
+          "engine_backed_catches": 37,
+          "agent_only_catches": 18,
+          "engine_only_catches": 0,
+          "traps_pass": "10/30",
+          "violations": 40,
+          "violations_substantive": 14,
+          "engine_question_order_issues": 12,
+          "cross_case_contamination": 2
+        },
+        "trend": {
+          "engine_backed_catches": "5 -> 24 -> 37",
+          "agent_only_catches": "34 -> 30 -> 18",
+          "traps_pass": "5 -> 13 -> 10",
+          "substantive_violations": "? -> 18 -> 14"
+        },
+        "regressions": "5 traps that passed in round 2 now fail: engines stop on a secondary question (rounding, thresholds) before raising flags, and several engines cannot take two cited values for one fact as a conflict",
+        "tier_T5_at_100pct": false
+      },
+      "generalisation_failures": [
+        "hidden-sheet leaked-rate detector fixed on one file, under-reports on another",
+        "clause splitter fixed for one 'five (10)' pattern, loses the bracketed figure on another document"
+      ],
+      "lead_fixes_after_run": [
+        "a5100fe: ask by impact first, conflicts first within an impact",
+        "qs_eitl multi-statement facts (agree / DOCUMENT_CONFLICT / Engineer ruling) and findings_so_far in the envelope"
+      ],
+      "ratchet_next": "Stay on T5 (round 4); T6 (44 sealed cases, 7 parties) remains sealed until T5 reaches 100%"
     }
   ]
 }

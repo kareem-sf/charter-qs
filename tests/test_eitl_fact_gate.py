@@ -164,3 +164,42 @@ def test_decisive_document_conflicts_are_asked_before_material_ones() -> None:
     plain = {"field": "retention", "question": {"impact": "DECISIVE", "options": []}}
     # A DECISIVE conflict, then the DECISIVE plain fact, then the MATERIAL conflict.
     assert [m["field"] for m in _ask_order([plain, unit, form])] == ["contract_form", "retention", "unit"]
+
+
+def test_a_fact_stated_twice_agrees_conflicts_or_takes_the_engineers_ruling() -> None:
+    p3 = {"type": "document", "file": "Cert05.pdf", "locator": "Page 1 line E"}
+    p7 = {"type": "document", "file": "Cert05.pdf", "locator": "Page 7 retention schedule"}
+    agree = FactBook({"ret": {"statements": [{"value": "5", "source": p3}, {"value": "5.0", "source": p7}]}})
+    assert agree.get("ret", q("ret"), kind="percent") == Decimal("5")  # "5" and "5.0" state the same value
+    same = FactBook({"ret": {"statements": [{"value": "5", "source": p3}, {"value": "5", "source": p7}]}})
+    assert same.get("ret", q("ret"), kind="percent") == Decimal("5")
+    assert len(same.ledger()) == 2  # both citations are kept
+    clash = FactBook({"ret": {"statements": [{"value": "5", "source": p3}, {"value": "2.5", "source": p7}]}})
+    assert clash.get("ret", q("ret"), kind="percent") is None
+    m = clash.missing[0]
+    assert "only the Engineer's ruling decides" in m["reason"]
+    assert [o["value"] for o in m["question"]["options"]] == ["5", "2.5"]
+    ruled = FactBook({"ret": {"statements": [{"value": "5", "source": p3}, {"value": "2.5", "source": p7}],
+                              "ruling": {"value": "2.5", "source": ENG}}})
+    assert ruled.get("ret", q("ret"), kind="percent") == Decimal("2.5")
+    assert {r.get("role") for r in ruled.ledger()} >= {"conflicting_statement"}
+    not_engineer = FactBook({"ret": {"statements": [{"value": "5", "source": p3}, {"value": "2.5", "source": p7}],
+                                     "ruling": {"value": "2.5", "source": p7}}})
+    assert not_engineer.get("ret", q("ret"), kind="percent") is None  # only an Engineer ruling resolves a conflict
+
+
+def test_envelope_carries_findings_already_established(tmp_path: Path) -> None:
+    script = tmp_path / "f.py"
+    script.write_text(textwrap.dedent(f"""
+        import sys
+        sys.path.insert(0, {str(REPO_ROOT / "_shared")!r})
+        from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer
+        fb = FactBook({{}})
+        fb.get("rounding.mode", Question("rounding.mode", "m", "R?", "ق؟"), kind="text", impact="PRESENTATION")
+        try:
+            fb.require_complete()
+        except NeedsEngineer as err:
+            emit_needs_engineer(err, findings=[{{"flag": "RETENTION_ABOVE_LIMIT", "excess": "43131.34"}}])
+        """), encoding="utf-8")
+    env = json.loads(subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8").stdout)
+    assert env["findings_so_far"] == [{"flag": "RETENTION_ABOVE_LIMIT", "excess": "43131.34"}]
