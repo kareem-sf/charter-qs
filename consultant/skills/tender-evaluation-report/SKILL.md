@@ -28,9 +28,19 @@ front-loading, unbalanced and abnormally low rates. Read `references/evaluation-
 
 ## Required Facts (cite the Instructions to Bidders or the Engineer)
 
-- `rounding.*`, `extension_rounding` (`line` or `total_only`, as the tender's own sheets show), `provisional_sum_total`.
-- `arithmetic_correction_rule` (`unit_rate_governs` or `amount_governs`) when stated extensions are entered as
-  `submitted_amounts`. Each correction is logged in `item_corrections`.
+- `rounding.*` with the stages `rounding.line_amounts`, and, when a percentage item or a discount exists,
+  `rounding.subtotals` and `rounding.percentage_amounts` (each `round` or `carry_unrounded`); `extension_rounding` (`line`
+  = all stages round, `total_only` = none) is a cited shorthand for stages not given one by one. Every rounding fact is a
+  rule: cite the words that state it, or ask. Never deduce it from how the tender's printed totals came out.
+- `provisional_sum_total`.
+- `arithmetic_correction_rule` (`unit_rate_governs`, `amount_governs`, or `error_is_major_deviation` where the ITT says
+  the read-out sum is final and an arithmetic error makes the bid non-responsive) is asked, DECISIVE, only when a stated
+  amount differs from rate x quantity. Each correction is logged in `item_corrections`.
+- Words versus figures: enter the tender sum in words as `total_in_words` (`{"text", "minor_unit_words": ["cents"]}`)
+  beside `opening_readout_total`, and rates / amounts in words as `submitted_rates_in_words` / `submitted_amounts_in_words`.
+  The engine reads the words exactly (English or Arabic). A difference asks `words_figures_rule` (`words_govern` or
+  `figures_govern`, DECISIVE, cited from the ITB) before anything else; a phrase it cannot read asks for the Engineer's
+  `reading`. Never transcribe words as a number yourself.
 - `unbalanced_reference` (`pte` or `median_of_bidders`); `unbalanced_rate_ratio_limit`, `unbalanced_low_ratio_limit`,
   `frontload_share_delta_limit_pct` and `abnormally_low_pct_of_pte`, each a sourced number or `not_applied`. A test that
   is `not_applied` is reported as not tested, never as passed. `early_stage_item_ids` when the front-loading test applies.
@@ -46,4 +56,5 @@ front-loading, unbalanced and abnormally low rates. Read `references/evaluation-
    `front_loading_flagged`, `unbalanced_check_applied`), `tie_for_lowest`, `item_corrections`, `provenance` and
    `formula_reconciliation.status`.
 4. Bids with unpriced items are `INCOMPLETE_UNPRICED_ITEMS`, listed in `incomplete_bidders_not_rankable`, and never returned
-   as `lowest_corrected_bidder`.
+   as `lowest_corrected_bidder`. Under `error_is_major_deviation` a bid with an arithmetic error is
+   `NON_RESPONSIVE_ARITHMETIC_ERROR` and listed in `non_responsive_bidders`.

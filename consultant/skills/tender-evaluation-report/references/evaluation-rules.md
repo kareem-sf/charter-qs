@@ -5,8 +5,11 @@
 - Most public and MDB Instructions to Bidders say the unit rate governs when rate x quantity differs from the stated line total,
   unless there is an obvious misplacement of the decimal point in the rate, in which case the line total governs and the rate is
   corrected. Some forms say the total governs. Enter the cited rule as `arithmetic_correction_rule`; never pick one silently.
-- Words govern figures in the form of bid. Enter the amount in words as `opening_readout_total` when the two disagree and record
-  the discrepancy in the report narrative.
+- Which governs between words and figures is the bidding documents' rule, not a convention: many ITBs say words prevail
+  (for example the Kenyan standard tender document ITT 33.2(c)); some add "unless the words relate to an arithmetic error".
+  Enter the words as `total_in_words` and the figures as `opening_readout_total`; the engine reads both and asks
+  `words_figures_rule` when they differ. The same ITT 33.1 / 33.2(b) treats the read-out sum as final and an arithmetic
+  error as a major deviation: that is `arithmetic_correction_rule = error_is_major_deviation`.
 - Percentage items (Mobilization, Maintenance of Traffic, insurance as a percent of the subtotal) are recomputed from each
   bidder's corrected measured subtotal; a stated figure that disagrees is logged as `PERCENTAGE_ITEM_RECOMPUTED`.
 - Owner-fixed allowances (contingency allowance, provisional sums, fuel or asphalt price adjustment lines fixed by the Employer)
@@ -14,8 +17,11 @@
 
 ## Rounding convention
 
-Some agencies extend and sum in an unrounded spreadsheet and only display cents; others round every extension. A one-cent
-difference between the two is a convention, not an error. Choose `extension_rounding` from the tender's own sheets.
+Some agencies extend and sum in an unrounded spreadsheet and only display cents; others round every extension, or round each
+subtotal before taking a percentage from it. The stage facts (`rounding.line_amounts`, `rounding.subtotals`,
+`rounding.percentage_amounts`) express each convention. They are rules: cite the words that state them or ask the
+Engineer. Do not deduce them from which convention reproduces the printed totals; a rule inferred from printed figures
+is refused.
 
 ## Unbalanced and front-loaded bids
 

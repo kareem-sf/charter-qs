@@ -418,6 +418,20 @@ contingency remains and how close the contract is to its growth cap. Read `refer
   policy, statute or board resolution. A "generally" figure in a policy is not a project Fact until confirmed.
 - `delegated_authority` (each role cited, with `max_single_change` or `unlimited: true`) and `escalation_rules` (an empty
   list is a valid, cited answer). The growth cap is tested on the unrounded percentage.
+- Bands and rules are rule-type records: cite the policy clause or add a `quote` of its words. A locator that only points at
+  a log row or a printed figure is refused (a rule inferred from printed figures is not a document fact).
+- Ceilings ("X or less shall be approved by ...") use `max_single_change` only. Value bands ("between 15,000 and 50,000")
+  add `min_single_change`; record `min_inclusive` / `max_inclusive` from the words ("or less", "not less than" = true;
+  "below", "exceeding", "in excess of" = false). A change in a GAP between bands or in an OVERLAP held by different roles
+  is a DOCUMENT_CONFLICT question showing the cited bands; a change exactly on an edge whose inclusiveness is unstated is
+  asked. Record the ruling on the change as `required_authority_ruling` (a Fact) and re-run. Never pick a band yourself.
+- Escalation conditions: `cumulative_exceeds_contingency`, `changes_completion_date`, `material_scope_change`,
+  `out_of_project_scope` (with a `role`, or `action: "separately_procured"` when the policy says such work is bid
+  separately). Scope conditions need a cited `scope_classification` (`within_scope`, `material_scope_change`,
+  `out_of_project_scope`) on every approved or pending change.
+- `near_limit_band_pct` (a sourced percentage, or `not_applied`): approvals within it below the approver's limit are
+  flagged `APPROVED_JUST_UNDER_LIMIT`; two or more sharing `scope_ref` or `approved_on` are `POSSIBLE_SPLIT_CHANGE_NEAR_LIMIT`.
+  Policies that forbid splitting rarely give a figure, so cite one or record the Engineer's.
 - Each change request is cited and needs `status` (`APPROVED`, `PENDING`, `REJECTED`, `WITHDRAWN`), a PQS-valued amount for
   approved or pending items, and `time_impact_days` when a `changes_completion_date` escalation rule exists.
 
@@ -426,7 +440,8 @@ contingency remains and how close the contract is to its growth cap. Read `refer
 1. Build the change register in decision order from the change-order log or pay applications.
 2. Run `scripts/run_change_control_board.py --config-json <ccb.json> --out Change_Control_Register.xlsx`.
 3. Review `required_authority`, `contingency_remaining`, `contract_growth_pct`, `growth_limit_headroom` and `flags`
-   (`AUTHORITY_EXCEEDED`, `APPROVER_NOT_RECORDED`, `POSSIBLE_SPLIT_CHANGE`, `CONTINGENCY_EXHAUSTED`,
+   (`AUTHORITY_EXCEEDED`, `APPROVED_OUTSIDE_OWN_BAND`, `APPROVER_NOT_RECORDED`, `POSSIBLE_SPLIT_CHANGE`,
+   `APPROVED_JUST_UNDER_LIMIT`, `OUT_OF_PROJECT_SCOPE_APPROVED_AS_CHANGE`, `OUT_OF_PROJECT_SCOPE_CHANGE`, `CONTINGENCY_EXHAUSTED`,
    `PENDING_EXCEEDS_CONTINGENCY`, `CUMULATIVE_GROWTH_LIMIT_BREACH`, `QUOTE_ABOVE_VALUATION`), then
    `formula_reconciliation.status == "ok"`.
 4. Ask the PQS to value disputed changes (Consultant pack, `variation-and-final-account`) before approval.
@@ -620,7 +635,13 @@ certificate workbook whose live formulas are recalculated in LibreOffice and rec
 ## Required Facts (Contract Data / Particular Conditions, never assumed)
 
 Read `references/ipc-rules-guide.md` first.
-1. `rounding.minor_unit_decimals` and `rounding.mode` of the contract currency; `contract.original_contract_sum`.
+1. `rounding.minor_unit_decimals` and `rounding.mode` of the contract currency; `contract.original_contract_sum`. Rounding
+   stages, each `round` or `carry_unrounded`: `rounding.line_amounts` (each quantity x rate line), `rounding.percentage_amounts`
+   (retention, materials, advance recovery) and, when either carries, `rounding.subtotals` (lines D1..D4). Printed lines D,
+   E, F, G3 and I are always amounts in the currency unit.
+   Rounding mode and stages, retention rate / basis / limit and the advance rule are rule-type Facts: cite the clause that
+   states them in words (or add a `quote`), or ask. A locator that points only at a certificate line or a printed figure
+   is refused: a rule reverse-engineered from printed figures is not a document fact.
 2. Retention `rate_pct`, `basis` (`incremental` or `cumulative`), `limit.type` (`none`, `fixed_amount`,
    `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum`) and `limit.value`; `previous_retention_held` for the
    incremental basis; `materials_rate_pct` and `previous_materials_value` when materials on site are valued; releases.
@@ -629,6 +650,11 @@ Read `references/ipc-rules-guide.md` first.
 4. `vat`: `not_applied` or `rate_pct`. `overrun_alert_pct`: the Engineer's quantity-overrun alert level or `not_applied`.
 5. `previous_certificates_total`, taken from the last issued certificate. Other additions state `retainable` true/false;
    materials on site state `eligible_pct`.
+6. When the previous certificate is in the pack, add `previous_certificate` (`net_cumulative_certified`, optional
+   `retention_held`, `retainable_value`, `advance_recovered_to_date`, and its `source`) and/or `previous_payments` (list of
+   cited payments). A mismatch with this certificate's "less previous" figures is a DOCUMENT_CONFLICT question showing both
+   cited values (often a certificate between them is missing). Once the Engineer rules, record the ruling as an engineer
+   Fact on this certificate's figure; the mismatch is then reported in `previous_certificate_checks`.
 
 ## Workflow
 
@@ -725,9 +751,19 @@ front-loading, unbalanced and abnormally low rates. Read `references/evaluation-
 
 ## Required Facts (cite the Instructions to Bidders or the Engineer)
 
-- `rounding.*`, `extension_rounding` (`line` or `total_only`, as the tender's own sheets show), `provisional_sum_total`.
-- `arithmetic_correction_rule` (`unit_rate_governs` or `amount_governs`) when stated extensions are entered as
-  `submitted_amounts`. Each correction is logged in `item_corrections`.
+- `rounding.*` with the stages `rounding.line_amounts`, and, when a percentage item or a discount exists,
+  `rounding.subtotals` and `rounding.percentage_amounts` (each `round` or `carry_unrounded`); `extension_rounding` (`line`
+  = all stages round, `total_only` = none) is a cited shorthand for stages not given one by one. Every rounding fact is a
+  rule: cite the words that state it, or ask. Never deduce it from how the tender's printed totals came out.
+- `provisional_sum_total`.
+- `arithmetic_correction_rule` (`unit_rate_governs`, `amount_governs`, or `error_is_major_deviation` where the ITT says
+  the read-out sum is final and an arithmetic error makes the bid non-responsive) is asked, DECISIVE, only when a stated
+  amount differs from rate x quantity. Each correction is logged in `item_corrections`.
+- Words versus figures: enter the tender sum in words as `total_in_words` (`{"text", "minor_unit_words": ["cents"]}`)
+  beside `opening_readout_total`, and rates / amounts in words as `submitted_rates_in_words` / `submitted_amounts_in_words`.
+  The engine reads the words exactly (English or Arabic). A difference asks `words_figures_rule` (`words_govern` or
+  `figures_govern`, DECISIVE, cited from the ITB) before anything else; a phrase it cannot read asks for the Engineer's
+  `reading`. Never transcribe words as a number yourself.
 - `unbalanced_reference` (`pte` or `median_of_bidders`); `unbalanced_rate_ratio_limit`, `unbalanced_low_ratio_limit`,
   `frontload_share_delta_limit_pct` and `abnormally_low_pct_of_pte`, each a sourced number or `not_applied`. A test that
   is `not_applied` is reported as not tested, never as passed. `early_stage_item_ids` when the front-loading test applies.
@@ -743,7 +779,8 @@ front-loading, unbalanced and abnormally low rates. Read `references/evaluation-
    `front_loading_flagged`, `unbalanced_check_applied`), `tie_for_lowest`, `item_corrections`, `provenance` and
    `formula_reconciliation.status`.
 4. Bids with unpriced items are `INCOMPLETE_UNPRICED_ITEMS`, listed in `incomplete_bidders_not_rankable`, and never returned
-   as `lowest_corrected_bidder`.
+   as `lowest_corrected_bidder`. Under `error_is_major_deviation` a bid with an arithmetic error is
+   `NON_RESPONSIVE_ARITHMETIC_ERROR` and listed in `non_responsive_bidders`.
 
 === consultant/skills/variation-and-final-account/SKILL.md ===
 ---
@@ -1721,7 +1758,7 @@ Reads the Main Contractor's inquiry exactly as received (any workbook layout, or
    - Excel: you get the sheet X-ray (headers, sample rows, merged cells).
    - PDF: you get each detected table per page, its first three header rows, and a `single_glyph_inventory` (for example a ticked box glyph versus an empty box glyph).
 2. **Agent Brain, Schema Synthesis.** Read the probe in the document's own language and write an `RfqAuditContract` JSON:
-   - `pricing.sheets[]`: `sheet_name`, `first_data_row`, `last_data_row`, `columns` (`id_col`, `description_col`, `unit_col`, `qty_col`, `rate_col` or `supply_rate_col` + `install_rate_col`, `amount_col`).
+   - `pricing.sheets[]`: `sheet_name`, `first_data_row`, `last_data_row`, `columns` (`id_col`, `description_col`, `unit_col`, `qty_col`, `rate_col` or `supply_rate_col` + `install_rate_col`, `amount_col`). A column is a 1-based number (`5`) or an Excel letter (`"E"`, `"AA"`); anything else stops with exit 4 naming the key.
    - `pricing.lump_sum_qty_tokens` (the literal quantity words the document uses for a lump sum, for example `Item`), `pricing.blank_qty_kind` (what a blank or zero quantity means in this RFQ, from its preamble; omit it if the RFQ does not say) and `pricing.row_kind_overrides` for `PROVISIONAL_SUM`, `PERCENTAGE_ADJUSTMENT`, `DAYWORK`, `RATE_ONLY`, `EXCLUDED` lines you identified from the text. A row the contract cannot classify is reported as `UNCLASSIFIED`, never guessed.
    - `attendance.kind` is one of:
      - `xlsx_allocation_text`: `sheet_name`, `first_data_row` (or `header_cell_values` that match exactly one row; several matches stop with exit 4), `allocation_value_map` (exact cell text to party, for example `"By Others": "MAIN_CONTRACTOR"`).
@@ -1741,6 +1778,7 @@ Reads the Main Contractor's inquiry exactly as received (any workbook layout, or
 - `attendance.rows_read_as_section_headings`: rows the script read as headings (full-width merged rows, or rows with no tick box and no description). Check each one is a real heading and not a lost obligation.
 - `attendance.conflicting_multiple_allocation` and `attendance.unmapped_allocation_text`: the document contradicts itself or uses wording outside your map.
 - `attendance.numbering_anomalies`: missing or repeated item numbers (for example a jump from 12 to 25) that may hide deleted obligations.
+- `hidden_structure` (probe and audit), `pricing.hidden_pricing_rows` and `attendance.hidden_rows`: rows, sheets and columns the Main Contractor has hidden. A hidden priced row is never silently priced or skipped; ask whether it is in scope (the quotation builder asks `include_hidden_rows`).
 - `pricing.unclassified_items`, `pricing.rate_only_items`, `pricing.lump_sum_items`, `pricing.prefilled_by_main_contractor`, `pricing.rate_cells_with_formulas`, and `diagnostics.duplicate_item_codes_within_sheet`.
 - Every finding carries a citation such as `[RFQ.pdf - Page 7 - Item 29]` or `[RFQ.xlsx - Sheet Bill2 - Row 14]`.
 
@@ -1768,9 +1806,9 @@ Every value is a Fact: `{"value", "source"}` with a document source (`file`, `lo
 
 ## Inputs: `PaymentApplicationContract` JSON
 
-- `rounding.decimals` and `rounding.mode` (`ROUND_HALF_UP`, `ROUND_DOWN`, `ROUND_UP`), applied to every line amount and mirrored by `ROUND`, `ROUNDDOWN` or `ROUNDUP` in the workbook.
+- `rounding.decimals` and `rounding.mode` (`ROUND_HALF_UP`, `ROUND_DOWN`, `ROUND_UP`), mirrored by `ROUND`, `ROUNDDOWN` or `ROUNDUP` in the workbook, and the stages `rounding.line_amounts` and `rounding.percentage_amounts` (`round` or `carry_unrounded`: is each line / each percentage amount rounded where it is computed?). Mode and stages are rules: cite the subcontract words, or ask; never deduce them from a printed figure. The gross valuation, retention held and amount due are always amounts in the currency unit.
 - `application_no` (a label), and the Facts `application_date`, `subcontract_sum`, `previously_certified_net`, `vat_pct`.
-- `measured_work[]`: `line_key`, `description`, `unit`, `rate` with `contract_qty` and `cum_qty`, or `contract_amount` with `cum_pct` for lump sums. Over-measure (cum qty above contract qty) is flagged, not hidden.
+- `measured_work[]`: `line_key`, `description`, `unit`, `rate` with `contract_qty` and `cum_qty`, or `contract_amount` with `cum_pct` for lump sums. Over-measure (cum qty above contract qty) is flagged, not hidden. A line not yet measured is entered without `cum_qty` / `cum_pct` (optionally `"measurement_status": "NOT_YET_MEASURED"`): the script asks for exactly that line's measurement.
 - `variations[]` with `value`, `cum_pct` and `status`, plus `include_variation_statuses`. Excluded variations are reported as value at risk.
 - `dayworks[]` (`value`), `materials_on_site[]` (`delivered_to_site`, `incorporated`, `invoice_value`) with `mos_pct_allowed`.
 - `retention`: `pct`, `applies_to` (subset of `MEASURED`, `VARIATIONS`, `DAYWORKS`, `MATERIALS_ON_SITE`), `limit_basis` (`PCT_OF_SUBCONTRACT_SUM`, `AMOUNT`, `LESSER_OF_PCT_AND_AMOUNT` or `NO_LIMIT`) with its limit, and `release_pct`.
@@ -1783,7 +1821,7 @@ Every value is a Fact: `{"value", "source"}` with a document source (`file`, `lo
 
 1. Take rates from the priced RFQ produced by `../trade-quotation-builder/SKILL.md` and terms from the confirmed register of `../subcontract-terms-risk-review/SKILL.md`, citing the clause for each.
 2. Run `scripts/build_payment_application.py --config-json <application.json> --out Payment_Application_No_<n>.xlsx`.
-3. Exit 3 with `status: NEEDS_ENGINEER`: first look for the fact in the subcontract and cite it; only if it is not written there, ask the Engineer `ask_now` (one question), record the answer and re-run. Exit 3 without an envelope is a gate (for example a date that cannot be read). Exit 5 means the LibreOffice recalculation of the workbook disagreed with the Decimal engine; do not issue.
+3. Exit 3 with `status: NEEDS_ENGINEER`: first look for the fact in the subcontract and cite it; only if it is not written there, ask the Engineer `ask_now` (one question), record the answer and re-run. Every exit 3 prints the envelope, including a record that cannot be read as written (for example a date that is not YYYY-MM-DD). Exit 5 means the LibreOffice recalculation of the workbook disagreed with the Decimal engine; do not issue.
 4. Present `totals.amount_due_excl_vat`, `totals.amount_due_incl_vat`, `timeline.due_date`, `timeline.final_date_for_payment`, `timeline.pay_less_notice_deadline` and the `exposure` block (`amount_due_exposed` under a conditional payment clause, `retention_held_exposed`, `unagreed_variations_not_applied`, `disputed_contra_charges_not_deducted`), with the `provenance` ledger and any `warnings`.
 
 Sheets: `Measured_Work`, `Variations`, `Dayworks`, `Materials_On_Site`, `Contra_Charges`, `Summary`, `Payment_Timeline`, `Provenance`. All totals are Excel formulas so the Main Contractor's QS can audit them.
@@ -1821,6 +1859,11 @@ Segments a subcontract document into numbered clauses using its own numbering la
 3. **Pass 2, Register.** Run `scripts/review_subcontract_terms.py --input <file> --schema-json <taxonomy.json> --out-xlsx Subcontract_Risk_Register.xlsx`.
    - Without a contract, or without `clause_id_pattern`, the script exits with code 4 (`AGENT_SCHEMA_REQUIRED`).
    - Every row has `review_status` `PROPOSED_FOR_ENGINEER_REVIEW` until an `engineer_review[]` entry decides it: `{"topic", "clause" ("-" for NO_MATCH), "value": "CONFIRMED" | "REJECTED", "source": {"type": "engineer", ...}}`. A review with a document source is refused (exit 3): the decision is the Engineer's.
+
+## Words, figures and the preamble
+
+- Text before the first clause label (title block, drafting notes) is reviewed as clause `PREAMBLE`; a bracketed figure after number words ("five (10) business days") stays in its clause even when it wraps to the next line.
+- Every "words (figures)" pair is read exactly (English or Arabic). A pair that disagrees is a DOCUMENT_CONFLICT question (exit 3) showing both cited readings. Resolve it with the contract's own rule as `words_figures_rule` (`words_govern` / `figures_govern`, cited to its clause) or with an Engineer ruling in `words_figures_rulings[]` (`{"clause", "words", "figures", "value", "source"}`). Ask the Main Contractor to correct the clause; never pick a reading yourself. `words_figures.discrepancies` lists every pair and how it was resolved.
 
 ## Reviewing the Result
 
@@ -1893,6 +1936,7 @@ Every value that changes a rate or a total is a Fact: `{"value": ..., "source": 
   - exactly one of `markup_pct` (sell = cost x (1 + m)) or `gross_margin_pct` (sell = cost / (1 - m)). A 20% gross margin is a 25% markup; never treat one as the other.
   - `rates_tax_basis`: `EXCLUSIVE` or `INCLUSIVE`, cited from the RFQ preamble or confirmed. The RFQ layout is never taken as the answer; the script shows its header cells as evidence to cite. `vat_pct` when `INCLUSIVE`.
   - `rounding.decimals` and `rounding.mode` (`ROUND_HALF_UP`, `ROUND_DOWN` or `ROUND_UP`).
+  - `include_hidden_rows` only when the RFQ has hidden priced rows (asked by the script).
   - `items[]`: `line_key` (or `master_boq_id`), `supply_dry_cost`, `install_dry_cost`, optional `proposed_brand`, and one line-level `source` (the build-up or supplier quote) that covers the plain values on that line. A 0 dry cost must be stated, for example free-issue material.
   - `percentage_adjustments[]`: `line_key`, `pct` and `applies_to` (provisional sum line keys) for lines such as "allow for profit and attendance on the above sum".
   - `provisional_sums[]`: `line_key`, `amount` only when the RFQ computes the sum by formula or leaves it blank. Provisional sums are carried unchanged and never marked up.
@@ -1903,8 +1947,8 @@ Every value that changes a rate or a total is a Fact: `{"value": ..., "source": 
 2. Run `scripts/fill_subcontractor_rfq.py --rfq-in <Unpriced_RFQ.xlsx> --quote-json <quote.json> --schema-json <contract.json> --out Priced_Subcontractor_RFQ.xlsx`.
 3. Read the result:
    - Exit 3 with `status: NEEDS_ENGINEER`: first look for the fact in the tender documents and cite it. If it is not written there, ask the Engineer `ask_now` only (one question, in their language), record the answer as an engineer Fact, and re-run.
-   - Exit 3 without an envelope: a gate failed (unknown line key, formula in a rate cell, a MEASURED row with no quantity). Fix the input; never patch the workbook by hand.
-   - Exit 4: the RFQ layout needs a contract (probe first).
+   - Every human-decision stop is an envelope: no quote lines, both markup and margin, an unquoted RFQ line, a quote line the RFQ does not hold, a Main Contractor formula in a rate cell, a percentage line with unknown targets, a MEASURED row with no quantity, and rows the Main Contractor has HIDDEN (`include_hidden_rows`, true or false, from the Main Contractor's answer or the RFQ instructions). Never patch the workbook by hand.
+   - Exit 4 (`AGENT_SCHEMA_REQUIRED` JSON): the RFQ layout needs a contract, or a contract column is neither a number nor an Excel letter (probe first).
    - Exit 5: LibreOffice recalculation disagrees with the Decimal engine. Do not submit.
 4. `formula_verification.status` must be `ok`. Quote `total_quotation_excl_tax`, or `total_quotation_incl_tax` with `total_quotation_excl_tax_equivalent`. Attach the `provenance` ledger (also the `Provenance` sheet).
 5. Report `rate_only_items_priced_not_extended` separately: these rates carry no quantity and are invisible in the total.

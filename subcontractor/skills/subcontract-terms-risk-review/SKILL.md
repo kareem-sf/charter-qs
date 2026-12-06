@@ -31,6 +31,11 @@ Segments a subcontract document into numbered clauses using its own numbering la
    - Without a contract, or without `clause_id_pattern`, the script exits with code 4 (`AGENT_SCHEMA_REQUIRED`).
    - Every row has `review_status` `PROPOSED_FOR_ENGINEER_REVIEW` until an `engineer_review[]` entry decides it: `{"topic", "clause" ("-" for NO_MATCH), "value": "CONFIRMED" | "REJECTED", "source": {"type": "engineer", ...}}`. A review with a document source is refused (exit 3): the decision is the Engineer's.
 
+## Words, figures and the preamble
+
+- Text before the first clause label (title block, drafting notes) is reviewed as clause `PREAMBLE`; a bracketed figure after number words ("five (10) business days") stays in its clause even when it wraps to the next line.
+- Every "words (figures)" pair is read exactly (English or Arabic). A pair that disagrees is a DOCUMENT_CONFLICT question (exit 3) showing both cited readings. Resolve it with the contract's own rule as `words_figures_rule` (`words_govern` / `figures_govern`, cited to its clause) or with an Engineer ruling in `words_figures_rulings[]` (`{"clause", "words", "figures", "value", "source"}`). Ask the Main Contractor to correct the clause; never pick a reading yourself. `words_figures.discrepancies` lists every pair and how it was resolved.
+
 ## Reviewing the Result
 
 - Re-run the probe and fix the contract if a hit lands on the wrong clause. Common causes are a wrong label margin on a two-column page, an ignore pattern that removed real clause labels, or a running line that was not stripped.

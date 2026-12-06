@@ -28,7 +28,13 @@ certificate workbook whose live formulas are recalculated in LibreOffice and rec
 ## Required Facts (Contract Data / Particular Conditions, never assumed)
 
 Read `references/ipc-rules-guide.md` first.
-1. `rounding.minor_unit_decimals` and `rounding.mode` of the contract currency; `contract.original_contract_sum`.
+1. `rounding.minor_unit_decimals` and `rounding.mode` of the contract currency; `contract.original_contract_sum`. Rounding
+   stages, each `round` or `carry_unrounded`: `rounding.line_amounts` (each quantity x rate line), `rounding.percentage_amounts`
+   (retention, materials, advance recovery) and, when either carries, `rounding.subtotals` (lines D1..D4). Printed lines D,
+   E, F, G3 and I are always amounts in the currency unit.
+   Rounding mode and stages, retention rate / basis / limit and the advance rule are rule-type Facts: cite the clause that
+   states them in words (or add a `quote`), or ask. A locator that points only at a certificate line or a printed figure
+   is refused: a rule reverse-engineered from printed figures is not a document fact.
 2. Retention `rate_pct`, `basis` (`incremental` or `cumulative`), `limit.type` (`none`, `fixed_amount`,
    `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum`) and `limit.value`; `previous_retention_held` for the
    incremental basis; `materials_rate_pct` and `previous_materials_value` when materials on site are valued; releases.
@@ -37,6 +43,11 @@ Read `references/ipc-rules-guide.md` first.
 4. `vat`: `not_applied` or `rate_pct`. `overrun_alert_pct`: the Engineer's quantity-overrun alert level or `not_applied`.
 5. `previous_certificates_total`, taken from the last issued certificate. Other additions state `retainable` true/false;
    materials on site state `eligible_pct`.
+6. When the previous certificate is in the pack, add `previous_certificate` (`net_cumulative_certified`, optional
+   `retention_held`, `retainable_value`, `advance_recovered_to_date`, and its `source`) and/or `previous_payments` (list of
+   cited payments). A mismatch with this certificate's "less previous" figures is a DOCUMENT_CONFLICT question showing both
+   cited values (often a certificate between them is missing). Once the Engineer rules, record the ruling as an engineer
+   Fact on this certificate's figure; the mismatch is then reported in `previous_certificate_checks`.
 
 ## Workflow
 

@@ -776,11 +776,13 @@ def test_pqs_auditor_strips_veryhidden_and_hardcoded_pte_amounts_preserving_form
 
 def test_tender_evaluation_rejects_bad_discount_and_marks_incomplete_unranked(tmp_path: Path) -> None:
     na = _fact("not_applied", _ENG)
+    # Rule-type facts cite the words of the rule (a clause), never just a form or a printed figure.
+    rule = {"type": "document", "file": "Tender_Docs.pdf", "locator": "Instructions to Tenderers, Clause 31.3"}
     base_cfg = {
-        "rounding": {"minor_unit_decimals": _fact(2), "mode": _fact("half_up")},
-        "extension_rounding": _fact("line"),
+        "rounding": {"minor_unit_decimals": _fact(2), "mode": _fact("half_up", rule)},
+        "extension_rounding": _fact("line", rule),
         "provisional_sum_total": _fact("1000"),
-        "unbalanced_reference": _fact("pte"),
+        "unbalanced_reference": _fact("pte", rule),
         "unbalanced_rate_ratio_limit": na,
         "unbalanced_low_ratio_limit": na,
         "frontload_share_delta_limit_pct": na,

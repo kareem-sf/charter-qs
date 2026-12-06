@@ -291,7 +291,9 @@ def _pay_cfg() -> dict:
         "application_no": 2, "application_date": _eng("2026-03-31", "What is the application date?"),
         "subcontract_sum": _sc("100000.00", "Page 1, Article 2"),
         "rounding": {"decimals": _sc(2, "Page 9, Clause 14.2 (amounts to the cent)"),
-                     "mode": _eng("ROUND_HALF_UP", "How is each line amount rounded?")},
+                     "mode": _eng("ROUND_HALF_UP", "How is each line amount rounded?"),
+                     "line_amounts": _eng("round", "Is each line amount rounded to the cent?"),
+                     "percentage_amounts": _eng("round", "Is each percentage amount rounded to the cent?")},
         "measured_work": [
             {"line_key": "1", "description": "Trunking", "unit": "m", "contract_qty": "100", "rate": "250.00", "cum_qty": "60", "source": meas},
             {"line_key": "2", "description": "Prelims", "unit": "Item", "contract_amount": "15000.00", "cum_pct": "33.33", "source": meas},

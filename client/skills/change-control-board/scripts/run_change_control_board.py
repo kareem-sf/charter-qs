@@ -8,6 +8,20 @@
 Processes the change-request register in decision order, draws approved changes against the employer's contingency,
 tests every approval against the cited delegation-of-authority matrix, flags split approvals, pending exposure and
 cumulative growth limits, and writes a live-formula register reconciled in LibreOffice against the Decimal engine.
+
+Delegation of authority is read as cited facts, two ways:
+- authority ceilings (each role's `max_single_change`, "X or less shall be approved by ..."): the lowest role whose
+  ceiling covers the value is required, a higher role may approve;
+- value bands (any role states `min_single_change`, "between 15,000 and 50,000"): a change must fall in exactly one
+  band. A value in a GAP between bands, or in an OVERLAP of bands held by different roles, is a DOCUMENT_CONFLICT
+  question that shows the cited bands; the engine never picks. A value exactly on a band edge needs the band's
+  `min_inclusive` / `max_inclusive` (the words "or less", "exceeding", "between") and is asked when not stated.
+  The Engineer's ruling is recorded on the change as `required_authority_ruling` {"value": role, "source": ...}.
+Every band and escalation rule is a rule-type record: it must cite the words of the policy (clause locator or
+`quote`), never a figure on a log. Scope escalations (`material_scope_change`, `out_of_project_scope`) need a cited
+`scope_classification` on every live change; out-of-project-scope work is flagged even when approved. A sourced
+`near_limit_band_pct` (or a sourced `not_applied`) flags approvals just under the approver's limit and groups of
+them sharing a scope reference or approval date as possible split changes.
 """
 
 from __future__ import annotations
@@ -24,8 +38,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_contract_ledger import (  # noqa: E402
-    NOT_APPLIED, FactBook, add_provenance_sheet, ask, check_source, dec, gap, load_config, money_from_facts, reconcile_formulas,
-    rule_or_not_applied, run_engine, source_text,
+    NOT_APPLIED, FactBook, NeedsEngineer, add_provenance_sheet, ask, check_rule_record, check_source, conflict, dec, gap, get_rule,
+    load_config, money_from_facts, reconcile_formulas, rule_or_not_applied, run_engine, source_text,
 )
 from qs_excel_engine import FILL_ALERT, FILL_NAVY, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx  # noqa: E402
 
@@ -33,6 +47,9 @@ ZERO = Decimal("0")
 HUNDRED = Decimal("100")
 STATUSES = {"APPROVED", "PENDING", "REJECTED", "WITHDRAWN"}
 BOARD = "ABOVE_DELEGATED_LIMITS"
+CONDITIONS = ("changes_completion_date", "cumulative_exceeds_contingency", "material_scope_change", "out_of_project_scope")
+SCOPE_CLASSES = ["material_scope_change", "out_of_project_scope", "within_scope"]
+SCOPE_ACTIONS = ("separately_procured",)
 
 
 def _hdr(ws: Any, headers: list[str]) -> None:
@@ -67,8 +84,17 @@ def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
         fb.missing.append(gap("delegated_authority", "is empty", "Which roles may approve change orders, and up to what single-change limit (from the delegation-of-authority policy)?",
                               "ما الأدوار المخولة باعتماد الأوامر التغييرية وما الحد الأقصى لكل أمر (من سياسة تفويض الصلاحيات)؟").missing[0])
     for i, d in enumerate(doa or []):
-        check_source(fb, f"delegated_authority[{d.get('role', i)}].source", d.get("source"), f"Where is the approval limit of role {d.get('role', i)} written?",
-                     f"أين ورد حد اعتماد الدور {d.get('role', i)}؟")
+        role = d.get("role", i)
+        if check_source(fb, f"delegated_authority[{role}].source", d.get("source"), f"Where is the approval limit of role {role} written?",
+                        f"أين ورد حد اعتماد الدور {role}؟"):
+            check_rule_record(fb, f"delegated_authority[{role}].source", d.get("source"), ask(
+                f"delegated_authority[{role}].source", f"Which clause of the delegation policy states the approval band of role {role} (quote its words)?",
+                f"ما بند سياسة التفويض الذي ينص على حدود اعتماد الدور {role} (اقتبس نصه)؟", "an approval band is a rule", impact="DECISIVE"))
+        for k in ("min_inclusive", "max_inclusive"):
+            if k in d and not isinstance(d[k], bool):
+                fb.missing.append(gap(f"delegated_authority[{role}].{k}", "must be true or false",
+                                      f"Does the policy's band for {role} include its {'lower' if k.startswith('min') else 'upper'} limit itself ('or less' / 'not less than' = yes; 'below' / 'exceeding' = no)?",
+                                      f"هل يشمل نطاق الدور {role} الحد {'الأدنى' if k.startswith('min') else 'الأعلى'} نفسه؟", impact="DECISIVE").missing[0])
         if not d.get("unlimited") and d.get("max_single_change") is None:
             fb.missing.append(gap(f"delegated_authority[{d.get('role', i)}].max_single_change", "is not stated",
                                   f"What is the maximum single change role {d.get('role', i)} may approve (or is it unlimited)?",
@@ -78,17 +104,50 @@ def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
                               "Does the policy escalate a change to a higher authority, for example when cumulative changes exceed the contingency or when the completion date changes?",
                               "هل تنص السياسة على رفع الاعتماد لسلطة أعلى، مثلا عند تجاوز مجموع التغييرات للاحتياطي أو عند تغيير تاريخ الإنجاز؟").missing[0])
     for i, e in enumerate(cfg.get("escalation_rules") or []):
-        check_source(fb, f"escalation_rules[{i}].source", e.get("source"), "Where is this escalation rule written?", "أين وردت قاعدة رفع الاعتماد هذه؟")
-    time_rule = any(str(e.get("condition")) == "changes_completion_date" for e in cfg.get("escalation_rules") or [])
+        if check_source(fb, f"escalation_rules[{i}].source", e.get("source"), "Where is this escalation rule written?", "أين وردت قاعدة رفع الاعتماد هذه؟"):
+            check_rule_record(fb, f"escalation_rules[{i}].source", e.get("source"), ask(
+                f"escalation_rules[{i}].source", "Which clause of the policy states this escalation rule (quote its words)?",
+                "ما بند السياسة الذي ينص على قاعدة رفع الاعتماد هذه (اقتبس نصه)؟", "an escalation is a rule", impact="DECISIVE"))
+    conds = {str(e.get("condition")) for e in cfg.get("escalation_rules") or []}
+    time_rule = "changes_completion_date" in conds
+    scope_rule = bool(conds & {"material_scope_change", "out_of_project_scope"})
+    f["near_limit"] = rule_or_not_applied(fb, "near_limit_band_pct", ask(
+        "near_limit_band_pct", "Within what percentage below an approver's limit should an approval be reviewed as possibly split to avoid a "
+        "higher approval (the policy's anti-splitting rule gives no figure, so cite a figure or confirm none applies)?",
+        "ضمن أي نسبة أقل من حد صلاحية المعتمد تراجع الموافقة كاحتمال تجزئة لتجنب اعتماد أعلى (اذكر النسبة أو أكد عدم تطبيقها)؟",
+        "decides near-limit split flags"), kind="percent")
     for i, cr in enumerate(cfg.get("change_requests") or []):
         cid = cr.get("id", i)
         check_source(fb, f"change_requests[{cid}].source", cr.get("source"), f"Where is change request {cid} recorded (log, pay application, minutes)?",
                      f"أين ورد طلب التغيير {cid} (السجل، طلب الدفع، المحضر)؟")
+        live = str(cr.get("status") or "").upper() in ("APPROVED", "PENDING")
+        if (scope_rule and live) or cr.get("scope_classification") is not None:
+            sub = FactBook({"s": cr.get("scope_classification")})
+            sub.get("s", ask(f"change_requests[{cid}].scope_classification",
+                             f"Does change request {cid} materially change the project scope, or acquire work / fixtures outside the original "
+                             "contract (out of project scope), or is it within scope? Cite the change justification or confirm.",
+                             f"هل يغير طلب التغيير {cid} نطاق المشروع جوهريا، أم يضيف أعمالا خارج نطاق العقد الأصلي، أم هو ضمن النطاق؟ اذكر المرجع أو أكد.",
+                             "a scope escalation decides who must approve", impact="DECISIVE"), kind="enum", choices=SCOPE_CLASSES)
+            for m in sub.missing:
+                fb.missing.append(m)
+            fb.used.extend({**u, "field": f"change_requests[{cid}].scope_classification"} for u in sub.used)
+        if cr.get("required_authority_ruling") is not None:
+            sub = FactBook({"r": cr.get("required_authority_ruling")})
+            sub.get("r", ask(f"change_requests[{cid}].required_authority_ruling", f"Which role must approve change request {cid}?",
+                             f"من الدور الذي يجب أن يعتمد طلب التغيير {cid}؟", impact="DECISIVE"), kind="text")
+            fb.missing.extend(sub.missing)
+            fb.used.extend({**u, "field": f"change_requests[{cid}].required_authority_ruling"} for u in sub.used)
         if time_rule and cr.get("time_impact_days") is None:
             fb.missing.append(gap(f"change_requests[{cid}].time_impact_days", "is not stated although completion-date changes escalate approval",
                                   f"Does change request {cid} change the completion date? Give the days (0 if none).",
                                   f"هل يغير طلب التغيير {cid} تاريخ الإنجاز؟ اذكر عدد الأيام (0 إن لم يغير).").missing[0])
     return fb, f
+
+
+def _band_txt(d: dict[str, Any]) -> str:
+    lo = "" if d["min"] is None else f"{'>=' if d['min_inc'] is True else '>' if d['min_inc'] is False else 'from'} {d['min']}"
+    hi = "unlimited" if d["limit"] is None else f"{'<=' if d['max_inc'] is True else '<' if d['max_inc'] is False else 'to'} {d['limit']}"
+    return f"[{(lo + ' ' if lo else '') + hi}] {d['source']}"
 
 
 def run(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
@@ -107,32 +166,108 @@ def run(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     for d in cfg.get("delegated_authority") or []:
         unlimited = bool(d.get("unlimited"))
         lim = None if unlimited else dec(d.get("max_single_change"), f"delegated_authority.{d.get('role')}.max_single_change", allow_negative=False)
-        doa.append({"role": str(d.get("role")), "limit": lim, "source": source_text(d.get("source"))})
+        lo = dec(d.get("min_single_change"), f"delegated_authority.{d.get('role')}.min_single_change", allow_negative=False, required=False)
+        doa.append({"role": str(d.get("role")), "limit": lim, "min": lo, "min_inc": d.get("min_inclusive"), "max_inc": d.get("max_inclusive"),
+                    "source": source_text(d.get("source")), "raw_source": d.get("source")})
     doa.sort(key=lambda r: (r["limit"] is None, r["limit"] or ZERO))
+    band_mode = any(d["min"] is not None for d in doa)
     rank = {d["role"]: i for i, d in enumerate(doa)}
     doa_by_role = {d["role"]: d for d in doa}
     growth_limit = None if facts["growth_limit"] == NOT_APPLIED else facts["growth_limit"]
+    near_pct = None if facts["near_limit"] == NOT_APPLIED else facts["near_limit"]
     escalations = []
     for e in cfg.get("escalation_rules") or []:
         cond = str(e.get("condition") or "")
-        if cond not in ("cumulative_exceeds_contingency", "changes_completion_date"):
-            raise gap("escalation_rules[].condition", f"is not a supported condition ({cond!r})",
-                      "Which escalation does the policy state: cumulative changes above the contingency, or a change to the completion date?",
-                      "ما قاعدة رفع الاعتماد في السياسة: تجاوز مجموع التغييرات للاحتياطي، أم تغيير تاريخ الإنجاز؟")
-        if str(e.get("role")) not in rank:
+        if cond not in CONDITIONS:
+            raise gap("escalation_rules[].condition", f"is not a supported condition ({cond!r}; supported {list(CONDITIONS)})",
+                      "Which escalation does the policy state: cumulative changes above the contingency, a change to the completion date, a material "
+                      "change of scope, or work outside the project scope?",
+                      "ما قاعدة رفع الاعتماد في السياسة: تجاوز مجموع التغييرات للاحتياطي، أم تغيير تاريخ الإنجاز، أم تغيير جوهري في النطاق، أم أعمال خارج نطاق المشروع؟")
+        action = str(e.get("action") or "")
+        if action and action not in SCOPE_ACTIONS:
+            raise gap(f"escalation_rules[{cond}].action", f"is not a supported action ({action!r})",
+                      f"What does the policy require for '{cond}': approval by a named role, or separate procurement?",
+                      f"ماذا تشترط السياسة في حالة '{cond}': اعتماد دور محدد، أم طرح منفصل؟")
+        if not action and str(e.get("role")) not in rank:
             raise gap(f"escalation_rules[{cond}].role", f"'{e.get('role')}' is not in delegated_authority",
                       f"Which delegated-authority role receives the '{cond}' escalation?", f"ما الدور المفوض الذي يرفع إليه الاعتماد في حالة '{cond}'؟")
         if cond == "cumulative_exceeds_contingency" and cont_amt is None:
             raise gap("contingency.basis", "is 'not_applied' but an escalation rule depends on the contingency",
                       "The policy escalates when changes exceed the contingency, but no contingency is recorded. What contingency was approved?",
                       "تنص السياسة على رفع الاعتماد عند تجاوز الاحتياطي، لكن لا يوجد احتياطي مسجل. ما الاحتياطي المعتمد؟")
-        escalations.append({"condition": cond, "role": str(e.get("role")), "source": source_text(e.get("source"))})
+        escalations.append({"condition": cond, "role": None if action else str(e.get("role")), "action": action or None,
+                            "source": source_text(e.get("source"))})
 
-    def required_role(amount: Decimal) -> str:
-        for d in doa:
-            if d["limit"] is None or abs(amount) <= d["limit"]:
-                return d["role"]
-        return BOARD
+    questions: list[dict[str, Any]] = []
+
+    def _opt(d: dict[str, Any]) -> dict[str, Any]:
+        return {"value": d["role"], "source": d["raw_source"], "band": _band_txt(d)}
+
+    def _edge(d: dict[str, Any], key: str, cid: str, amount: Decimal) -> None:
+        side = "lower" if key == "min_inc" else "upper"
+        questions.append({"field": f"delegated_authority[{d['role']}].{'min_inclusive' if key == 'min_inc' else 'max_inclusive'}",
+                          "reason": f"change {cid} ({amount}) sits exactly on the {side} edge of the band of {d['role']} {_band_txt(d)} and the policy "
+                                    "wording recorded does not say whether the edge is included",
+                          "question": ask(f"delegated_authority[{d['role']}].{'min_inclusive' if key == 'min_inc' else 'max_inclusive'}",
+                                         f"Change {cid} is exactly {amount}, the {side} limit of the band of {d['role']} {_band_txt(d)}. Does that band "
+                                         f"include {amount} itself (for example 'or less', 'not less than', 'between ... and ... inclusive') or not "
+                                         "('below', 'exceeding')? Cite the policy words.",
+                                         f"طلب التغيير {cid} قيمته {amount} وهي الحد {'الأدنى' if side == 'lower' else 'الأعلى'} لنطاق {d['role']}. هل يشمل النطاق "
+                                         "هذه القيمة نفسها؟ اذكر نص السياسة.", "the band edge decides who must approve",
+                                         [_opt(d)], impact="DECISIVE").as_dict()})
+
+    def _covers(d: dict[str, Any], v: Decimal, cid: str) -> bool | None:
+        if d["min"] is not None:
+            if v < d["min"]:
+                return False
+            if v == d["min"]:
+                if not isinstance(d["min_inc"], bool):
+                    _edge(d, "min_inc", cid, v)
+                    return None
+                if not d["min_inc"]:
+                    return False
+        if d["limit"] is not None:
+            if v > d["limit"]:
+                return False
+            if v == d["limit"]:
+                if not isinstance(d["max_inc"], bool):
+                    _edge(d, "max_inc", cid, v)
+                    return None
+                if not d["max_inc"]:
+                    return False
+        return True
+
+    def required_role(amount: Decimal, cid: str, ruling: str | None) -> str | None:
+        v = abs(amount)
+        if ruling:
+            if ruling not in rank and ruling != BOARD:
+                raise gap(f"change_requests[{cid}].required_authority_ruling", f"names '{ruling}', not a delegated-authority role",
+                          f"Which delegated-authority role must approve change {cid}?", f"ما الدور المفوض الذي يجب أن يعتمد التغيير {cid}؟", impact="DECISIVE")
+            return ruling
+        cover = [(d, _covers(d, v, cid)) for d in doa]
+        if any(c is None for _, c in cover):
+            return None
+        hits = [d for d, c in cover if c]
+        if not band_mode:
+            return hits[0]["role"] if hits else BOARD
+        roles = sorted({d["role"] for d in hits})
+        if len(roles) == 1:
+            return roles[0]
+        if roles:
+            opts = [_opt(d) for d in hits]
+            what = "an OVERLAP of the bands of " + ", ".join(roles)
+        else:
+            below = [d for d in doa if d["limit"] is not None and d["limit"] <= v]
+            above = [d for d in doa if d["min"] is not None and d["min"] >= v]
+            opts = [_opt(d) for d in (below[-1:] + sorted(above, key=lambda d: d["min"])[:1])] or [_opt(d) for d in doa]
+            what = "a GAP between the delegated bands"
+        questions.append(conflict(
+            f"change_requests[{cid}].required_authority_ruling", f"value {v} falls in {what}; the engine does not pick an approver",
+            f"Change {cid} is valued {v}, which falls in {what} of the delegation policy. Which authority must approve it? The cited bands "
+            f"are shown as options; record the policy owner's or Engineer's ruling.",
+            f"قيمة طلب التغيير {cid} هي {v} وتقع في {'تداخل' if roles else 'فجوة'} بين نطاقات التفويض. من السلطة التي يجب أن تعتمده؟ النطاقات الموثقة معروضة كخيارات.",
+            opts, why="who must approve depends on it"))
+        return None
 
     def higher(a: str, b: str) -> str:
         if a == BOARD or b == BOARD:
@@ -160,24 +295,61 @@ def run(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         if status in ("APPROVED", "PENDING"):
             running += val
         approver = str(cr.get("approved_by_role") or "")
-        need = required_role(val) if doa else ""
-        reasons = [] if not need else [f"value {abs(val)}"]
+        scope_cls = (cr.get("scope_classification") or {}).get("value") if isinstance(cr.get("scope_classification"), dict) else None
+        ruling = (cr.get("required_authority_ruling") or {}).get("value") if isinstance(cr.get("required_authority_ruling"), dict) else None
+        live = status in ("APPROVED", "PENDING")
+        need = (required_role(val, cid, str(ruling) if ruling else None) if doa and live else ("" if not doa else None))
+        reasons = [] if not need else [f"value {abs(val)}" + (" (ruling recorded)" if ruling else "")]
         for e in escalations:
-            hit = (e["condition"] == "cumulative_exceeds_contingency" and cont_amt is not None and status in ("APPROVED", "PENDING") and running > cont_amt) or (
-                e["condition"] == "changes_completion_date" and dec(cr.get("time_impact_days"), f"{cid}.time_impact_days") != 0)
-            if hit:
-                need = higher(need, e["role"])
+            hit = (e["condition"] == "cumulative_exceeds_contingency" and cont_amt is not None and live and running > cont_amt) or (
+                e["condition"] == "changes_completion_date" and dec(cr.get("time_impact_days"), f"{cid}.time_impact_days") != 0) or (
+                e["condition"] in ("material_scope_change", "out_of_project_scope") and scope_cls == e["condition"] and live)
+            if not hit:
+                continue
+            if e["action"]:
+                flags.append({"type": "OUT_OF_PROJECT_SCOPE_APPROVED_AS_CHANGE" if status == "APPROVED" else "OUT_OF_PROJECT_SCOPE_CHANGE_REQUESTED",
+                              "item": cid, "detail": f"{e['condition']}: the policy requires {e['action']} ({e['source']})"})
+                continue
+            if need is not None:
+                need = higher(need, e["role"]) if need else e["role"]
                 reasons.append(f"{e['condition']} ({e['source']})")
-        if status == "APPROVED" and doa:
+        if scope_cls == "out_of_project_scope" and live and not any(e["condition"] == "out_of_project_scope" for e in escalations):
+            flags.append({"type": "OUT_OF_PROJECT_SCOPE_CHANGE", "item": cid, "detail": "classified out of project scope (cited); the policy recorded has no rule for it"})
+        if status == "APPROVED" and doa and need is not None:
             if not approver:
                 flags.append({"type": "APPROVER_NOT_RECORDED", "item": cid, "detail": f"required authority {need} ({'; '.join(reasons)})"})
             elif approver not in doa_by_role:
                 flags.append({"type": "UNKNOWN_APPROVER", "item": cid, "detail": f"approved by '{approver}', not in the delegation matrix; required {need}"})
             elif need == BOARD or rank[approver] < rank[need]:
                 flags.append({"type": "AUTHORITY_EXCEEDED", "item": cid, "detail": f"approved by {approver}; required {need} ({'; '.join(reasons)})"})
-        rows.append({"id": cid, "title": cr.get("title", ""), "status": status, "value": val, "quote": quote, "approver": approver, "required": need,
-                     "cause": str(cr.get("cause") or "UNSPECIFIED"), "scope_ref": str(cr.get("scope_ref") or ""),
-                     "days": cr.get("time_impact_days"), "source": source_text(cr.get("source"))})
+            elif band_mode and approver != need and not ruling:
+                flags.append({"type": "APPROVED_OUTSIDE_OWN_BAND", "item": cid, "detail": f"approved by {approver}; the band of the value belongs to {need}"})
+        rows.append({"id": cid, "title": cr.get("title", ""), "status": status, "value": val, "quote": quote, "approver": approver, "required": need or "",
+                     "cause": str(cr.get("cause") or "UNSPECIFIED"), "scope_ref": str(cr.get("scope_ref") or ""), "approved_on": str(cr.get("approved_on") or ""),
+                     "scope_classification": scope_cls, "days": cr.get("time_impact_days"), "source": source_text(cr.get("source"))})
+    if questions:
+        raise NeedsEngineer(questions)
+
+    # Approvals just under the approver's own limit (sourced window): each is listed; two or more sharing a scope reference
+    # or an approval date are a possible split (policy anti-splitting rules state the intent, not a figure).
+    near: list[dict[str, Any]] = []
+    if near_pct is not None:
+        for r in rows:
+            d = doa_by_role.get(r["approver"])
+            if r["status"] == "APPROVED" and d and d["limit"] is not None and abs(r["value"]) <= d["limit"]:
+                if abs(r["value"]) >= d["limit"] * (HUNDRED - near_pct) / HUNDRED:
+                    near.append(r)
+                    flags.append({"type": "APPROVED_JUST_UNDER_LIMIT", "item": r["id"],
+                                  "detail": f"{abs(r['value'])} approved by {r['approver']} within {near_pct}% below its limit {d['limit']}"})
+        for key in ("scope_ref", "approved_on"):
+            grp: dict[tuple[str, str], list[dict[str, Any]]] = {}
+            for r in near:
+                if r[key]:
+                    grp.setdefault((r[key], r["approver"]), []).append(r)
+            for (kv, appr), g in grp.items():
+                if len(g) > 1:
+                    flags.append({"type": "POSSIBLE_SPLIT_CHANGE_NEAR_LIMIT", "item": ", ".join(x["id"] for x in g),
+                                  "detail": f"{len(g)} approvals by {appr} just under its limit share {key} {kv}"})
 
     # Split approvals: same scope reference, same approver, each within the approver's limit but together above it.
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -189,8 +361,10 @@ def run(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
             tot = sum((abs(g["value"]) for g in grp), ZERO)
             lim = doa_by_role[approver]["limit"]
             if all(abs(g["value"]) <= lim for g in grp) and tot > lim:
+                above = [d["role"] for d in doa if d["limit"] is None or d["limit"] >= tot]
                 flags.append({"type": "POSSIBLE_SPLIT_CHANGE", "item": ", ".join(g["id"] for g in grp),
-                              "detail": f"scope {scope}: {len(grp)} approvals by {approver} total {tot} above its limit {lim}; required {required_role(tot)}"})
+                              "detail": f"scope {scope}: {len(grp)} approvals by {approver} total {tot} above its limit {lim}; "
+                                        f"together they need {above[0] if above else BOARD}"})
 
     approved = m.q(sum((r["value"] for r in rows if r["status"] == "APPROVED"), ZERO))
     pending = m.q(sum((r["value"] for r in rows if r["status"] == "PENDING"), ZERO))
@@ -292,7 +466,9 @@ def run(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         "contract_growth_incl_pending_pct": str(growth_with_pending),
         "growth_limit_pct": None if growth_limit is None else str(growth_limit),
         "growth_limit_headroom": None if growth_limit is None else str(m.q(original * growth_limit / HUNDRED) - approved),
+        "authority_model": "bands" if band_mode else "ceilings",
         "required_authority": {r["id"]: r["required"] for r in rows if doa},
+        "scope_classification": {r["id"]: r["scope_classification"] for r in rows if r["scope_classification"]},
         "approved_by_cause": {k: str(m.q(v)) for k, v in sorted(by_cause.items())},
         "pending_required_authority": {r["id"]: r["required"] for r in rows if r["status"] == "PENDING" and doa},
         "flags": flags,

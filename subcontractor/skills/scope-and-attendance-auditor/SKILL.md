@@ -19,7 +19,7 @@ Reads the Main Contractor's inquiry exactly as received (any workbook layout, or
    - Excel: you get the sheet X-ray (headers, sample rows, merged cells).
    - PDF: you get each detected table per page, its first three header rows, and a `single_glyph_inventory` (for example a ticked box glyph versus an empty box glyph).
 2. **Agent Brain, Schema Synthesis.** Read the probe in the document's own language and write an `RfqAuditContract` JSON:
-   - `pricing.sheets[]`: `sheet_name`, `first_data_row`, `last_data_row`, `columns` (`id_col`, `description_col`, `unit_col`, `qty_col`, `rate_col` or `supply_rate_col` + `install_rate_col`, `amount_col`).
+   - `pricing.sheets[]`: `sheet_name`, `first_data_row`, `last_data_row`, `columns` (`id_col`, `description_col`, `unit_col`, `qty_col`, `rate_col` or `supply_rate_col` + `install_rate_col`, `amount_col`). A column is a 1-based number (`5`) or an Excel letter (`"E"`, `"AA"`); anything else stops with exit 4 naming the key.
    - `pricing.lump_sum_qty_tokens` (the literal quantity words the document uses for a lump sum, for example `Item`), `pricing.blank_qty_kind` (what a blank or zero quantity means in this RFQ, from its preamble; omit it if the RFQ does not say) and `pricing.row_kind_overrides` for `PROVISIONAL_SUM`, `PERCENTAGE_ADJUSTMENT`, `DAYWORK`, `RATE_ONLY`, `EXCLUDED` lines you identified from the text. A row the contract cannot classify is reported as `UNCLASSIFIED`, never guessed.
    - `attendance.kind` is one of:
      - `xlsx_allocation_text`: `sheet_name`, `first_data_row` (or `header_cell_values` that match exactly one row; several matches stop with exit 4), `allocation_value_map` (exact cell text to party, for example `"By Others": "MAIN_CONTRACTOR"`).
@@ -39,6 +39,7 @@ Reads the Main Contractor's inquiry exactly as received (any workbook layout, or
 - `attendance.rows_read_as_section_headings`: rows the script read as headings (full-width merged rows, or rows with no tick box and no description). Check each one is a real heading and not a lost obligation.
 - `attendance.conflicting_multiple_allocation` and `attendance.unmapped_allocation_text`: the document contradicts itself or uses wording outside your map.
 - `attendance.numbering_anomalies`: missing or repeated item numbers (for example a jump from 12 to 25) that may hide deleted obligations.
+- `hidden_structure` (probe and audit), `pricing.hidden_pricing_rows` and `attendance.hidden_rows`: rows, sheets and columns the Main Contractor has hidden. A hidden priced row is never silently priced or skipped; ask whether it is in scope (the quotation builder asks `include_hidden_rows`).
 - `pricing.unclassified_items`, `pricing.rate_only_items`, `pricing.lump_sum_items`, `pricing.prefilled_by_main_contractor`, `pricing.rate_cells_with_formulas`, and `diagnostics.duplicate_item_codes_within_sheet`.
 - Every finding carries a citation such as `[RFQ.pdf - Page 7 - Item 29]` or `[RFQ.xlsx - Sheet Bill2 - Row 14]`.
 

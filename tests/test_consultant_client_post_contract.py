@@ -42,7 +42,8 @@ def NA() -> dict[str, Any]:
     return F("not_applied", ENG)
 
 
-MONEY = {"minor_unit_decimals": F(2), "mode": F("half_up")}
+MONEY_BASE = {"minor_unit_decimals": F(2), "mode": F("half_up")}
+MONEY = {**MONEY_BASE, "line_amounts": F("round"), "percentage_amounts": F("round")}
 
 
 def L(**rec: Any) -> dict[str, Any]:
@@ -68,7 +69,7 @@ def _types(res: dict) -> list[str]:
 # ------------------------------------------------------------------ tender-evaluation-report
 def _ter_cfg(rounding: str) -> dict:
     return {
-        "rounding": MONEY,
+        "rounding": MONEY_BASE,
         "extension_rounding": F(rounding),
         "provisional_sum_total": F("0"),
         "unbalanced_reference": F("median_of_bidders"),
@@ -310,6 +311,7 @@ def _ccb_cfg() -> dict:
         ],
         "escalation_rules": [L(condition="cumulative_exceeds_contingency", role="Board"), L(condition="changes_completion_date", role="Board")],
         "cumulative_growth_limit_pct": F("10"),
+        "near_limit_band_pct": NA(),
         "change_requests": [
             L(id="C1", status="APPROVED", pqs_valued_amount="9000", approved_by_role="PM", scope_ref="S1", time_impact_days=0),
             L(id="C2", status="APPROVED", pqs_valued_amount="8000", approved_by_role="PM", scope_ref="S1", time_impact_days=0),
@@ -485,18 +487,18 @@ def _drop(cfg: dict, path: str) -> dict:
 
 
 FACT_CASES = [
-    (IPC, _ipc_cfg, ["rounding.minor_unit_decimals", "rounding.mode", "contract.original_contract_sum", "previous_certificates_total",
+    (IPC, _ipc_cfg, ["rounding.minor_unit_decimals", "rounding.mode", "rounding.line_amounts", "rounding.percentage_amounts", "contract.original_contract_sum", "previous_certificates_total",
                      "overrun_alert_pct", "retention.rate_pct", "retention.basis", "retention.limit.type", "retention.limit.value",
                      "retention.previous_retention_held", "advance_payment", "vat"], True),
     (FA, _fa_cfg, ["rounding.mode", "contract.original_contract_sum", "final_amount_basis", "final_payment.previous_certificates_total",
                    "final_payment.retention_still_held"], True),
     (CCB, _ccb_cfg, ["rounding.minor_unit_decimals", "contract.original_contract_sum", "contingency.basis", "contingency.value",
-                     "cumulative_growth_limit_pct", "escalation_rules"], True),
+                     "cumulative_growth_limit_pct", "escalation_rules", "near_limit_band_pct"], True),
     (LEDGER, _ledger_cfg, ["rounding.mode", "contract.original_contract_sum", "retention_policy.limit.type", "retention_policy.limit.value"], True),
     (CAPEX, _capex_cfg, ["rounding.mode", "construction_months", "employer_contingency_pct", "contingency_drawdown_basis", "advance_payment_pct",
                          "advance_recovery.rate_pct", "advance_recovery.start_after_cumulative_progress_pct", "retention_pct", "retention_limit_pct",
                          "retention_release_schedule", "monthly_progress_pct"], True),
-    (TER, lambda: _ter_cfg("line"), ["rounding.minor_unit_decimals", "extension_rounding", "provisional_sum_total", "arithmetic_correction_rule",
+    (TER, lambda: _ter_cfg("line"), ["rounding.minor_unit_decimals", "provisional_sum_total", "arithmetic_correction_rule",
                                      "unbalanced_reference", "unbalanced_rate_ratio_limit", "unbalanced_low_ratio_limit",
                                      "frontload_share_delta_limit_pct", "early_stage_item_ids", "abnormally_low_pct_of_pte"], True),
     (NRM, _nrm_cfg, ["rounding.mode", "gifa_m2", "markup_rounding_decimals"], True),
