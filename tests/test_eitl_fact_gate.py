@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -88,8 +89,10 @@ def test_envelope_asks_exactly_one_question_now_and_exits_3(tmp_path: Path) -> N
         ),
         encoding="utf-8",
     )
-    proc = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8")
-    assert proc.returncode == EXIT_NEEDS_ENGINEER
+    # cp1252 reproduces the Windows console: an Arabic question must never crash the envelope.
+    env_vars = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    proc = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8", env=env_vars)
+    assert proc.returncode == EXIT_NEEDS_ENGINEER, proc.stderr
     env = json.loads(proc.stdout)
     assert env["status"] == "NEEDS_ENGINEER"
     assert env["missing_count"] == 2
