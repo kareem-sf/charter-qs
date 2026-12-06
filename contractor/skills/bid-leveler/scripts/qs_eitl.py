@@ -106,11 +106,22 @@ def _to_decimal(value: Any) -> Decimal | None:
 
 
 def _get_path(cfg: dict[str, Any], path: str) -> Any:
+    """Resolve a dotted path. A key may itself contain dots (item code "2.1", a clause "14.3"): at each level the
+    longest run of path segments that is an existing key wins, so such keys are reachable and never mis-split."""
+    parts = path.split(".")
     cur: Any = cfg
-    for part in path.split("."):
-        if not isinstance(cur, dict) or part not in cur:
+    i = 0
+    while i < len(parts):
+        if not isinstance(cur, dict):
             return None
-        cur = cur[part]
+        for j in range(len(parts), i, -1):
+            key = ".".join(parts[i:j])
+            if key in cur:
+                cur = cur[key]
+                i = j
+                break
+        else:
+            return None
     return cur
 
 

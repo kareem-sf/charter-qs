@@ -144,3 +144,10 @@ def test_enum_choices_without_sources_are_not_a_document_conflict() -> None:
     choice = {"field": "mode", "question": {"impact": "MATERIAL", "options": [{"value": "half_up"}, {"value": "half_even"}]}}
     first = {"field": "decimals", "question": {"impact": "MATERIAL", "options": []}}
     assert [m["field"] for m in _ask_order([first, choice])] == ["decimals", "mode"]
+
+
+def test_fact_keys_may_contain_dots() -> None:
+    fb = FactBook({"items": {"2.1": {"rate": {"value": "150.50", "source": DOC}}}, "clause": {"14.3": {"value": 5, "source": DOC}}})
+    assert fb.get("items.2.1.rate", q("items.2.1.rate")) == Decimal("150.50")
+    assert fb.get("clause.14.3", q("clause.14.3"), kind="percent") == Decimal("5")
+    fb.require_complete()
