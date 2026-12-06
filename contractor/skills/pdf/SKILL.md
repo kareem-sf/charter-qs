@@ -39,7 +39,9 @@ Read `references/tender-pdf-workflows.md` for full details:
    uv run --no-project scripts/pdf_triage_and_crop.py verify-math --json-file "<transcribed_quote.json>"
    ```
 
-   If `verify-math` exits with code `3` (`verification_failed`), a digit was misread or the supplier made an arithmetic error! Re-inspect that exact row or confirm with the Engineer via EITL.
+   Comparisons are exact. A rounding rule (`amount_rounding_decimals` + `amount_rounding_mode`), a `tolerance`, the printed `currency_tokens` or the `decimal_comma_mode` change the verdict, so each is given only as a Fact (`{"value","source"}` cited to the quote or confirmed by the Engineer); a bare value stops the run with a `NEEDS_ENGINEER` question. A number whose decimal mark is ambiguous (for example `10.005`) is reported as unparseable until `decimal_comma_mode` is a Fact.
+
+   Exit `3` means `verification_failed` / `unverifiable` (a digit was misread, a line could not be read, or the supplier made an arithmetic error) or `NEEDS_ENGINEER`. Re-inspect that exact row, or ask the Engineer the single `ask_now` question.
 
 ## Gotchas
 

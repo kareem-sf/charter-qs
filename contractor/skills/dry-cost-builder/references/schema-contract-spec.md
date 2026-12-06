@@ -146,4 +146,5 @@ All keys are optional and agent-declared from the probe X-ray; defaults preserve
 - Item rows whose description is on the next line are kept (`EMPTY_PDF_DESCRIPTION` if none arrives); a parse with zero actionable rows reports `no_actionable_rows: true` and `pricing_ready: false`.
 
 **RFQ packaging plan**
-- Hidden client rows default to excluded but are always reported (`excluded_hidden_items`); a plan that references one fails with an EITL prompt. Set `include_hidden_rows: true` only on Engineer confirmation that hidden rows are contract scope.
+- Hidden client rows have no default. When the bill has hidden priceable rows, `include_hidden_rows` is a Fact (`{"value": true|false, "source": ...}`); without it the packager stops (exit `3`) with one question that cites each hidden row. Excluded rows are always reported (`excluded_hidden_items`), and a plan that references one while the Fact is `false` fails.
+- `attendance_matrix` is one table Fact (`{"value": {item: allocation}, "source": ...}`) whenever any package issues an RFQ.

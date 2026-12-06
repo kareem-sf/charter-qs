@@ -21,8 +21,8 @@ Builds crisp, management-ready `16:9` PowerPoint presentations for pre-submissio
 
 ## Steps
 
-1. **Structure Executive Slide Spec (`<= 6` concise bullets per slide):**
-   Keep slide bullets scannable with exact cited figures (`Dry Cost`, `Bid Bond %`, `LD Cap`, `Top Risks`).
+1. **Structure Executive Slide Spec (concise bullets per slide):**
+   Keep slide bullets scannable with exact cited figures (`Dry Cost`, `Bid Bond %`, `LD Cap`, `Top Risks`), each taken from a deliverable or tender document, never estimated. `project_title` (as written in the tender) is required; there is no default title or subtitle.
 
 2. **Generate Deck & Check Overflow Warnings:**
 
@@ -30,7 +30,7 @@ Builds crisp, management-ready `16:9` PowerPoint presentations for pre-submissio
    uv run --no-project scripts/build_adjudication_pptx.py --spec-json "<deck_spec.json>" --out "Tender_Adjudication_Deck.pptx"
    ```
 
-   If `overflow_warnings` is non-empty in the JSON output, split dense slides into two slides and regenerate.
+   If `overflow_warnings` is non-empty (a layout check: more than 8 bullets or 950 characters on a slide), split dense slides into two slides and regenerate.
 
 ## Gotchas
 
