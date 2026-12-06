@@ -108,11 +108,18 @@ def test_duplicate_quantity_names_are_ambiguous_but_set_qualified_totals_survive
     assert q["totals"][("IFCSLAB", "NETAREA")] == Decimal("100")
 
 
-def test_type_level_quantity_sets_apply_and_occurrence_sets_override_them(tmp_path: Path) -> None:
+def test_type_level_quantity_sets_apply_and_a_disagreeing_occurrence_set_is_a_conflict(tmp_path: Path) -> None:
     q = extract_ifc_qto(_ifc(tmp_path / "mm.ifc"))
     assert q["type_level_links"] == 2  # one type set x two walls
     assert q["totals"][("IFCWALL", "GROSSSIDEAREA")] == Decimal("10.5")
-    assert q["totals"][("IFCWALL", "NETVOLUME")] == Decimal("2.8")  # occurrence 2.8, not the type's 99
+    # Round 3: the occurrence says 2.8 and its type says 99. Neither is chosen silently: the quantity is not summed
+    # and both cited values are reported for the Engineer (DOCUMENT_CONFLICT).
+    assert ("IFCWALL", "NETVOLUME") not in q["totals"]
+    c = q["type_occurrence_conflicts"][0]
+    assert (c["quantity"], c["occurrence_value"], c["type_value"]) == ("BaseQuantities.NetVolume", "2.8", "99")
+    chosen = extract_ifc_qto(_ifc(tmp_path / "mm.ifc"),
+                             conflict_resolution={("IFCWALL", "BASEQUANTITIES.NETVOLUME"): "OCCURRENCE"})
+    assert chosen["totals"][("IFCWALL", "NETVOLUME")] == Decimal("2.8")
 
 
 _ENV = (Decimal("0.005"), Decimal("200"))  # fixture envelope; in use it is an Engineer / document Fact
@@ -205,12 +212,20 @@ def test_reconcile_never_turns_missing_model_data_into_a_variance(tmp_path: Path
     assert res["eitl_items_count"] == 3
     assert {p["field"] for p in res["provenance"]} >= {"contract_type", "tolerance_pct", "mappings[L1].boq_quantity"}
 
-    # mm values declared as metres: with a confirmed envelope the file raises a question, the quantity is untouched.
+    # mm values declared as metres (round 3): the engine itself stops with UNIT_CHECK_REQUIRED and the evidence; it
+    # never rescales. Keeping the declared unit leaves the quantity untouched; naming the scale applies only that.
     bad = _ifc_cfg(_ifc(tmp_path / "bad.ifc", length_prefix="$"), [("L1", "IfcWall", "BaseQuantities.Length", "8", "m")])
     bad["plausibility_envelopes"] = {"ifc_median_length_m": _f(["0.005", "200"], _ENG)}
-    out = _reconcile(tmp_path, bad, "bad.json")
+    env = _reconcile(tmp_path, bad, "bad.json", code=3)
+    assert env["ask_now"]["field"] == "ifc_files[bad.ifc].length_unit_check" and env["ask_now"]["impact"] == "DECISIVE"
+    assert "UNIT_CHECK_REQUIRED" in env["ask_now"]["question_en"] and env["ask_now"]["options"][0]["value"] == "DECLARED"
+    bad["ifc_files"] = [{"path": bad["ifc_files"][0], "length_unit_check": _f("DECLARED", _ENG)}]
+    out = _reconcile(tmp_path, bad, "bad2.json")
     li = out["line_items"][0]
     assert Decimal(li["qto_qty"]) == Decimal("5000") and li["unit_questions"] and out["unit_questions"]
+    bad["ifc_files"][0]["length_unit_check"] = _f("0.001", _ENG)
+    out = _reconcile(tmp_path, bad, "bad3.json")
+    assert Decimal(out["line_items"][0]["qto_qty"]) == Decimal("5")
 
 
 @pytest.mark.parametrize("drop,field", [
@@ -220,13 +235,22 @@ def test_reconcile_never_turns_missing_model_data_into_a_variance(tmp_path: Path
     ("mapping_source", "mappings[L1].mapping_source"),
 ])
 def test_removing_a_qto_fact_stops_and_asks_for_exactly_it(tmp_path: Path, drop: str, field: str) -> None:
-    cfg = _ifc_cfg(_ifc(tmp_path / "mm.ifc"), [("L1", ["IfcWall", "IfcWallStandardCase"], "BaseQuantities.Length", "8", "m")])
+    # BOQ 7 m vs model 8 m: a significant variance, so the contract type decides the commercial action and is asked.
+    cfg = _ifc_cfg(_ifc(tmp_path / "mm.ifc"), [("L1", ["IfcWall", "IfcWallStandardCase"], "BaseQuantities.Length", "7", "m")])
     if drop in cfg:
         del cfg[drop]
     else:
         del cfg["mappings"][0][drop]
     env = _reconcile(tmp_path, cfg, code=3)
     assert env["status"] == "NEEDS_ENGINEER" and [m["field"] for m in env["missing"]] == [field]
+
+
+def test_contract_type_is_not_asked_when_no_variance_needs_it(tmp_path: Path) -> None:
+    # Round 3 impact ranking: a question whose answer changes nothing is not asked.
+    cfg = _ifc_cfg(_ifc(tmp_path / "mm.ifc"), [("L1", ["IfcWall", "IfcWallStandardCase"], "BaseQuantities.Length", "8", "m")])
+    del cfg["contract_type"]
+    res = _reconcile(tmp_path, cfg)
+    assert res["contract_type"].startswith("NOT_ASKED") and res["line_items"][0]["status"] == "WITHIN_TOLERANCE"
 
 
 def test_missing_boq_quantity_is_asked_not_turned_into_an_unmeasured_scope_rfi(tmp_path: Path) -> None:

@@ -48,7 +48,13 @@ from qs_excel_engine import (  # noqa: E402
     recalculate_and_verify_xlsx,
 )
 from qs_graph_db import _DXF_INSUNITS_MAP, GraphEdge, GraphNode, TenderGraphDB  # noqa: E402
-from qs_qto_engine import dxf_unit_plausibility, extract_ifc_qto, ifc_unit_plausibility, measure_dxf_layers  # noqa: E402
+from qs_qto_engine import (  # noqa: E402
+    dxf_unit_plausibility,
+    extract_ifc_qto,
+    ifc_length_unit_check,
+    ifc_unit_plausibility,
+    measure_dxf_layers,
+)
 
 CAD_METRICS = {  # metric -> SI label once the drawing unit is known
     "open_linear_length": "m", "closed_area": "m2", "closed_perimeter": "m", "hatch_area": "m2",
@@ -122,6 +128,8 @@ def _aggregate_cad(fb: FactBook, dxf_entries: list[Any], envelope: tuple[Decimal
     unreadable: dict[str, str] = {}
     layer_files: dict[str, set[str]] = {}
     unit_source: dict[str, str] = {}
+    checks: dict[str, dict[str, Any]] = {}
+    scales: dict[str, Decimal | None] = {}
     for entry in dxf_entries:
         e = entry if isinstance(entry, dict) else {"path": entry}
         path = Path(e["path"])
@@ -137,7 +145,7 @@ def _aggregate_cad(fb: FactBook, dxf_entries: list[Any], envelope: tuple[Decimal
                 f"'{path.name}' states no drawing unit ($INSUNITS={meta['insunits_name']}). Which unit is it drawn in?",
                 f"لا يحدد الملف '{path.name}' وحدة الرسم. ما وحدة الرسم؟",
                 options=[{"value": c, "label": nm} for c, (nm, _) in _DXF_INSUNITS_MAP.items() if c]),
-                kind="int")
+                kind="int", impact="DECISIVE")
             if code is not None:
                 if code not in _DXF_INSUNITS_MAP or code == 0:
                     _fail(f"confirmed_insunits={code} for {path.name} is not a known DXF length unit code.")
@@ -148,6 +156,8 @@ def _aggregate_cad(fb: FactBook, dxf_entries: list[Any], envelope: tuple[Decimal
             warn = dxf_unit_plausibility(meta, envelope)
             if warn:
                 unit_questions[path.name] = warn
+        checks[path.name] = meta.get("drawing_checks") or {}
+        scales[path.name] = scale
         for b, n in meta["block_counts"].items():
             blocks[b] = blocks.get(b, Decimal(0)) + Decimal(n)
         defined_unused.update(meta["blocks_defined_not_inserted"])
@@ -161,7 +171,81 @@ def _aggregate_cad(fb: FactBook, dxf_entries: list[Any], envelope: tuple[Decimal
                 q[m] = None if scale is None or q[m] is None else q[m] + Decimal(st[f"raw_{m}"]) * scale ** power
     return {"layers": layers, "blocks": blocks, "defined_unused": defined_unused - set(blocks),
             "unit_questions": unit_questions, "unreadable": unreadable, "layer_files": layer_files,
-            "unit_source": unit_source}
+            "unit_source": unit_source, "checks": checks, "scales": scales}
+
+
+def _drawing_check(fb: FactBook, mp: dict[str, Any], label: str, cad: dict[str, Any], kind: str, names: list[str],
+                   metric: str, measured: Decimal) -> tuple[Decimal | None, str]:
+    """Drawing-integrity flags that touch this mapping become ONE decisive question whose options are the cited
+    readings of the drawing (as measured / duplicates removed / unclosed outlines closed / exploded copies counted).
+    Returns (quantity to use or None while unanswered, evidence note)."""
+    opts: list[dict[str, Any]] = []
+    notes: list[str] = []
+    dup_extra = unclosed_area = unclosed_perim = hatch_open_area = Decimal(0)
+    exploded = 0
+    dup_cites: list[str] = []
+    for fname, ch in cad["checks"].items():
+        sc = cad["scales"].get(fname)
+        if sc is None:
+            continue
+        power = 2 if metric in ("closed_area", "hatch_area") else 1
+        if kind == "CAD_LAYER" and metric in ("closed_area", "closed_perimeter"):
+            for grp in ch.get("duplicate_closed_outlines_same_layer", []) + ch.get("duplicate_closed_outlines_across_layers", []):
+                on = [o for o in grp["occurrences"] if o["layer"] in names]
+                if len(on) > 1:
+                    v = Decimal(repr(on[0]["raw_area" if metric == "closed_area" else "raw_perimeter"])) * sc ** power
+                    dup_extra += v * (len(on) - 1)
+                    dup_cites.append(f"{fname} handles {', '.join(o['handle'] for o in on)}")
+            for op in ch.get("unclosed_outlines", []):
+                if op["layer"] in names:
+                    unclosed_area += Decimal(repr(op["raw_area_if_closed"])) * sc ** 2
+                    unclosed_perim += Decimal(repr(op["raw_perimeter_if_closed"])) * sc
+                    notes.append(f"unclosed outline {fname} {op['handle']} ({op['reason']})")
+        if kind == "CAD_LAYER" and metric == "hatch_area":
+            for hh in ch.get("hatches_with_open_boundary", []):
+                if hh["layer"] in names:
+                    hatch_open_area += Decimal(repr(hh["raw_area_as_measured"])) * sc ** 2
+                    notes.append(f"hatch {fname} {hh['handle']} boundary gap {hh['gap']} drawing units")
+        if kind == "CAD_BLOCK":
+            for b in names:
+                ex = (ch.get("exploded_block_copies") or {}).get(b)
+                if ex:
+                    exploded += ex["exploded_copies"]
+                    notes.append(f"{ex['exploded_copies']} exploded copies of block {b} in {fname} "
+                                 f"(handles {', '.join(ex['copies'][0]['handles'][:6])}...)")
+    src = lambda what: {"type": "document", "file": ", ".join(sorted(cad["checks"])), "locator": what}  # noqa: E731
+    if dup_extra:
+        opts.append({"value": "AS_MEASURED", "quantity": str(measured), "source": src("every outline as drawn")})
+        opts.append({"value": "EXCLUDE_DUPLICATE_OUTLINES", "quantity": str(measured - dup_extra),
+                     "source": src("duplicate outlines " + "; ".join(dup_cites))})
+    unc = unclosed_area if metric == "closed_area" else unclosed_perim
+    if unc:
+        if not opts:
+            opts.append({"value": "AS_MEASURED", "quantity": str(measured), "source": src("open outlines not closed")})
+        opts.append({"value": "CLOSE_UNCLOSED_OUTLINES", "quantity": str(measured + unc),
+                     "source": src("; ".join(n for n in notes if n.startswith("unclosed")))})
+        if dup_extra:
+            opts.append({"value": "EXCLUDE_DUPLICATES_AND_CLOSE_UNCLOSED", "quantity": str(measured - dup_extra + unc),
+                         "source": src("both")})
+    if hatch_open_area:
+        opts.append({"value": "AS_MEASURED", "quantity": str(measured), "source": src("hatch areas on implicitly closed boundaries")})
+        opts.append({"value": "EXCLUDE_OPEN_HATCHES", "quantity": str(measured - hatch_open_area), "source": src("; ".join(notes))})
+    if exploded:
+        opts.append({"value": "INSERTS_ONLY", "quantity": str(measured), "source": src("INSERT count")})
+        opts.append({"value": "INSERTS_AND_EXPLODED_COPIES", "quantity": str(measured + exploded), "source": src("; ".join(notes))})
+    if not opts:
+        return measured, ""
+    choices = [o["value"] for o in opts]
+    ans = _sub_get(fb, mp, "drawing_check", f"{label}.drawing_check", Question(
+        "drawing_check", "the drawing itself gives more than one reading of this quantity",
+        f"The drawing gives several readings of {metric or 'the count'} on {names}: "
+        + "; ".join(f"{o['value']} = {o['quantity']}" for o in opts) + ". Which reading is the take-off?",
+        f"الرسم يعطي أكثر من قراءة للكمية على {names}: " + "؛ ".join(f"{o['value']} = {o['quantity']}" for o in opts)
+        + ". أي قراءة تُعتمد؟", options=opts), kind="enum", choices=choices, impact="DECISIVE")
+    if ans is None:
+        return None, "awaits the Engineer's reading of the drawing"
+    chosen = next(o for o in opts if o["value"] == ans)
+    return Decimal(chosen["quantity"]), f"drawing check: {ans} ({'; '.join(notes) or 'duplicates'})"
 
 
 def _needed_unit_types(q: dict[str, Any], wanted: list[tuple[list[str], str]]) -> set[str]:
@@ -177,7 +261,8 @@ def _needed_unit_types(q: dict[str, Any], wanted: list[tuple[list[str], str]]) -
 def _aggregate_ifc(fb: FactBook, ifc_entries: list[Any], envelope: tuple[Decimal, Decimal] | None,
                    wanted: list[tuple[list[str], str]]) -> dict[str, Any]:
     agg: dict[str, Any] = {"totals": {}, "qset_totals": {}, "carriers": {}, "counts": {}, "ambiguous": {},
-                           "units": {}, "unreadable": {}, "unit_questions": {}, "missing_unit_types": {}}
+                           "units": {}, "unreadable": {}, "unit_questions": {}, "missing_unit_types": {},
+                           "unit_check": {}, "type_occurrence_conflicts": {}, "conflict_keys": set()}
     for entry in ifc_entries:
         e = entry if isinstance(entry, dict) else {"path": entry}
         f = Path(e["path"])
@@ -192,11 +277,59 @@ def _aggregate_ifc(fb: FactBook, ifc_entries: list[Any], envelope: tuple[Decimal
                                  f"use it ({q['missing_unit_types'][utype]} values). What is its scale to SI "
                                  "(e.g. 0.001 if millimetres)?",
                                  f"لا يحدد النموذج '{f.name}' الوحدة {utype}. ما معامل تحويلها إلى النظام الدولي؟"),
-                             kind="decimal", minimum=Decimal("0"))
+                             kind="decimal", minimum=Decimal("0"), impact="DECISIVE")
                 if v is not None and v > 0:
                     confirmed[utype] = v
-            if confirmed:
-                q = extract_ifc_qto(f, confirmed_unit_scales=confirmed)
+            override: dict[str, Decimal] = {}
+            chk = ifc_length_unit_check(q)
+            if chk is not None and wanted:
+                # UNIT_CHECK_REQUIRED: the declared length unit contradicts the model's own magnitudes. The engine
+                # never rescales by itself; the Engineer confirms the declared unit or names the scale.
+                opts = [{"value": "DECLARED", "label": f"keep the declared {chk['declared']['name']} "
+                         f"(scale {chk['declared']['scale_to_si']})", "evidence": chk["evidence_si"],
+                         "source": {"type": "document", "file": f.name, "locator": "IfcUnitAssignment LENGTHUNIT"}}]
+                opts += [{"value": c["value"], "label": f"length values are x{c['factor_vs_declared']} the declared "
+                          "unit", "evidence": chk["evidence_si"]} for c in chk["candidates"]]
+                ans = _sub_get(fb, e, "length_unit_check", f"ifc_files[{f.name}].length_unit_check", Question(
+                    "length_unit_check", "UNIT_CHECK_REQUIRED: " + "; ".join(chk["reasons"]),
+                    f"UNIT_CHECK_REQUIRED for '{f.name}': it declares {chk['declared']['name']} but "
+                    + "; ".join(chk["reasons"]) + ". Is the declared length unit right, or what is the true scale "
+                    "to metres of its length values?",
+                    f"مطلوب التحقق من الوحدة في '{f.name}': الوحدة المعلنة {chk['declared']['name']} لكن "
+                    + "؛ ".join(chk["reasons"]) + ". هل الوحدة المعلنة صحيحة أم ما معامل التحويل الصحيح إلى المتر؟",
+                    options=opts), kind="text", impact="DECISIVE")
+                if ans is not None and str(ans).upper() != "DECLARED":
+                    try:
+                        override["LENGTHUNIT"] = Decimal(str(ans))
+                    except ArithmeticError:
+                        _fail(f"ifc_files[{f.name}].length_unit_check must be DECLARED or a scale to metres.")
+                agg["unit_check"][f.name] = {**chk, "engineer_answer": ans}
+            resolution: dict[tuple[str, str], str] = {}
+            for (cls, key), lst in sorted(q["type_occurrence_conflict_keys"].items()):
+                if "." not in key or not any(cls in classes and (qn == key or qn == key.split(".", 1)[1])
+                                             for classes, qn in wanted):
+                    continue
+                c0 = lst[0]
+                occ_vals = sorted({c["occurrence_value"] for c in lst})
+                typ_vals = sorted({c["type_value"] for c in lst})
+                ch = _sub_get(fb, {"choice": (e.get("type_occurrence_resolution") or {}).get(f"{cls}.{key}")}, "choice",
+                              f"ifc_files[{f.name}].type_occurrence_resolution.{cls}.{key}", Question(
+                    "type_occurrence_resolution", f"{len(lst)} {cls} elements carry {c0['quantity']} on the element "
+                    "AND on their type with different values",
+                    f"In '{f.name}', {len(lst)} {cls} elements state {c0['quantity']} = {', '.join(occ_vals)} "
+                    f"{c0['unit']} on the element but {', '.join(typ_vals)} {c0['unit']} on their type "
+                    f"({c0['type_source']['locator']}). Which value governs?",
+                    f"في '{f.name}'، {len(lst)} عنصرًا من {cls} تذكر {c0['quantity']} = {', '.join(occ_vals)} على العنصر "
+                    f"و{', '.join(typ_vals)} على النوع. أي قيمة تُعتمد؟",
+                    options=[{"value": "OCCURRENCE", "quantity_values": occ_vals, "source": c0["occurrence_source"]},
+                             {"value": "TYPE", "quantity_values": typ_vals, "source": c0["type_source"]}]),
+                    kind="enum", choices=["OCCURRENCE", "TYPE"], impact="DECISIVE")
+                if ch is not None:
+                    resolution[(cls, key)] = ch
+                agg["type_occurrence_conflicts"].setdefault(f.name, []).extend(lst)
+            if confirmed or override or resolution:
+                q = extract_ifc_qto(f, confirmed_unit_scales=confirmed, override_unit_scales=override,
+                                    conflict_resolution=resolution)
         except Exception as exc:  # noqa: BLE001
             agg["unreadable"][f.name] = str(exc)
             continue
@@ -210,6 +343,7 @@ def _aggregate_ifc(fb: FactBook, ifc_entries: list[Any], envelope: tuple[Decimal
             agg["counts"][k] = agg["counts"].get(k, 0) + v
         for k, v in q["ambiguous"].items():
             agg["ambiguous"].setdefault(k, set()).update(v)
+        agg["conflict_keys"].update(q["type_occurrence_conflict_keys"])
         agg["units"].update(q["quantity_units"])
         warn = ifc_unit_plausibility(q, envelope)
         if warn:
@@ -235,7 +369,10 @@ def _measure_mapping(fb: FactBook, mp: dict[str, Any], label: str, cad: dict[str
         if any(v is None for v in vals):  # unit not yet confirmed: the FactBook already holds the question
             return None, None, f"{metric} on layers {present} awaits the drawing unit", None
         files = sorted(set().union(*(cad["layer_files"][n] for n in present)))
-        return sum(vals, Decimal(0)), None, f"{metric} on layers {present} ({files})", CAD_METRICS[metric]
+        qty, note = _drawing_check(fb, mp, label, cad, "CAD_LAYER", present, metric, sum(vals, Decimal(0)))
+        if qty is None:
+            return None, None, f"{metric} on layers {present} {note}", None
+        return qty, None, f"{metric} on layers {present} ({files})" + (f" | {note}" if note else ""), CAD_METRICS[metric]
     if kind == "CAD_BLOCK":
         names = _as_list(mp.get("block_name"))
         if not names:
@@ -245,7 +382,10 @@ def _measure_mapping(fb: FactBook, mp: dict[str, Any], label: str, cad: dict[str
             return None, "POSSIBLE_EXPLODED_BLOCK", f"blocks {names} defined but never inserted", None
         if qty == 0 and cad["unreadable"]:
             return None, "UNREADABLE_SOURCE", f"unreadable: {sorted(cad['unreadable'])}", None
-        return qty, None, f"INSERT count of {names}", "nr"
+        qty2, note = _drawing_check(fb, mp, label, cad, "CAD_BLOCK", names, "", qty)
+        if qty2 is None:
+            return None, None, f"INSERT count of {names} {note}", None
+        return qty2, None, f"INSERT count of {names}" + (f" | {note}" if note else ""), "nr"
     classes = [c.upper() for c in _as_list(mp.get("ifc_class"))]
     qname = str(mp.get("quantity_name") or "").upper()
     if not classes or not qname:
@@ -267,10 +407,12 @@ def _measure_mapping(fb: FactBook, mp: dict[str, Any], label: str, cad: dict[str
             "quantity_set", f"'{qname}' has different values in several quantity sets.",
             f"Which quantity set governs '{qname}' for {classes}? Candidates: "
             + "; ".join(c["evidence"] for c in cands),
-            f"أي مجموعة كميات تُعتمد للكمية '{qname}'؟", options=cands), kind="enum", choices=sets)
+            f"أي مجموعة كميات تُعتمد للكمية '{qname}'؟", options=cands), kind="enum", choices=sets, impact="DECISIVE")
         if chosen is None:
             return None, None, f"{qname} awaits the governing quantity set", None
         qname = f"{chosen}.{qname}".upper()
+    if any((c, qname) in bim["conflict_keys"] for c in classes):
+        return None, None, f"{qname} awaits the Engineer's type/occurrence decision", None
     table = bim["qset_totals"] if "." in qname else bim["totals"]
     carriers = sum(bim["carriers"].get((c, qname), 0) for c in classes)
     qty = sum((table.get((c, qname), Decimal(0)) for c in classes), Decimal(0))
@@ -286,15 +428,20 @@ def _measure_mapping(fb: FactBook, mp: dict[str, Any], label: str, cad: dict[str
 
 def reconcile_qto(cfg: dict[str, Any], out_xlsx: Path, db_path: Path | None = None) -> dict[str, Any]:
     fb = FactBook(cfg)
-    contract_type = fb.get("contract_type", Question(
+    # Impact ranking (qs_eitl): every missing fact is collected first, and ask_now is the one that decides the result:
+    # document conflicts, then decisive facts (drawing / model units, BOQ unit conversion, governing quantity set),
+    # then material ones (BOQ quantities, mapping, tolerance). The contract type only changes the commercial action
+    # of a significant variance, so it is asked only once a significant variance exists.
+    ct_q = Question(
         "contract_type", "Decides how an overrun / underrun is treated commercially.",
         "Is the contract re-measured or lump sum (cite the clause)?", "هل العقد بإعادة القياس أم مقطوعية (اذكر البند)؟",
-        options=[{"value": "REMEASURED"}, {"value": "LUMP_SUM"}]), kind="enum", choices=["REMEASURED", "LUMP_SUM"])
+        options=[{"value": "REMEASURED"}, {"value": "LUMP_SUM"}])
+    contract_type = fb.get("contract_type", ct_q, kind="enum", choices=["REMEASURED", "LUMP_SUM"],
+                           impact="MATERIAL") if "contract_type" in cfg else None
     tol_pct = fb.get("tolerance_pct", Question(
         "tolerance_pct", "Decides which variances are reported as significant.",
         "Above what percentage is a quantity variance significant (cite the procedure, or confirm)?",
-        "ما نسبة فرق الكميات التي تُعدّ جوهرية (اذكر الإجراء المعتمد أو أكّدها)؟"), kind="percent")
-    fb.require_complete()  # the commercial basis is asked before any per-file or per-item question
+        "ما نسبة فرق الكميات التي تُعدّ جوهرية (اذكر الإجراء المعتمد أو أكّدها)؟"), kind="percent", impact="MATERIAL")
     mappings: list[dict[str, Any]] = cfg.get("mappings") or []
     if not mappings:
         _fail("No QTO mappings provided in configuration.")
@@ -335,13 +482,25 @@ def reconcile_qto(cfg: dict[str, Any], out_xlsx: Path, db_path: Path | None = No
                 f"The model measures {desc} in '{si_unit}' but the BOQ unit is '{boq_unit}'. "
                 "By what factor is the measured quantity multiplied to give the BOQ unit (cite the basis)?",
                 f"تقاس الكمية بوحدة '{si_unit}' ووحدة المقايسة '{boq_unit}'. ما معامل التحويل؟"),
-                kind="decimal", minimum=Decimal("0"))
+                kind="decimal", minimum=Decimal("0"), impact="DECISIVE")
             scale_basis = "fact"
         elif si_unit is not None:
             scale, scale_basis = Decimal(1), f"BOQ unit '{boq_unit}' is the measured SI unit '{si_unit}'"
         rows.append({"mp": mp, "mid": mid, "boq_q": boq_q, "qty": qty, "status": status, "evidence": evidence,
                      "scale": scale, "scale_basis": scale_basis, "si_unit": si_unit})
     fb.require_complete()
+    if contract_type is None:
+        significant = False
+        for row in rows:
+            qto_q = row["qty"] * row["scale"] if row["qty"] is not None and row["scale"] is not None else None
+            if row["status"] or qto_q is None or row["boq_q"] == 0:
+                continue
+            if abs((qto_q - row["boq_q"]) / row["boq_q"] * 100) > tol_pct:
+                significant = True
+        if significant:
+            contract_type = fb.get("contract_type", ct_q, kind="enum", choices=["REMEASURED", "LUMP_SUM"],
+                                   impact="DECISIVE")
+            fb.require_complete()
 
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -435,7 +594,11 @@ def reconcile_qto(cfg: dict[str, Any], out_xlsx: Path, db_path: Path | None = No
     return {
         "status": "ok",
         "reconciliation_workbook": str(out_xlsx),
-        "contract_type": contract_type,
+        "contract_type": contract_type if contract_type is not None else
+        "NOT_ASKED: no measured variance exceeds the tolerance, so the contract type changes no action",
+        "unit_checks": bim["unit_check"],
+        "drawing_checks": {f: {"flags": c.get("flags", [])} for f, c in cad["checks"].items()},
+        "type_occurrence_conflicts": bim["type_occurrence_conflicts"],
         "tolerance_pct": str(tol_pct),
         "items_checked": len(rows),
         "variance_alerts_count": len(variance_alerts),

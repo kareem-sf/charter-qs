@@ -26,7 +26,9 @@ never ask what the documents already state.
 
 Read `references/qto-reconciliation-rules.md` for the full config contract.
 1. `contract_type` (`REMEASURED` | `LUMP_SUM`, cite the contract clause) and `tolerance_pct` (the variance limit;
-   cite the procedure or ask). Neither has a default.
+   cite the procedure or ask). Neither has a default. Questions are ranked by impact: document conflicts, then the
+   drawing / model unit and BOQ unit conversions, then BOQ quantities and the tolerance. `contract_type` is asked
+   only when a measured variance exceeds the tolerance (it changes nothing otherwise).
 2. Per mapping: `mapping_source` (who confirmed that this layer / block / IFC class measures this BOQ item),
    `boq_quantity` (cite the BOQ file, sheet and row; `0` only when the Engineer confirms the item is not billed)
    and `unit_scale_factor` unless the BOQ unit is the measured SI unit itself (m, m2, m3, kg, nr).
@@ -35,14 +37,22 @@ Read `references/qto-reconciliation-rules.md` for the full config contract.
    `IfcUnitAssignment` omits a unit type that a mapped quantity uses needs `confirmed_unit_scale_to_si.<TYPE>`.
 4. A quantity name that has different values in several quantity sets needs `quantity_set`; the envelope lists the
    candidate sets with their totals.
-5. Optional `plausibility_envelopes` (`dxf_extent_m`, `ifc_median_length_m`, each `[min, max]` in metres) are Facts
+5. `ifc_files[].length_unit_check`: when the declared length unit contradicts the model's own magnitudes (storey
+   heights, extrusion depths, length quantities) the run stops with `UNIT_CHECK_REQUIRED` and the evidence; answer
+   `DECLARED` or the true scale to metres (never applied silently). `ifc_files[].type_occurrence_resolution.<CLASS>.<SET.NAME>`
+   (`OCCURRENCE` | `TYPE`): a quantity whose element value and type value differ is a `DOCUMENT_CONFLICT`, not summed
+   until decided. `mappings[].drawing_check`: when a mapped layer / block has duplicated closed outlines, unclosed
+   outlines, hatches with an open boundary or exploded block copies, the envelope offers each cited reading with its
+   quantity (for example `INSERTS_ONLY` vs `INSERTS_AND_EXPLODED_COPIES`).
+6. Optional `plausibility_envelopes` (`dxf_extent_m`, `ifc_median_length_m`, each `[min, max]` in metres) are Facts
    too. Without them no plausibility judgement is made. With them, a file outside the envelope only gets a unit
    question in the output; its quantities are never changed or blocked.
 
 ## Workflow
 
 1. Run `probe_tender_structure.py` and read the DXF `layer_qto_preview` (with raw drawing-unit values), `extents`,
-   `unexploded_inserts`, `blocks_defined_not_inserted` and the IFC `quantity_sets_by_class`,
+   `unexploded_inserts`, `blocks_defined_not_inserted`, `drawing_checks` (duplicate / unclosed outlines, open hatch
+   boundaries, exploded block copies, blocks on unexpected layers) and the IFC `unit_check`, `type_occurrence_conflicts`, `quantity_sets_by_class`,
    `ambiguous_quantity_names`, `missing_unit_types`, `classes_without_any_quantity_set`.
 2. Propose each layer / class to BOQ item binding to the Engineer (or cite where a document defines it); never invent
    one.
