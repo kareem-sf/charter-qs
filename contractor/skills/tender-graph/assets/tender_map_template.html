@@ -3,55 +3,86 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CharterQS — Project Intelligence</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>CharterQS · Tender map</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cstyle%3E:root%7B--r:%230E1B2C;--a:%23C08A2A%7D@media (prefers-color-scheme:dark)%7B:root%7B--r:%23F8F6F1;--a:%23D4A54F%7D%7D%3C/style%3E%3Cpath fill='var(--r)' fill-rule='evenodd' d='M1 16a13 13 0 1 0 26 0a13 13 0 1 0 -26 0zM4.4 16a9.6 9.6 0 1 1 19.2 0a9.6 9.6 0 1 1 -19.2 0z'/%3E%3Cpath fill='var(--a)' d='M14 16V6.4A9.6 9.6 0 0 1 23.6 16z'/%3E%3Cpath fill='var(--r)' d='M14 16V25.6A9.6 9.6 0 0 1 4.4 16z'/%3E%3Cpath fill='var(--r)' d='M14 25.6H31V29H14z'/%3E%3C/svg%3E">
+<script>
+  /* Follow the OS colour scheme on first paint; the toggle button overrides it. */
+  try {
+    if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+  } catch (_) {}
+</script>
 <style>
-  /* CharterQS Minimalist Monochrome Design Tokens */
+  /* ==========================================================================
+     CharterQS tender map. Visual layer built on the CharterQS design tokens
+     (brand/tokens/tokens.json). Self-contained: no web fonts or remote assets
+     are requested, so a confidential tender never leaves the machine.
+     ========================================================================== */
   :root {
-    --bg: #fafafa;
-    --surface: #ffffff;
-    --subtle: #f4f4f5;
-    --hover: #f4f4f5;
-    --border: #e4e4e7;
-    --border-strong: #d4d4d8;
-    --ink: #09090b;
-    --ink-2: #52525b;
-    --ink-3: #71717a;
-    --accent: #18181b;
-    --accent-fg: #ffffff;
-    --pos: #15803d;
-    --pos-bg: #f0fdf4;
-    --neg: #b91c1c;
-    --neg-bg: #fef2f2;
-    --mod: #a16207;
-    --mod-bg: #fefce8;
-    --mark: #fef08a;
-    --font-sans: "Inter", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "Cascadia Mono", "Liberation Mono", Menlo, monospace;
-    --radius: 8px;
-    --radius-sm: 5px;
+    color-scheme: light;
+    --bg: #F8F6F1;
+    --surface: #FFFFFF;
+    --subtle: #F1EEE7;
+    --hover: #F4F1EB;
+    --border: #E5E0D6;
+    --border-strong: #D2CBBE;
+    --ink: #0E1B2C;
+    --ink-2: #3B4A5E;
+    --ink-3: #5A6577;
+    --accent: #1E3A5A;
+    --accent-fg: #FFFFFF;
+    --link: #2A5480;
+    --brass: #C08A2A;
+    --brass-ink: #8A5F12;
+    --focus: #2A5480;
+    --logo-ink: #0E1B2C;
+    --logo-accent: #C08A2A;
+    --pos: #1D6B3F;
+    --pos-bg: #E7F2EA;
+    --neg: #B42318;
+    --neg-bg: #FBECEA;
+    --mod: #8F5500;
+    --mod-bg: #FBF0DC;
+    --mark: #F3DFA8;
+    --shadow: 0 1px 2px rgba(14, 27, 44, 0.04), 0 8px 24px rgba(14, 27, 44, 0.06);
+    --shadow-pop: 0 16px 40px rgba(14, 27, 44, 0.16);
+    --font-sans: "IBM Plex Sans", "IBM Plex Sans Arabic", "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", "Noto Sans Arabic", Tahoma, sans-serif;
+    --font-arabic: "IBM Plex Sans Arabic", "Segoe UI", "Noto Sans Arabic", "Geeza Pro", Tahoma, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+    --radius: 10px;
+    --radius-sm: 6px;
   }
   [data-theme="dark"] {
-    --bg: #09090b;
-    --surface: #111113;
-    --subtle: #18181b;
-    --hover: #1c1c20;
-    --border: #27272a;
-    --border-strong: #3f3f46;
-    --ink: #fafafa;
-    --ink-2: #a1a1aa;
-    --ink-3: #71717a;
-    --accent: #fafafa;
-    --accent-fg: #09090b;
-    --pos: #4ade80;
-    --pos-bg: rgba(34, 197, 94, 0.12);
-    --neg: #f87171;
-    --neg-bg: rgba(239, 68, 68, 0.12);
-    --mod: #facc15;
-    --mod-bg: rgba(234, 179, 8, 0.12);
-    --mark: rgba(250, 204, 21, 0.28);
+    color-scheme: dark;
+    --bg: #0A121E;
+    --surface: #0F1A2A;
+    --subtle: #16233A;
+    --hover: #1A2942;
+    --border: #22324A;
+    --border-strong: #334663;
+    --ink: #ECEFF4;
+    --ink-2: #B7C1CF;
+    --ink-3: #8E9AAD;
+    --accent: #C9D8EA;
+    --accent-fg: #0E1B2C;
+    --link: #9DB8D9;
+    --brass: #D4A54F;
+    --brass-ink: #E3C17F;
+    --focus: #E3C17F;
+    --logo-ink: #F8F6F1;
+    --logo-accent: #D4A54F;
+    --pos: #6DD39A;
+    --pos-bg: #12302A;
+    --neg: #FF8A7A;
+    --neg-bg: #3A1A1E;
+    --mod: #F2B65A;
+    --mod-bg: #33280F;
+    --mark: #5C4A1E;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+    --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.5);
   }
 
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -60,27 +91,44 @@
     font-family: var(--font-sans);
     background: var(--bg);
     color: var(--ink);
-    font-size: 13px;
+    font-size: 13.5px;
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
     font-variant-numeric: tabular-nums;
+    border-top: 3px solid var(--brass);
   }
-  button, input, select { font-family: var(--font-sans); font-size: 12.5px; color: var(--ink); }
-  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  html[lang="ar"] body { font-family: var(--font-arabic); font-size: 14px; line-height: 1.7; }
+  button, input, select { font-family: inherit; font-size: 12.5px; color: var(--ink); }
+  a { color: var(--link); }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
   mark { background: var(--mark); color: inherit; padding: 0 2px; border-radius: 2px; }
-  .mono { font-family: var(--font-mono); font-size: 11.5px; }
+  .mono { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0; }
   .tnum { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
   .num { text-align: end; font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; white-space: nowrap; }
+  .skip-link {
+    position: absolute;
+    inset-inline-start: 12px;
+    top: -60px;
+    z-index: 200;
+    background: var(--accent);
+    color: var(--accent-fg);
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .skip-link:focus { top: 10px; }
 
-  /* Top Navigation Header */
+  /* Top bar: datum mark + product + project identity, search, controls */
   .topbar {
     position: sticky;
     top: 0;
     z-index: 50;
-    background: var(--surface);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: saturate(1.4) blur(8px);
     border-bottom: 1px solid var(--border);
-    padding: 0 24px;
-    min-height: 54px;
+    padding: 8px 24px;
+    min-height: 58px;
     display: flex;
     align-items: center;
     gap: 16px;
@@ -88,19 +136,23 @@
   }
   .brand-cluster { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .brand-mark {
-    width: 24px;
-    height: 24px;
-    border-radius: 5px;
-    background: var(--accent);
-    color: var(--accent-fg);
+    width: 30px;
+    height: 26px;
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-family: var(--font-mono);
-    font-weight: 600;
-    font-size: 11px;
     flex-shrink: 0;
   }
+  .brand-mark svg { width: 100%; height: 100%; display: block; }
+  .bm-ink { fill: var(--logo-ink); }
+  .bm-acc { fill: var(--logo-accent); }
+  .brand-word {
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .brand-word b { font-weight: 600; color: var(--brass-ink); }
+  .brand-sep { width: 1px; height: 22px; background: var(--border-strong); flex-shrink: 0; }
   .proj-name {
     font-weight: 600;
     font-size: 13.5px;
@@ -108,19 +160,19 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 460px;
+    max-width: 420px;
   }
 
-  /* Global Search Input */
+  /* Global search */
   .search-wrap {
     flex: 1;
     min-width: 220px;
-    max-width: 480px;
+    max-width: 520px;
     position: relative;
   }
   .search-icon {
     position: absolute;
-    inset-inline-start: 10px;
+    inset-inline-start: 11px;
     top: 50%;
     transform: translateY(-50%);
     color: var(--ink-3);
@@ -128,18 +180,18 @@
   }
   .search-input {
     width: 100%;
-    height: 34px;
-    padding: 0 54px 0 32px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    height: 36px;
+    padding-block: 0;
+    padding-inline: 34px 56px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
     background: var(--subtle);
     color: var(--ink);
-    font-size: 12.5px;
-    transition: border-color 0.15s, background-color 0.15s;
+    font-size: 13px;
+    transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
   }
-  [dir="rtl"] .search-input { padding: 0 32px 0 54px; }
-  .search-input::placeholder { color: var(--ink-3); }
-  .search-input:focus { outline: none; border-color: var(--ink-2); background: var(--surface); }
+  .search-input::placeholder { color: var(--ink-3); opacity: 1; }
+  .search-input:focus { outline: none; border-color: var(--focus); background: var(--surface); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
   .kbd-hint {
     position: absolute;
     inset-inline-end: 8px;
@@ -150,68 +202,69 @@
     color: var(--ink-3);
     background: var(--surface);
     border: 1px solid var(--border);
+    border-bottom-width: 2px;
     border-radius: 4px;
-    padding: 1px 5px;
+    padding: 0 5px;
     pointer-events: none;
   }
   .search-dropdown {
     display: none;
     position: absolute;
     top: calc(100% + 6px);
-    left: 0;
-    right: 0;
-    max-height: 440px;
+    inset-inline: 0;
+    max-height: 460px;
     overflow-y: auto;
     background: var(--surface);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+    box-shadow: var(--shadow-pop);
     z-index: 100;
   }
   .search-dropdown.open { display: block; }
   .s-item { padding: 10px 14px; border-bottom: 1px solid var(--border); cursor: pointer; }
   .s-item:last-child { border-bottom: none; }
-  .s-item:hover { background: var(--hover); }
+  .s-item:hover, .s-item:focus-visible { background: var(--hover); }
 
-  /* Controls & Buttons */
+  /* Controls */
   .hdr-controls { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
   .ctrl-btn, .ctrl-select {
     height: 32px;
-    padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    padding: 0 11px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
     background: var(--surface);
     color: var(--ink-2);
     font-weight: 500;
-    font-size: 12px;
+    font-size: 12.5px;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     transition: background-color 0.12s, color 0.12s, border-color 0.12s;
   }
-  .ctrl-select { max-width: 185px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ctrl-btn:hover, .ctrl-select:hover { background: var(--hover); color: var(--ink); border-color: var(--border-strong); }
+  .ctrl-select { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ctrl-btn:hover, .ctrl-select:hover { background: var(--hover); color: var(--ink); border-color: var(--ink-3); }
   .ctrl-btn-solid { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-  .ctrl-btn-solid:hover { opacity: 0.88; background: var(--accent); color: var(--accent-fg); }
-  .ctrl-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .ctrl-btn-solid:hover { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); filter: brightness(1.12); }
+  .ctrl-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
-  /* Quiet Monochrome Pills & Semantic Dots */
+  /* Tags & semantic dots (state is always text + dot, never colour alone) */
   .tag {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    height: 21px;
-    padding: 0 7px;
-    border-radius: var(--radius-sm);
+    gap: 6px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
     border: 1px solid var(--border);
     background: var(--subtle);
     color: var(--ink-2);
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 500;
     white-space: nowrap;
   }
-  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); flex-shrink: 0; }
+  .tag.mono { border-radius: var(--radius-sm); font-size: 11px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); flex-shrink: 0; }
   .dot-pos { background: var(--pos); }
   .dot-neg { background: var(--neg); }
   .dot-mod { background: var(--mod); }
@@ -219,46 +272,55 @@
   .text-neg { color: var(--neg); }
   .text-mod { color: var(--mod); }
 
-  /* Sub-Navigation Bar */
+  /* Workspace tabs */
   .subnav {
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     padding: 0 24px;
     display: flex;
-    gap: 20px;
+    gap: 24px;
     overflow-x: auto;
+    scrollbar-width: thin;
   }
   .nav-tab {
     border: none;
     background: none;
-    padding: 11px 0;
-    color: var(--ink-3);
+    padding: 12px 0 11px;
+    color: var(--ink-2);
     font-weight: 500;
-    font-size: 12.8px;
+    font-size: 13px;
     cursor: pointer;
     border-bottom: 2px solid transparent;
     white-space: nowrap;
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    transition: color 0.12s;
+    transition: color 0.12s, border-color 0.12s;
   }
-  .nav-tab:hover { color: var(--ink); }
-  .nav-tab.active { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
-  .nav-count { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
-  .nav-count.has-alert { color: var(--neg); font-weight: 600; }
+  .nav-tab:hover { color: var(--ink); border-bottom-color: var(--border-strong); }
+  .nav-tab.active { color: var(--ink); border-bottom-color: var(--brass); font-weight: 600; }
+  .nav-count {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-3);
+    background: var(--subtle);
+    border-radius: 999px;
+    padding: 0 7px;
+    line-height: 18px;
+  }
+  .nav-count.has-alert { color: var(--neg); background: var(--neg-bg); font-weight: 600; }
 
-  /* Main Container */
-  .workspace { max-width: 1440px; margin: 0 auto; padding: 24px 24px 56px; }
-  .pane { display: none; flex-direction: column; gap: 24px; }
+  /* Workspace */
+  .workspace { max-width: 1440px; margin: 0 auto; padding: 24px 24px 64px; }
+  .pane { display: none; flex-direction: column; gap: 20px; }
   .pane.active { display: flex; }
 
-  /* Unified Surface Blocks (Zero Nested Card-in-Card) */
   .panel {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     overflow: hidden;
+    box-shadow: var(--shadow);
   }
   .panel-hdr {
     padding: 14px 18px;
@@ -269,10 +331,10 @@
     gap: 12px;
     flex-wrap: wrap;
   }
-  .panel-title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
-  .panel-desc { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+  .panel-title { font-size: 14px; font-weight: 600; color: var(--ink); letter-spacing: -0.005em; }
+  .panel-desc { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
 
-  /* Unified Horizontal Metric Strip (1px Hairline Grid) */
+  /* KPI strip: each figure sits on a short brass datum tick */
   .metric-strip {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -281,17 +343,26 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     overflow: hidden;
+    box-shadow: var(--shadow);
   }
-  .metric-cell { padding: 16px 18px; background: var(--surface); }
-  .m-label { font-size: 12px; color: var(--ink-3); font-weight: 500; }
-  .m-value { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); margin: 4px 0 2px; }
-  .m-meta { font-size: 11.5px; color: var(--ink-2); }
+  .metric-cell { padding: 16px 18px 15px; background: var(--surface); position: relative; }
+  .metric-cell::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    inset-inline-start: 18px;
+    width: 18px;
+    height: 2px;
+    background: var(--brass);
+  }
+  .m-label { font-size: 12px; color: var(--ink-2); font-weight: 500; }
+  .m-value { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); margin: 4px 0 2px; line-height: 1.25; }
+  .m-meta { font-size: 12px; color: var(--ink-3); }
 
-  /* Callout Notice */
   .notice {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-inline-start: 3px solid var(--neg);
+    background: var(--neg-bg);
+    border: 1px solid color-mix(in srgb, var(--neg) 30%, var(--border));
+    border-inline-start: 4px solid var(--neg);
     border-radius: var(--radius);
     padding: 14px 18px;
     display: flex;
@@ -301,11 +372,11 @@
     flex-wrap: wrap;
   }
 
-  /* Segmented Lifecycle Bar */
+  /* Lifecycle bar */
   .seg-bar {
-    height: 6px;
+    height: 8px;
     background: var(--subtle);
-    border-radius: 3px;
+    border-radius: 4px;
     display: flex;
     overflow: hidden;
     gap: 2px;
@@ -325,17 +396,17 @@
   }
   .stage-item:hover { background: var(--hover); }
 
-  /* Clean Architectural Data Tables */
+  /* Tables */
   .table-scroll { width: 100%; overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; text-align: start; }
   th {
     padding: 10px 16px;
     text-align: start;
     font-size: 11.5px;
-    font-weight: 500;
-    color: var(--ink-3);
+    font-weight: 600;
+    color: var(--ink-2);
     background: var(--subtle);
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--border-strong);
     white-space: nowrap;
   }
   th.num { text-align: end; }
@@ -343,28 +414,29 @@
     padding: 12px 16px;
     border-bottom: 1px solid var(--border);
     vertical-align: top;
-    font-size: 12.8px;
+    font-size: 13px;
     color: var(--ink);
   }
   tbody tr:last-child td { border-bottom: none; }
   tr.row-link { cursor: pointer; transition: background-color 0.1s; }
   tr.row-link:hover td { background: var(--hover); }
+  tr.row-link:focus-visible { outline-offset: -2px; }
 
   .item-crumb { font-size: 11.5px; color: var(--ink-3); margin-bottom: 3px; }
   .item-prose { white-space: pre-wrap; word-break: break-word; max-width: 72ch; color: var(--ink); line-height: 1.55; }
   .item-preamble {
     margin-top: 8px;
     padding-inline-start: 10px;
-    border-inline-start: 2px solid var(--border-strong);
-    font-size: 11.8px;
+    border-inline-start: 2px solid var(--brass);
+    font-size: 12px;
     color: var(--ink-2);
     white-space: pre-wrap;
     max-width: 70ch;
   }
   .thin-prog { width: 100%; height: 4px; background: var(--subtle); border-radius: 2px; overflow: hidden; margin-top: 5px; }
-  .thin-prog > div { height: 100%; background: var(--ink); border-radius: 2px; }
+  .thin-prog > div { height: 100%; background: var(--accent); border-radius: 2px; }
 
-  /* Filter Strip */
+  /* Filter strip */
   .toolbar {
     padding: 12px 16px;
     border-bottom: 1px solid var(--border);
@@ -374,29 +446,32 @@
     align-items: center;
     background: var(--surface);
   }
-  .toolbar input[type="text"], .toolbar select {
+  .toolbar input[type="text"], .toolbar select, #reader-search {
     height: 32px;
     padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
     background: var(--subtle);
     color: var(--ink);
-    font-size: 12px;
+    font-size: 12.5px;
+    max-width: 100%;
   }
-  .toolbar input[type="text"]:focus, .toolbar select:focus { outline: none; border-color: var(--ink-2); background: var(--surface); }
+  .toolbar input[type="text"]::placeholder, #reader-search::placeholder { color: var(--ink-3); opacity: 1; }
+  .toolbar input[type="text"]:focus, .toolbar select:focus, #reader-search:focus { outline: none; border-color: var(--focus); background: var(--surface); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
+  .toolbar input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; }
 
-  /* Matrix Interactive Cell */
+  /* Matrix cells */
   td.m-slot { cursor: pointer; transition: background-color 0.12s; }
   td.m-slot:hover { background: var(--hover); }
-  td.m-slot.m-active { background: var(--subtle); box-shadow: inset 0 -2px 0 var(--ink); }
+  td.m-slot.m-active { background: var(--subtle); box-shadow: inset 0 -2px 0 var(--brass); }
 
-  /* Document Reader Split */
+  /* Document reader */
   .reader-grid {
     display: grid;
     grid-template-columns: minmax(250px, 310px) minmax(0, 1fr);
     min-height: 540px;
   }
-  @media (max-width: 860px) { .reader-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 860px) { .reader-grid { grid-template-columns: 1fr; } .file-nav { max-height: 280px; border-inline-end: none; border-bottom: 1px solid var(--border); } }
   .file-nav { border-inline-end: 1px solid var(--border); max-height: 700px; overflow-y: auto; }
   .file-row {
     padding: 12px 16px;
@@ -405,8 +480,8 @@
     transition: background-color 0.1s;
   }
   .file-row:hover { background: var(--hover); }
-  .file-row.active { background: var(--subtle); box-shadow: inset 2px 0 0 var(--ink); }
-  [dir="rtl"] .file-row.active { box-shadow: inset -2px 0 0 var(--ink); }
+  .file-row.active { background: var(--subtle); box-shadow: inset 3px 0 0 var(--brass); }
+  [dir="rtl"] .file-row.active { box-shadow: inset -3px 0 0 var(--brass); }
   .doc-right { display: flex; flex-direction: column; min-width: 0; }
   .doc-stream { padding: 18px 22px; max-height: 640px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 18px; }
   .doc-block { padding-bottom: 18px; border-bottom: 1px solid var(--border); }
@@ -415,25 +490,26 @@
     margin-top: 8px;
     padding: 12px 14px;
     background: var(--subtle);
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     font-family: var(--font-mono);
-    font-size: 11.8px;
+    font-size: 12px;
     line-height: 1.6;
     white-space: pre-wrap;
     word-break: break-word;
     color: var(--ink-2);
   }
+  html[lang="ar"] .doc-pre { font-family: var(--font-arabic); font-size: 13px; }
 
-  /* Diff Values */
+  /* Revision diffs */
   .val-old { color: var(--neg); background: var(--neg-bg); text-decoration: line-through; padding: 1px 5px; border-radius: 3px; font-family: var(--font-mono); font-size: 11.5px; }
   .val-new { color: var(--pos); background: var(--pos-bg); font-weight: 500; padding: 1px 5px; border-radius: 3px; font-family: var(--font-mono); font-size: 11.5px; }
 
-  /* 360° Slide-Over Dossier Sheet */
+  /* Dossier sheet */
   .backdrop {
     display: none;
     position: fixed;
     inset: 0;
-    background: rgba(9, 9, 11, 0.35);
+    background: rgba(8, 17, 29, 0.45);
     z-index: 90;
   }
   .backdrop.open { display: block; }
@@ -442,21 +518,23 @@
     top: 0;
     bottom: 0;
     inset-inline-end: 0;
-    width: min(640px, 94vw);
+    width: min(660px, 94vw);
     background: var(--surface);
     border-inline-start: 1px solid var(--border);
-    box-shadow: -8px 0 32px rgba(0, 0, 0, 0.08);
+    box-shadow: var(--shadow-pop);
     z-index: 95;
     display: flex;
     flex-direction: column;
     transform: translateX(102%);
-    transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    visibility: hidden;
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.2s;
   }
   [dir="rtl"] .sheet { transform: translateX(-102%); }
-  .sheet.open { transform: translateX(0); }
+  .sheet.open { transform: translateX(0); visibility: visible; transition-delay: 0s; }
   .sheet-hdr {
     padding: 14px 20px;
     border-bottom: 1px solid var(--border);
+    border-top: 3px solid var(--brass);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -477,7 +555,7 @@
   .rel-row {
     padding: 10px 12px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     cursor: pointer;
     display: flex;
     justify-content: space-between;
@@ -488,25 +566,102 @@
   }
   .rel-row:hover { background: var(--hover); border-color: var(--border-strong); }
 
+  /* Bidirectional text: tender data keeps its own direction inside either UI language.
+     Alignment is pinned physically so mixed Arabic/English rows still line up. */
+  .workspace, .sheet-body, .search-dropdown { text-align: left; }
+  [dir="rtl"] .workspace, [dir="rtl"] .sheet-body, [dir="rtl"] .search-dropdown { text-align: right; }
+  table, th, td { text-align: inherit; }
+  .num, th.num { text-align: right; }
+  [dir="rtl"] .num, [dir="rtl"] th.num { text-align: left; }
+  td > div, td > span, td > button, .metric-cell div, .dl-row dd, .doc-pre, .item-prose, .item-preamble,
+  .item-crumb, .s-item > div, .rel-row div, .rel-row > span, .doc-block > div, .file-row > div, .proj-name,
+  #drawer-body > div > div, .tnum > span, .val-old, .val-new, .panel-title, #reader-doc-meta, #matrix-drill-list div {
+    unicode-bidi: plaintext;
+  }
+
+  /* Colophon */
+  .colophon {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 0 24px 32px;
+    color: var(--ink-3);
+    font-size: 12px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .colophon svg { width: 18px; height: 16px; }
+
+  /* Phone layout */
+  @media (max-width: 720px) {
+    .topbar { padding: 8px 14px; gap: 10px; }
+    .brand-word, .brand-sep { display: none; }
+    .proj-name { max-width: calc(100vw - 150px); }
+    .search-wrap { order: 3; flex-basis: 100%; max-width: none; }
+    .hdr-controls { margin-inline-start: auto; }
+    .ctrl-select { max-width: 120px; }
+    .subnav { padding: 0 14px; gap: 18px; }
+    .workspace { padding: 16px 12px 48px; }
+    .panel-hdr { padding: 12px 14px; }
+    th, td { padding: 10px 12px; }
+    .dl-row { grid-template-columns: 110px minmax(0, 1fr); }
+    .m-value { font-size: 21px; }
+    .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metric-cell { padding: 14px 14px 13px; }
+    .metric-cell::before { inset-inline-start: 14px; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { transition: none !important; }
+    *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
+  }
+
+  @media (forced-colors: active) {
+    .dot, .thin-prog > div, .seg-bar > div { forced-color-adjust: none; }
+    .nav-tab.active { border-bottom-color: CanvasText; }
+  }
+
+  /* Print: the active view on white paper, every figure legible in greyscale */
+  @media print {
+    @page { size: A4 landscape; margin: 12mm 10mm 14mm; }
+    :root, [data-theme="dark"] {
+      --bg: #FFFFFF; --surface: #FFFFFF; --subtle: #F3F3F3; --hover: #FFFFFF;
+      --border: #CFCFCF; --border-strong: #9A9A9A; --ink: #000000; --ink-2: #222222; --ink-3: #444444;
+      --logo-ink: #0E1B2C; --logo-accent: #C08A2A; --shadow: none; --shadow-pop: none;
+    }
+    body { border-top: none; font-size: 10pt; background: #FFFFFF; }
+    .topbar { position: static; backdrop-filter: none; background: #FFFFFF; border-bottom: 2px solid #000000; }
+    .search-wrap, .hdr-controls, .subnav, .backdrop, .sheet, .skip-link, #boq-pagination, #doc-pagination, .toolbar, #btn-close-drill { display: none !important; }
+    .workspace { max-width: none; padding: 10px 0 0; }
+    .panel, .metric-strip { box-shadow: none; break-inside: avoid-page; }
+    tr, .metric-cell, .stage-item { break-inside: avoid; }
+    thead { display: table-header-group; }
+    .table-scroll { overflow: visible; }
+    * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .colophon { padding: 8px 0 0; }
   }
 </style>
 </head>
+
 <body>
 
+<a class="skip-link" href="#main">Skip to content</a>
 <header class="topbar">
   <div class="brand-cluster">
-    <span class="brand-mark">QS</span>
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="4 4 49 40" focusable="false"><path class="bm-ink" fill-rule="evenodd" d="M6 24a18 18 0 1 0 36 0a18 18 0 1 0 -36 0zM9.6 24a14.4 14.4 0 1 1 28.8 0a14.4 14.4 0 1 1 -28.8 0z"/><path class="bm-acc" d="M24 24V12A12 12 0 0 1 36 24z"/><path class="bm-ink" d="M24 24V36A12 12 0 0 1 12 24z"/><path class="bm-ink" d="M24 38.4H51V42H24z"/></svg>
+    </span>
+    <span class="brand-word" lang="en" dir="ltr">Charter<b>QS</b></span>
+    <span class="brand-sep" aria-hidden="true"></span>
     <span class="proj-name" id="hdr-project-title">CharterQS</span>
     <span class="tag mono" id="hdr-rev-badge">REV-00</span>
   </div>
 
-  <div class="search-wrap">
-    <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-    <input type="text" id="global-search" class="search-input"
+  <div class="search-wrap" role="search">
+    <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4-4"/></svg>
+    <input type="text" id="global-search" class="search-input" aria-label="Search the tender"
       placeholder="Search BOQ, specs, drawings, addenda..." autocomplete="off">
-    <span class="kbd-hint">⌘K</span>
+    <span class="kbd-hint" aria-hidden="true">⌘K</span>
     <div class="search-dropdown" id="search-dropdown"></div>
   </div>
 
@@ -514,7 +669,7 @@
     <select id="global-rev-filter" class="ctrl-select" aria-label="Revision filter">
       <option value="ALL" data-i18n="opt_all_revs">All revisions</option>
     </select>
-    <button class="ctrl-btn" id="btn-lang" type="button">عربي</button>
+    <button class="ctrl-btn" id="btn-lang" type="button" lang="ar">عربي</button>
     <button class="ctrl-btn" id="btn-theme" type="button">Dark</button>
   </div>
 </header>
@@ -545,7 +700,7 @@
   </button>
 </nav>
 
-<main class="workspace">
+<main class="workspace" id="main" tabindex="-1">
   <!-- VIEW 1: OVERVIEW & TRACKING -->
   <section class="pane active" id="pane-overview">
     <div id="stale-pkg-banner"></div>
@@ -631,10 +786,10 @@
   <section class="pane" id="pane-boq">
     <div class="panel">
       <div class="toolbar">
-        <input type="text" id="boq-search" placeholder="Filter descriptions, codes, formulas..." style="min-width:220px">
-        <select id="boq-sheet-filter"><option value="ALL" data-i18n="opt_all_sheets">All sheets / zones</option></select>
-        <select id="boq-disc-filter"><option value="ALL" data-i18n="opt_all_discs">All disciplines</option></select>
-        <select id="boq-stage-filter">
+        <input type="text" id="boq-search" aria-label="Filter BOQ items" placeholder="Filter descriptions, codes, formulas..." style="min-width:min(220px,100%)">
+        <select id="boq-sheet-filter" aria-label="Sheet or zone"><option value="ALL" data-i18n="opt_all_sheets">All sheets / zones</option></select>
+        <select id="boq-disc-filter" aria-label="Discipline"><option value="ALL" data-i18n="opt_all_discs">All disciplines</option></select>
+        <select id="boq-stage-filter" aria-label="Tracking stage">
           <option value="ALL" data-i18n="opt_all_stages">All stages</option>
           <option value="UNASSIGNED" data-i18n="st_unassigned">Unassigned</option>
           <option value="SELF_PERFORM_PENDING" data-i18n="st_self">Self-perform</option>
@@ -646,21 +801,21 @@
           <option value="RATE_ONLY" data-i18n="st_ro">Rate-only</option>
           <option value="SUPERSEDED" data-i18n="st_del">Deleted in addendum</option>
         </select>
-        <select id="boq-change-filter">
+        <select id="boq-change-filter" aria-label="Addendum change state">
           <option value="ALL" data-i18n="opt_all_chg">All change states</option>
           <option value="CHANGED_ANY" data-i18n="opt_chg_any">Changed in addendum</option>
           <option value="ADDED" data-i18n="opt_chg_add">Added</option>
           <option value="MODIFIED" data-i18n="opt_chg_mod">Modified</option>
           <option value="DELETED" data-i18n="opt_chg_del">Deleted</option>
         </select>
-        <select id="boq-qa-filter">
+        <select id="boq-qa-filter" aria-label="QA state">
           <option value="ALL" data-i18n="opt_all_qa">All QA states</option>
           <option value="ANOMALY" data-i18n="opt_qa_anom">Flagged anomalies only</option>
         </select>
-        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-2);cursor:pointer">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2);cursor:pointer">
           <input type="checkbox" id="chk-show-preambles" checked> <span data-i18n="lbl_preambles">Preambles</span>
         </label>
-        <span class="tnum" id="boq-filter-summary" style="margin-inline-start:auto;color:var(--ink-3);font-size:12px"></span>
+        <span class="tnum" id="boq-filter-summary" role="status" style="margin-inline-start:auto;color:var(--ink-3);font-size:12px"></span>
       </div>
 
       <div class="table-scroll">
@@ -693,8 +848,8 @@
           <div class="panel-title" id="reader-doc-title">Tender documents</div>
           <div class="panel-desc" id="reader-doc-meta"></div>
         </div>
-        <input type="text" id="reader-search" placeholder="Filter text or page inside selected file..."
-          style="height:32px;padding:0 10px;border:1px solid var(--border);border-radius:6px;background:var(--subtle);min-width:240px">
+        <input type="text" id="reader-search" aria-label="Filter inside the selected document" placeholder="Filter text or page inside selected file..."
+          style="min-width:min(240px,100%)">
       </div>
       <div class="reader-grid">
         <div class="file-nav" id="doc-files-list"></div>
@@ -757,8 +912,8 @@
           <div class="panel-desc" data-i18n="d_vers">Exact item-by-item and file-level deltas across tender revisions</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <select id="diff-rev-select" class="ctrl-select"><option value="ALL" data-i18n="opt_all_revs">All revisions</option></select>
-          <select id="diff-kind-select" class="ctrl-select">
+          <select id="diff-rev-select" class="ctrl-select" aria-label="Revision"><option value="ALL" data-i18n="opt_all_revs">All revisions</option></select>
+          <select id="diff-kind-select" class="ctrl-select" aria-label="Change type">
             <option value="ALL" data-i18n="dk_all">All change types</option>
             <option value="STALE_PACKAGE_ALERT" data-i18n="dk_stale">Stale package alerts</option>
             <option value="ADDED_ITEM" data-i18n="dk_add">Added items</option>
@@ -789,6 +944,11 @@
     </div>
   </section>
 </main>
+
+<footer class="colophon">
+  <svg viewBox="4 4 49 40" aria-hidden="true" focusable="false"><path class="bm-ink" fill-rule="evenodd" d="M6 24a18 18 0 1 0 36 0a18 18 0 1 0 -36 0zM9.6 24a14.4 14.4 0 1 1 28.8 0a14.4 14.4 0 1 1 -28.8 0z"/><path class="bm-acc" d="M24 24V12A12 12 0 0 1 36 24z"/><path class="bm-ink" d="M24 24V36A12 12 0 0 1 12 24z"/><path class="bm-ink" d="M24 38.4H51V42H24z"/></svg>
+  <span data-i18n="colophon">Generated by CharterQS. Every figure links to its cited source; verify against the tender documents before submission.</span>
+</footer>
 
 <!-- 360° SLIDE-OVER DOSSIER SHEET -->
 <div class="backdrop" id="drawer-backdrop"></div>
@@ -933,7 +1093,8 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
       drw_full_text: "Full untruncated text",
       drw_preamble: "Governing preamble / ref",
       drw_changelog: "Revision changelog",
-      drw_connected: "Connected records"
+      drw_connected: "Connected records",
+      colophon: "Generated by CharterQS. Every figure links to its cited source; verify against the tender documents before submission."
     },
     ar: {
       ph_global: "ابحث في المقايسة، المواصفات، المخططات، والملاحق...",
@@ -1042,7 +1203,8 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
       drw_full_text: "النص الكامل بدون اقتطاع",
       drw_preamble: "المقدمة الحاكمة / المرجع",
       drw_changelog: "سجل تعديلات الإصدارات",
-      drw_connected: "السجلات المرتبطة"
+      drw_connected: "السجلات المرتبطة",
+      colophon: "تم الإنشاء بواسطة تشارتر كيو إس. كل رقم مرتبط بمصدره الموثّق؛ راجعه على مستندات العطاء قبل التقديم."
     }
   };
 
@@ -2081,6 +2243,91 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
   }
 
   boot();
+})();
+</script>
+<script>
+/* Accessibility layer: additive only. Makes every clickable record keyboard-operable,
+   keeps tab state, drawer focus and control labels in sync with the active language/theme. */
+(function () {
+  const CLICKABLE = "tr.row-link, .stage-item, td.m-slot, .file-row, .rel-row, .s-item";
+  const html = document.documentElement;
+  const LABELS = {
+    en: { "global-search": "Search the tender", "boq-search": "Filter BOQ items", "reader-search": "Filter inside the selected document",
+          "boq-sheet-filter": "Sheet or zone", "boq-disc-filter": "Discipline", "boq-stage-filter": "Tracking stage",
+          "boq-change-filter": "Addendum change state", "boq-qa-filter": "QA state", "global-rev-filter": "Revision filter",
+          "diff-rev-select": "Revision", "diff-kind-select": "Change type", skip: "Skip to content" },
+    ar: { "global-search": "البحث في مستندات العطاء", "boq-search": "تصفية بنود المقايسة", "reader-search": "البحث داخل المستند المحدد",
+          "boq-sheet-filter": "الشيت أو المنطقة", "boq-disc-filter": "التخصص", "boq-stage-filter": "مرحلة التتبع",
+          "boq-change-filter": "حالة التعديل بالملحق", "boq-qa-filter": "حالة التدقيق", "global-rev-filter": "تصفية الإصدار",
+          "diff-rev-select": "الإصدار", "diff-kind-select": "نوع التعديل", skip: "انتقل إلى المحتوى" }
+  };
+  let lastFocus = null;
+  let scheduled = false;
+
+  function syncLabels() {
+    const lang = html.getAttribute("lang") === "ar" ? "ar" : "en";
+    const map = LABELS[lang];
+    Object.keys(map).forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.setAttribute("aria-label", map[id]);
+    });
+    const skip = document.querySelector(".skip-link");
+    if (skip) skip.textContent = map.skip;
+    const langBtn = document.getElementById("btn-lang");
+    if (langBtn) langBtn.setAttribute("lang", lang === "ar" ? "en" : "ar");
+  }
+
+  function enhance() {
+    scheduled = false;
+    document.querySelectorAll(CLICKABLE).forEach(el => {
+      if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
+      if (!el.hasAttribute("role") && el.tagName !== "TR" && el.tagName !== "TD") el.setAttribute("role", "button");
+    });
+    document.querySelectorAll(".nav-tab").forEach(t => {
+      if (t.classList.contains("active")) t.setAttribute("aria-current", "page");
+      else t.removeAttribute("aria-current");
+    });
+    document.querySelectorAll(".table-scroll, .file-nav, .doc-stream").forEach(el => {
+      if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) {
+        if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
+      }
+    });
+  }
+  function schedule() {
+    if (!scheduled) { scheduled = true; requestAnimationFrame(enhance); }
+  }
+
+  document.addEventListener("keydown", e => {
+    const t = e.target;
+    if ((e.key === "Enter" || e.key === " ") && t && t.matches && t.matches(CLICKABLE)) {
+      e.preventDefault();
+      t.click();
+    }
+  });
+
+  const drawer = document.getElementById("dossier-drawer");
+  if (drawer) {
+    drawer.setAttribute("role", "dialog");
+    drawer.setAttribute("aria-modal", "true");
+    new MutationObserver(() => {
+      if (drawer.classList.contains("open")) {
+        if (!drawer.contains(document.activeElement)) lastFocus = document.activeElement;
+        const closeBtn = document.getElementById("btn-drawer-close");
+        if (closeBtn && !drawer.contains(document.activeElement)) closeBtn.focus({ preventScroll: true });
+      } else if (lastFocus && document.body.contains(lastFocus)) {
+        lastFocus.focus({ preventScroll: true });
+        lastFocus = null;
+      }
+    }).observe(drawer, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  new MutationObserver(syncLabels).observe(html, { attributes: true, attributeFilter: ["lang"] });
+
+  const themeBtn = document.getElementById("btn-theme");
+  if (themeBtn && html.getAttribute("data-theme") === "dark") themeBtn.textContent = "Light";
+  syncLabels();
+  schedule();
 })();
 </script>
 </body>
