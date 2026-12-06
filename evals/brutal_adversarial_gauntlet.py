@@ -1810,7 +1810,7 @@ def run_pillar_9_scale_concurrency_and_routing(runner: GauntletRunner, tmp: Path
     t0 = time.perf_counter()
     docs: dict[str, list[str]] = {}
     descs: dict[str, list[str]] = {}
-    for role in ("contractor", "consultant", "subcontractor", "client"):
+    for role in sorted({p.parent.parent.parent.name for p in REPO_ROOT.glob("*/skills/*/SKILL.md")}):
         for sdir in sorted((REPO_ROOT / role / "skills").iterdir()):
             if sdir.is_dir() and (sdir / "SKILL.md").exists():
                 raw = (sdir / "SKILL.md").read_text(encoding="utf-8-sig")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CharterQS Strict Repository Validator across All 4 Role Packs (24 Self-Contained Skills)."""
+"""CharterQS Strict Repository Validator across every registered Role Pack (skill count discovered, never hard-coded)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,15 @@ from pathlib import Path
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ROLE_PACKS = ("contractor", "consultant", "subcontractor", "client")
+
+
+def discover_role_packs() -> tuple[str, ...]:
+    """Role packs are the plugin sources registered in the marketplace manifest (single source of truth)."""
+    market = json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    return tuple(str(p["source"]).strip().removeprefix("./").strip("/") for p in market.get("plugins", []))
+
+
+ROLE_PACKS = discover_role_packs()
 ALLOWED_FRONTMATTER_KEYS = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
 REL_PATH_RE = re.compile(r"(?:scripts|references|assets)/[A-Za-z0-9_./-]+")
 
@@ -33,6 +41,10 @@ def validate_all() -> dict[str, object]:
         REPO_ROOT / "gemini-extension.json",
         REPO_ROOT / ".cursor-plugin" / "plugin.json",
     ]
+    unregistered = sorted(d.name for d in REPO_ROOT.iterdir()
+                          if d.is_dir() and (d / "skills").is_dir() and d.name not in ROLE_PACKS)
+    if unregistered:
+        errors.append(f"Role pack directories not registered in marketplace.json: {unregistered}")
     for role in ROLE_PACKS:
         manifest_files.extend([
             REPO_ROOT / role / ".claude-plugin" / "plugin.json",
@@ -121,6 +133,7 @@ def validate_all() -> dict[str, object]:
     return {
         "status": "ok" if not errors else "failed",
         "version": expected_version,
+        "role_packs": list(ROLE_PACKS),
         "skills_validated": len(skill_stats),
         "skill_metrics": skill_stats,
         "errors": errors,

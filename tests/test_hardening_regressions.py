@@ -978,7 +978,7 @@ def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Pa
 def _build_tfidf_router() -> tuple[dict[str, dict[str, float]], dict[str, dict[str, float]], Any]:
     docs: dict[str, list[str]] = {}
     descs: dict[str, list[str]] = {}
-    for role in ("contractor", "consultant", "subcontractor", "client"):
+    for role in sorted({p.parent.parent.parent.name for p in REPO_ROOT.glob("*/skills/*/SKILL.md")}):
         for sdir in sorted((REPO_ROOT / role / "skills").iterdir()):
             if sdir.is_dir() and (sdir / "SKILL.md").exists():
                 raw = (sdir / "SKILL.md").read_text(encoding="utf-8-sig")
@@ -1010,7 +1010,7 @@ def _cos(v1: dict[str, float], v2: dict[str, float]) -> float:
 
 def test_bilingual_arabic_english_routing_and_ood_rejection_smoke() -> None:
     skill_vecs, desc_vecs, vec_fn = _build_tfidf_router()
-    assert len(skill_vecs) == 24
+    assert len(skill_vecs) == len(list(REPO_ROOT.glob("*/skills/*/SKILL.md")))
 
     # Pairwise description similarity gate < 0.50
     names = sorted(desc_vecs.keys())

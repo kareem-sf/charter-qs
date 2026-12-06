@@ -228,7 +228,7 @@ def test_repo_validation_and_sync_clean() -> None:
     res = json.loads(proc.stdout)
     assert res["status"] == "ok"
     assert res["version"] == "0.0.1"
-    assert res["skills_validated"] == 24
+    assert res["skills_validated"] == len(list(REPO_ROOT.glob("*/skills/*/SKILL.md")))
 
 
 def test_tender_graph_two_pass_probe_ingest_cache_and_html_map(

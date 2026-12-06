@@ -55,7 +55,7 @@ def run_routing_evals() -> dict[str, object]:
 
     all_sdirs = [
         sdir
-        for role in ("contractor", "consultant", "subcontractor", "client")
+        for role in sorted({p.parent.parent.parent.name for p in REPO_ROOT.glob("*/skills/*/SKILL.md")})
         for sdir in sorted((REPO_ROOT / role / "skills").iterdir())
         if sdir.is_dir() and (sdir / "SKILL.md").exists()
     ]

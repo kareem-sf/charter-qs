@@ -5,7 +5,7 @@
     "url": "https://github.com/kareem-sf/charter-qs"
   },
   "metadata": {
-    "description": "Chartered-grade Quantity Surveying & Construction Tendering Ecosystem across 4 Role Packs (Contractor, Consultant/PQS, Subcontractor, Client/Developer)",
+    "description": "Chartered-grade Quantity Surveying & Construction Tendering Ecosystem across Role Packs (Contractor, Consultant/PQS, Subcontractor, Client/Developer, Claims & Disputes)",
     "version": "0.0.1"
   },
   "plugins": [
@@ -26,7 +26,7 @@
     {
       "name": "subcontractor",
       "source": "./subcontractor",
-      "description": "Specialist Trade Subcontractor 3-Skill Suite (Attendance Audit & Non-Destructive RFQ Quotation)",
+      "description": "Specialist Trade Subcontractor 5-Skill Suite (Terms Risk Review, Attendance Audit incl. PDF tick-box schedules, Non-Destructive RFQ Quotation & Interim Payment Applications)",
       "version": "0.0.1",
       "category": "engineering"
     },
@@ -34,6 +34,13 @@
       "name": "client",
       "source": "./client",
       "description": "Employer & Developer 3-Skill Commercial Governance & CapEx Drawdown Suite",
+      "version": "0.0.1",
+      "category": "engineering"
+    },
+    {
+      "name": "claims",
+      "source": "./claims",
+      "description": "Claims & Disputes 4-Skill Suite (P6 Time Impact Analysis, Delay Quantum & Notice Time-Bar Register)",
       "version": "0.0.1",
       "category": "engineering"
     }
