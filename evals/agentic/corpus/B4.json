@@ -1,0 +1,426 @@
+{
+ "agent": "B4",
+ "round": 2,
+ "retrieved": "2026-12-06",
+ "note": "Round-1 A4 real cases re-run with every input as a sourced Fact (qs_eitl). No new raw files were added: no public pair of real P6 updates of one project was found for a windows analysis.",
+ "cases": [
+  {
+   "case_id": "CL-CPM-EXPRESSWAY-R2",
+   "rerun_of": "CL-CPM-EXPRESSWAY",
+   "role": "claims",
+   "skills": [
+    "delay-analysis-tia"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "https://github.com/MutahirAbbas/xer-checker/blob/main/data/Expressway_Project.xer",
+     "retrieved": "2026-12-06",
+     "sha256": "f8efbb5305d3ce36be968ea5c736da194ce144ebad90781191082a43bc886e00",
+     "cache_path": "/home/user/qs-corpus/A4/_repos/xer-checker/data/Expressway_Project.xer",
+     "licence_note": "Public P6 sample folder https://drive.google.com/drive/folders/1ge9H0n2Nwjge17_P3TQKNPhARbThoR3R, obtained unmodified via https://github.com/MutahirAbbas/xer-checker (data/, SHA-256 matches that README); original author and licence unknown; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "P6 stored early/late dates and total float in the XER (P6 v7.0)",
+    "activities": 823,
+    "values_checked": 4115,
+    "mismatches": 0,
+    "project_finish": "2016-08-28 17:00"
+   },
+   "facts": "scheduling options cited from SCHEDOPTIONS",
+   "observed": {
+    "values_checked": 4115,
+    "mismatches": 0,
+    "project_finish": "2016-08-28 17:00"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "CL-CPM-POTDAR-R2",
+   "rerun_of": "CL-CPM-POTDAR",
+   "role": "claims",
+   "skills": [
+    "delay-analysis-tia"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://github.com/Suyash119/Primavera-P6-Project-",
+     "retrieved": "2026-12-06",
+     "sha256": "7485c31ce0a5ca5d521be4ea3d022971e29909451d9840f3ef876a3a24eb153f",
+     "cache_path": "/home/user/qs-corpus/A4/_repos/potdar/PotdarS.xer",
+     "licence_note": "Public GitHub repository without a licence file (all rights reserved by default); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "P6 stored dates in a progressed XER",
+    "activities": 103,
+    "values_checked": 495,
+    "mismatches": 0,
+    "project_finish": "2014-11-29 16:00"
+   },
+   "facts": "progress semantics cited from SCHEDOPTIONS",
+   "observed": {
+    "values_checked": 495,
+    "mismatches": 0,
+    "project_finish": "2014-11-29 16:00"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "CL-CPM-CCA-R2",
+   "rerun_of": "CL-CPM-CCA",
+   "role": "claims",
+   "skills": [
+    "delay-analysis-tia"
+   ],
+   "tier": "T4",
+   "files": [
+    {
+     "source_url": "https://github.com/MutahirAbbas/xer-checker/blob/main/data/CCA_R03_dt_24Oct11SC.xer",
+     "retrieved": "2026-12-06",
+     "sha256": "8f00d46101be2c56e23f761bd9fadfb10471ea77c79cb604f0510c4922a9e7d8",
+     "cache_path": "/home/user/qs-corpus/A4/_repos/xer-checker/data/CCA_R03_dt_24Oct11SC.xer",
+     "licence_note": "Public P6 sample folder https://drive.google.com/drive/folders/1ge9H0n2Nwjge17_P3TQKNPhARbThoR3R, obtained unmodified via https://github.com/MutahirAbbas/xer-checker (data/, SHA-256 matches that README); original author and licence unknown; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "P6 stored dates (P6 v6.0; 16146 activities, heavily progressed, ALAP constraints)",
+    "project_finish": "2013-06-22"
+   },
+   "facts": "progress semantics cited from SCHEDOPTIONS",
+   "observed": {
+    "values_checked": 72775,
+    "mismatches": 373,
+    "activities_with_mismatch": 136,
+    "project_finish": "2013-06-22 16:59"
+   },
+   "verdict": "PARTIAL (round 1: 16,685 mismatches and finish 2013-07-02; TIA still needs the Engineer's ACCEPT_UNREPRODUCED_PROGRAMME)"
+  },
+  {
+   "case_id": "CL-TIA-EXPRESSWAY-R2",
+   "rerun_of": "CL-TIA-EXPRESSWAY",
+   "role": "claims",
+   "skills": [
+    "delay-analysis-tia"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://github.com/MutahirAbbas/xer-checker/blob/main/data/Expressway_Project.xer",
+     "retrieved": "2026-12-06",
+     "sha256": "f8efbb5305d3ce36be968ea5c736da194ce144ebad90781191082a43bc886e00",
+     "cache_path": "/home/user/qs-corpus/A4/_repos/xer-checker/data/Expressway_Project.xer",
+     "licence_note": "Public P6 sample folder https://drive.google.com/drive/folders/1ge9H0n2Nwjge17_P3TQKNPhARbThoR3R, obtained unmodified via https://github.com/MutahirAbbas/xer-checker (data/, SHA-256 matches that README); original author and licence unknown; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "analytic hand calculation from P6 stored dates/float; MPXJ scheduler delta as independent cross-check",
+    "note": "programme is real; the two fragnets are illustrative events authored by the evaluating agent",
+    "DE-01": {
+     "key_finish": "2016-09-07 17:00",
+     "delay_days": "10.00"
+    },
+    "DE-02": {
+     "delay_days": "0.00 (absorbed by 395.5 h total float)"
+    },
+    "cumulative": {
+     "delay_days": "10.00"
+    }
+   },
+   "facts": "key activity from the XER; method, events, durations, links: SIMULATED Engineer answers are labelled in confirmed_at",
+   "observed": {
+    "DE-01": "2016-09-07 17:00, 10.00 cal / 10.00 working days, FN-01 critical",
+    "DE-02": "0.00 (absorbed)",
+    "cumulative_calendar_days": "10.00",
+    "libreoffice": "ok",
+    "eitl_removals": "8/8 exit 3, correct single field"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "CL-HOOH-CMAA-R2",
+   "rerun_of": "CL-HOOH-CMAA",
+   "role": "claims",
+   "skills": [
+    "delay-quantum"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cmaanet.org/sites/default/files/inline-files/home_office_overhead.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "51dbcc0459f8536b0e6418829500d1e0595d6c3f4f1e089b6d69b50b614fec35",
+     "cache_path": "/home/user/qs-corpus/A4/CL-HOOH-CMAA/home_office_overhead.pdf",
+     "licence_note": "CMAA publicly posted technical paper; copyright CMAA; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "figures printed in the source (pages 6-11)",
+    "methods": 9,
+    "printed_values": 18,
+    "note": "the source rounds the billing ratio to 6 dp; the contract declares this"
+   },
+   "facts": "inputs and step roundings cited to printed pages; rounding mode and currency decimals: SIMULATED Engineer answers are labelled in confirmed_at",
+   "observed": {
+    "methods_matching_printed_result": "9/9",
+    "libreoffice_cells": 38,
+    "eitl_removals": "7/7 exit 3, correct single field"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "CL-NOTICE-KESRA-R2",
+   "rerun_of": "CL-NOTICE-KESRA",
+   "role": "claims",
+   "skills": [
+    "notice-time-bar-tracker"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.kra.go.ke/images/tenders/Standard-Tender-Document-for-Proposed-Refurbishment-Works-for-Kenya-School-of-Revenue-Administration-KESRA-Mombasa-for-a-Period-of-One-1-Year.-25.10.23.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "6f04324169a525a9ec65f5050e2a3576cd6c7ba63bf5b94135853639ca2700b8",
+     "cache_path": "/home/user/qs-corpus/A4/SC-PAY-KE-KESRA/kesra_std_tender.pdf",
+     "licence_note": "Kenya Revenue Authority published standard tender document (public record); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "hand date arithmetic from KESRA GCC 24.1.1 (30 d, condition precedent), 24.1.5 (42 d), 24.1.5(c) (30 d after end of effects), pp. 76-77",
+    "note": "clause periods are real; event and submission dates are illustrative Engineer inputs",
+    "rows": 9,
+    "next_deadline": [
+     "E3",
+     "GCC 24.1.1",
+     "2025-12-20",
+     14
+    ]
+   },
+   "facts": "periods, units, condition precedent cited to KESRA SBD pp. 71, 76-77; events, submissions, day count, rollover: SIMULATED Engineer answers are labelled in confirmed_at",
+   "observed": {
+    "rows": "9/9",
+    "time_barred": [
+     "E2 / GCC 24.1.1"
+    ],
+    "next_deadline": "E3 GCC 24.1.1 2025-12-20 (14 days)",
+    "libreoffice_cells": 14,
+    "eitl_removals": "11/11 exit 3, correct single field"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "SC-PAY-KE-ISIOLO-R2",
+   "rerun_of": "SC-PAY-KE-ISIOLO",
+   "role": "subcontractor",
+   "skills": [
+    "subcontract-payment-application"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://tenders.go.ke/storage/Documents/1751536499869-bill-of-quantities-revision-electrical.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "1ca203cc298beaedb35c9307a30dad3316894e496db387fcab2236a4ede228c7",
+     "cache_path": "/home/user/qs-corpus/A4/SC-KE-ISIOLO-ELEC/boq-electrical-addendum.pdf",
+     "licence_note": "Kenya Public Procurement Information Portal published tender document (public record); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "scratch Decimal recomputation (no CharterQS imports) + LibreOffice recalculation (41 cells)",
+    "note": "contract quantities from the real BOQ; rates, progress, variations, retention terms and dates are Engineer inputs",
+    "measured": "1674705.98",
+    "variations": "61254.30",
+    "materials_on_site": "88740.00",
+    "gross": "1824700.28",
+    "retention": "182470.03",
+    "net_cumulative": "1633480.25",
+    "due_excl_vat": "383480.25",
+    "due_date": "2025-12-12",
+    "final_date": "2026-01-11"
+   },
+   "facts": "VAT-inclusive and conditional payment wording cited (printed pp. 7-8); retention %, days, progress: SIMULATED Engineer answers are labelled in confirmed_at",
+   "observed": {
+    "totals": "7/7",
+    "amount_due_incl_vat": "383480.25",
+    "due_date": "2025-12-12",
+    "final_date": "2026-01-11",
+    "libreoffice_cells": 41,
+    "eitl_removals": "10/10 exit 3, correct single field"
+   },
+   "verdict": "PASS (engine); commercial terms simulated"
+  },
+  {
+   "case_id": "SC-KE-ISIOLO-RFQ-R2",
+   "rerun_of": "SC-KE-ISIOLO-RFQ",
+   "role": "subcontractor",
+   "skills": [
+    "scope-and-attendance-auditor",
+    "trade-quotation-builder"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "https://tenders.go.ke/storage/Documents/1751536499869-bill-of-quantities-revision-electrical.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "1ca203cc298beaedb35c9307a30dad3316894e496db387fcab2236a4ede228c7",
+     "cache_path": "/home/user/qs-corpus/A4/SC-KE-ISIOLO-ELEC/boq-electrical-addendum.pdf",
+     "licence_note": "Kenya Public Procurement Information Portal published tender document (public record); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "scratch Decimal recomputation (no CharterQS imports) + LibreOffice headless recalculation",
+    "note": "BOQ structure and quantities are real; quoted rates are Engineer inputs",
+    "priced_lines": 50,
+    "total_incl_tax": "12104024.55",
+    "libreoffice_cells_checked": 48,
+    "libreoffice_mismatches": 0
+   },
+   "facts": "16% VAT-inclusive basis cited (printed p. 7, Section I cl. 2); dry costs, margin, rounding: SIMULATED Engineer answers are labelled in confirmed_at",
+   "observed": {
+    "total_incl_tax": "12104024.55",
+    "total_excl_tax_equivalent": "11763814.02",
+    "libreoffice_cells": 48,
+    "eitl_removals": "10/10 exit 3, correct single field"
+   },
+   "verdict": "PASS (engine); dry costs simulated"
+  },
+  {
+   "case_id": "SC-TERMS-CHANNEL-R2",
+   "rerun_of": "SC-TERMS-CHANNEL",
+   "role": "subcontractor",
+   "skills": [
+    "subcontract-terms-risk-review"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.channelfire.uk/wp-content/uploads/2026/03/CHA-TC-STD-0004-2026-1-Channel-SubContract-Order-Major-Form-Part-A.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "0dad7e7231ee53e1727ef941a1e96f098df1f0f5520d1cf9845f70e96f896397",
+     "cache_path": "/home/user/qs-corpus/A4/SC-TERMS-CHANNEL/CHA-TC-STD-0004-Part-A.pdf",
+     "licence_note": "Publicly posted contractor standard subcontract form; copyright of the publisher; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "expert clause-by-clause reading of PDF pages 1-3, written before the run; text search confirms the absences",
+    "expected_hits": 9,
+    "expected_not_found": [
+     "Retention",
+     "Liquidated damages",
+     "Set-off / contra charges",
+     "Performance bond / parent guarantee",
+     "Payment period and final date"
+    ]
+   },
+   "facts": "clause pattern and running lines declared from the probe",
+   "observed": {
+    "expected_hits_found": "11/11",
+    "extra_proposals": [
+     "Design responsibility 3.5@1"
+    ],
+    "no_match_equals_expected": true,
+    "footer_leaks": 0,
+    "status": "PROPOSED_FOR_ENGINEER_REVIEW (17 proposals)"
+   },
+   "verdict": "PASS (proposals); 1 extra proposal for the Engineer to reject"
+  },
+  {
+   "case_id": "SC-TERMS-ISIOLO-R2",
+   "rerun_of": "SC-TERMS-ISIOLO",
+   "role": "subcontractor",
+   "skills": [
+    "subcontract-terms-risk-review"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://tenders.go.ke/storage/Documents/1751536499869-bill-of-quantities-revision-electrical.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "1ca203cc298beaedb35c9307a30dad3316894e496db387fcab2236a4ede228c7",
+     "cache_path": "/home/user/qs-corpus/A4/SC-KE-ISIOLO-ELEC/boq-electrical-addendum.pdf",
+     "licence_note": "Kenya Public Procurement Information Portal published tender document (public record); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "expert clause-by-clause reading of the BOQ preamble + Bill 1 Preliminaries, PDF pages 10-14",
+    "expected_hits": 11,
+    "expected_not_found": [
+     "Liquidated damages",
+     "Set-off / contra charges",
+     "Payment period in days"
+    ]
+   },
+   "facts": "clause pattern and running lines declared from the probe",
+   "observed": {
+    "expected_hits_found": "11/11",
+    "extra_proposals": [],
+    "no_match_equals_expected": true,
+    "page_number_footers_stripped": 5
+   },
+   "verdict": "PASS (proposals); clause 8 text includes table cells '1 Item'"
+  },
+  {
+   "case_id": "SC-ATT-CHANNEL-R2",
+   "rerun_of": "SC-ATT-CHANNEL",
+   "role": "subcontractor",
+   "skills": [
+    "scope-and-attendance-auditor"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.channelfire.uk/wp-content/uploads/2026/03/CHA-TC-STD-0004-2026-1-Channel-SubContract-Order-Major-Form-Part-A.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "0dad7e7231ee53e1727ef941a1e96f098df1f0f5520d1cf9845f70e96f896397",
+     "cache_path": "/home/user/qs-corpus/A4/SC-TERMS-CHANNEL/CHA-TC-STD-0004-Part-A.pdf",
+     "licence_note": "Publicly posted contractor standard subcontract form; copyright of the publisher; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "expert hand count of the PDF tick-box attendance schedule (PDF pages 7-8)",
+    "rows": 42,
+    "ticked_to_subcontractor": [
+     "29"
+    ],
+    "no_party_ticked": 40,
+    "row_without_boxes": "48",
+    "numbering_gap": "12 -> 25"
+   },
+   "facts": "our_party: SIMULATED Engineer answers are labelled in confirmed_at",
+   "observed": {
+    "rows": 42,
+    "ours": [
+     "29"
+    ],
+    "unallocated": 40,
+    "no_boxes": [
+     "48"
+    ],
+    "gap": "12 -> 25",
+    "heading_rows_reported": true,
+    "eitl_removals": "our_party removed: exit 3 asks attendance.our_party"
+   },
+   "verdict": "PASS"
+  }
+ ],
+ "excluded_sources": [
+  {
+   "file": "events-example.xer",
+   "sha256": "b8bc3cb30463c99c2255c5bd243888ac2706b7f6a1bfe31e242407a24f002dcf",
+   "source_url": "https://github.com/Harit007x/critpath-be (samples/, MIT)",
+   "reason": "MS Project origin with no SCHEDOPTIONS; its stored dates are internally inconsistent, so they cannot serve as an oracle"
+  },
+  {
+   "file": "groupdocs-sample.xer",
+   "source_url": "https://github.com/Harit007x/critpath-be (samples/, MIT)",
+   "reason": "library-written dates and no relationships; not a valid oracle"
+  },
+  {
+   "file": "FPS-Schedule-of-Attendances-and-Facilities-July-2015.pdf",
+   "source_url": "https://www.fps.org.uk/content/uploads/2018/07/FPS-Schedule-of-Attendances-and-Facilities-July-2015.pdf",
+   "reason": "downloaded, not graded this round"
+  }
+ ]
+}
