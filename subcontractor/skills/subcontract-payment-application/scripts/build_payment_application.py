@@ -44,6 +44,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_commercial_xlsx import ROUNDING_MODES, Rounding, reconcile_cells  # noqa: E402
 from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
+from qs_rule_facts import CARRY, ROUND, get_rule, read_stage  # noqa: E402
 from qs_excel_engine import FILL_INPUT, FILL_NAVY, FILL_SECTION, FONT_FORMULA_BOLD, FONT_HEADER, FONT_INPUT, auto_fit_columns  # noqa: E402
 
 HUNDRED = Decimal("100")
@@ -54,12 +55,20 @@ UPSTREAM_STATUSES = ("NOT_SUBMITTED", "SUBMITTED", "CERTIFIED", "CERTIFIED_AND_P
 
 
 class GateError(ValueError):
-    pass
+    """A record that cannot be read as written: printed as a NEEDS_ENGINEER envelope (exit 3) with one question."""
+
+    def __init__(self, msg: str, field: str = "configuration", en: str = "", ar: str = "") -> None:
+        super().__init__(msg)
+        self.field, self.en, self.ar = field, en or msg.replace("[ZERO_ASSUMPTION_GATE] ", ""), ar or msg.replace("[ZERO_ASSUMPTION_GATE] ", "")
+
+    def as_needs_engineer(self) -> NeedsEngineer:
+        return NeedsEngineer([{"field": self.field, "reason": f"'{self.field}' {self}",
+                               "question": Question(self.field, str(self), self.en, self.ar).as_dict()}])
 
 
-def _gate(cond: bool, msg: str) -> None:
+def _gate(cond: bool, msg: str, field: str = "configuration", en: str = "", ar: str = "") -> None:
     if not cond:
-        raise GateError(f"[ZERO_ASSUMPTION_GATE] {msg}")
+        raise GateError(f"[ZERO_ASSUMPTION_GATE] {msg}", field, en, ar)
 
 
 def _hdr(ws: Any, headers: list[str]) -> None:
@@ -74,7 +83,8 @@ def _date(s: Any, key: str) -> date:
     try:
         return date.fromisoformat(str(s))
     except (TypeError, ValueError) as exc:
-        raise GateError(f"[ZERO_ASSUMPTION_GATE] '{key}' must be an ISO date (YYYY-MM-DD).") from exc
+        raise GateError(f"[ZERO_ASSUMPTION_GATE] '{key}' must be an ISO date (YYYY-MM-DD).", key,
+                        f"What is the {key.replace('_', ' ')} (as a date, YYYY-MM-DD)?", f"ما تاريخ {key} (بصيغة YYYY-MM-DD)؟") from exc
 
 
 def _src_ok(src: Any) -> bool:
@@ -124,12 +134,22 @@ def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
     dec = F.top("rounding.decimals", "To how many decimal places are amounts stated in the subcontract currency?",
                 "إلى كم منزلة عشرية تُذكر المبالغ بعملة العقد من الباطن؟", kind="int",
                 minimum=Decimal(0), maximum=Decimal(4))
-    mode = F.top("rounding.mode", "How does the subcontract (or the Main Contractor's practice) round each line amount?",
-                 "كيف يُقرَّب مبلغ كل بند وفق العقد من الباطن؟", kind="enum", choices=sorted(ROUNDING_MODES))
+    mode = get_rule(F.fb, "rounding.mode", Question("rounding.mode", "the payment depends on it",
+                    "How does the subcontract (or the Main Contractor's stated practice) round money amounts? Cite the words.",
+                    "كيف تُقرَّب المبالغ وفق العقد من الباطن؟ اذكر النص."), kind="enum", choices=sorted(ROUNDING_MODES), impact="PRESENTATION")
+    # Rounding stages are rule-type Facts (never deduced from a printed figure): each line amount, each percentage amount.
+    st_line = read_stage(F.fb, "rounding", "line_amounts") if (cfg.get("measured_work") or cfg.get("variations")) else ROUND
+    st_pct = read_stage(F.fb, "rounding", "percentage_amounts")
     sub_sum = F.top("subcontract_sum", "What is the subcontract sum?", "ما قيمة العقد من الباطن؟", kind="decimal",
                     minimum=Decimal("0.01"))
     rnd = Rounding(dec, mode) if dec is not None and mode is not None else None
     q = rnd.q if rnd is not None else (lambda x: x)
+
+    def ql(x: Decimal) -> Decimal:  # a line amount, per the cited line stage
+        return q(x) if st_line == ROUND else x
+
+    def qp(x: Decimal) -> Decimal:  # a percentage amount, per the cited percentage stage
+        return q(x) if st_pct == ROUND else x
 
     # 1. Measured work
     measured: list[dict[str, Any]] = []
@@ -138,7 +158,25 @@ def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
         src = ln.get("source")
         tag = f"measured_work[{key}]"
         by_qty = F.has(ln, "cum_qty")
-        _gate(by_qty != F.has(ln, "cum_pct"), f"{tag} needs exactly one of cum_qty or cum_pct (the measurement basis).")
+        if not by_qty and not F.has(ln, "cum_pct"):
+            # A line whose measurement is not yet known is representable: it is asked for exactly this line.
+            F.fb.missing.append({"field": f"{tag}.cum_qty", "reason": f"'{tag}.cum_qty' is not yet measured"
+                                 + (f" ({ln.get('measurement_status')})" if ln.get("measurement_status") else ""),
+                                 "question": Question(f"{tag}.cum_qty", "the line cannot be valued until it is measured",
+                                                      f"Line {key} ({str(ln.get('description') or '')[:60]}) has no measurement yet. What cumulative "
+                                                      "quantity (or % complete) is agreed for it to date (0 if no work is done), and where is it recorded?",
+                                                      f"البند {key} لم يُقس بعد. ما الكمية التراكمية (أو نسبة الإنجاز) المتفق عليها حتى تاريخه (0 إن لم يُنفذ عمل) وأين سُجلت؟",
+                                                      impact="MATERIAL").as_dict()})
+            continue
+        if by_qty and F.has(ln, "cum_pct"):
+            F.fb.missing.append({"field": f"{tag}.measurement_basis", "reason": f"'{tag}' states both a cumulative quantity and a % complete",
+                                 "question": Question(f"{tag}.measurement_basis", "two measurements of one line can value it differently",
+                                                      f"Line {key} states both a cumulative quantity ({ln.get('cum_qty')}) and a % complete "
+                                                      f"({ln.get('cum_pct')}). Which measurement values it this application?",
+                                                      f"البند {key} له كمية تراكمية ونسبة إنجاز معا. أيهما يُقيَّم به في هذا الطلب؟",
+                                                      [{"value": "cum_qty", "source": ln.get("source")}, {"value": "cum_pct", "source": ln.get("source")}],
+                                                      "MATERIAL").as_dict()})
+            continue
         cqty = F.item(ln, "contract_qty", f"{tag}.contract_qty", f"What is the contract quantity of line {key}?",
                       f"ما الكمية التعاقدية للبند {key}؟", src, kind="decimal") if F.has(ln, "contract_qty") else None
         if by_qty:
@@ -148,7 +186,7 @@ def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
                              f"ما الكمية التراكمية المقاسة للبند {key}؟", src, kind="decimal", minimum=Decimal(0))
             if rate is None or cum_qty is None:
                 continue
-            val, basis, amount, pct = q(rate * cum_qty), "QTY", None, None
+            val, basis, amount, pct = ql(rate * cum_qty), "QTY", None, None
         else:
             cum_pct = F.item(ln, "cum_pct", f"{tag}.cum_pct", f"What cumulative % complete is assessed for line {key}?",
                              f"ما نسبة الإنجاز التراكمية للبند {key}؟", src, kind="percent")
@@ -158,11 +196,13 @@ def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
                 amount = F.item(ln, "contract_amount", f"{tag}.contract_amount", f"What is the contract amount of line {key}?",
                                 f"ما المبلغ التعاقدي للبند {key}؟", src, kind="decimal")
             else:
-                _gate(rate is not None and cqty is not None, f"{tag} with cum_pct requires contract_amount (or rate and contract_qty).")
-                amount = q(rate * cqty)
+                _gate(rate is not None and cqty is not None, f"{tag} with cum_pct requires contract_amount (or rate and contract_qty).",
+                      f"{tag}.contract_amount", f"Line {key} is valued by % complete. What is its contract amount (or its rate and contract quantity)?",
+                      f"البند {key} مقيّم بنسبة الإنجاز. ما مبلغه التعاقدي (أو سعره وكميته التعاقدية)؟")
+                amount = ql(rate * cqty)
             if cum_pct is None or amount is None:
                 continue
-            val, basis, pct, cum_qty = q(amount * cum_pct / HUNDRED), "PCT", cum_pct, None
+            val, basis, pct, cum_qty = ql(amount * cum_pct / HUNDRED), "PCT", cum_pct, None
         over = bool(by_qty and cqty is not None and cum_qty > cqty)
         measured.append({"line_key": key, "description": ln.get("description"), "unit": ln.get("unit"),
                          "contract_qty": cqty, "rate": rate, "cum_qty": cum_qty, "cum_pct": pct,
@@ -190,7 +230,7 @@ def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
         if value is None or pct is None or status is None:
             continue
         variations.append({"ref": ref, "description": v.get("description"), "status": status, "value": value,
-                           "value_to_date": q(value * pct / HUNDRED), "included": str(status).upper() in inc_status,
+                           "value_to_date": ql(value * pct / HUNDRED), "included": str(status).upper() in inc_status,
                            "citation": _src_text(src)})
     var_total = sum((v["value_to_date"] for v in variations if v["included"]), Decimal("0"))
     var_at_risk = sum((v["value_to_date"] for v in variations if not v["included"]), Decimal("0"))
@@ -226,10 +266,10 @@ def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
                 continue
             eligible = dl and not inc
             mos.append({"ref": ref, "description": m.get("description"), "invoice_value": inv,
-                        "value_to_date": q(inv * mos_pct / HUNDRED) if eligible else q(Decimal(0)), "eligible": eligible,
+                        "value_to_date": qp(inv * mos_pct / HUNDRED) if eligible else q(Decimal(0)), "eligible": eligible,
                         "citation": _src_text(src)})
     mos_total = sum((m["value_to_date"] for m in mos), Decimal("0"))
-    gross = measured_total + var_total + dw_total + mos_total
+    gross = q(measured_total + var_total + dw_total + mos_total)  # the gross valuation is an applied amount
 
     # 5. Retention
     ret_pct = F.top("retention.pct", "What retention percentage does the subcontract state?",
@@ -238,7 +278,9 @@ def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
                       "على أي مكونات التقييم يُطبَّق الاحتجاز؟", kind="text")
     if base_comp is not None:
         _gate(isinstance(base_comp, list) and bool(base_comp) and {str(x).upper() for x in base_comp} <= set(COMPONENTS),
-              f"retention.applies_to must list components from {COMPONENTS}.")
+              f"retention.applies_to must list components from {COMPONENTS}.", "retention.applies_to",
+              f"Which valuation components does retention apply to under the subcontract? Choose from {', '.join(COMPONENTS)}.",
+              "على أي مكونات التقييم يُطبَّق الاحتجاز وفق العقد من الباطن؟")
         base_comp = [str(x).upper() for x in base_comp]
     limit_basis = F.top("retention.limit_basis", "How is retention limited under the subcontract?",
                         "كيف يُحدَّد سقف الاحتجاز في العقد من الباطن؟", kind="enum", choices=LIMIT_BASES)
@@ -312,7 +354,7 @@ def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
     # ---- arithmetic (every input above is a Fact) ----
     comp_val = {"MEASURED": measured_total, "VARIATIONS": var_total, "DAYWORKS": dw_total, "MATERIALS_ON_SITE": mos_total}
     ret_base = sum((comp_val[c] for c in base_comp), Decimal("0"))
-    ret_calc = q(ret_base * ret_pct / HUNDRED)
+    ret_calc = qp(ret_base * ret_pct / HUNDRED)
     caps = []
     if limit_pct is not None:
         caps.append(q(sub_sum * limit_pct / HUNDRED))
@@ -320,16 +362,17 @@ def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
         caps.append(limit_amt)
     cap = min(caps) if caps else None  # LESSER_OF_PCT_AND_AMOUNT is the subcontract's own wording, cited
     ret_held = min(ret_calc, cap) if cap is not None else ret_calc
-    release = q(ret_held * release_pct / HUNDRED)
+    ret_held = q(ret_held)
+    release = q(qp(ret_held * release_pct / HUNDRED))
     ret_net = ret_held - release
     adv_rec = q(Decimal(0))
     if adv_amt > 0:
         if adv_method == "PROPORTIONAL_TO_COMPLETION":
             work_done = measured_total + var_total + dw_total
-            adv_rec = q(adv_amt * min(Decimal("1"), work_done / sub_sum))
+            adv_rec = q(qp(adv_amt * min(Decimal("1"), work_done / sub_sum)))
         else:
             thr = q(sub_sum * thr_pct / HUNDRED)
-            adv_rec = min(adv_amt, q(max(Decimal("0"), gross - thr) * adv_rate / HUNDRED))
+            adv_rec = min(adv_amt, q(qp(max(Decimal("0"), gross - thr) * adv_rate / HUNDRED)))
     contra_total = sum((c["amount_dec"] for c in contras if c["deducted"]), Decimal("0"))
     contra_disputed = sum((c["amount_dec"] for c in contras if not c["deducted"]), Decimal("0"))
     net_cum = gross - ret_net - adv_rec - contra_total
@@ -340,7 +383,10 @@ def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
     due_date = app_date + timedelta(days=due_days)
     final_date = due_date + timedelta(days=final_days)
     if pln != "NOT_APPLICABLE":
-        _gate(str(pln).isdigit(), "payment_terms.pay_less_notice_days_before_final_date must be whole days or NOT_APPLICABLE.")
+        _gate(str(pln).isdigit(), "payment_terms.pay_less_notice_days_before_final_date must be whole days or NOT_APPLICABLE.",
+              "payment_terms.pay_less_notice_days_before_final_date",
+              "How many whole days before the final date for payment must a pay-less notice be given (or NOT_APPLICABLE)?",
+              "قبل كم يوما كاملا من آخر موعد للدفع يجب إرسال إشعار الدفع الأقل (أو غير منطبق)؟")
     pln_deadline = final_date - timedelta(days=int(pln)) if pln != "NOT_APPLICABLE" else None
     exposure: dict[str, Any] = {"conditional_payment_applies": cond_applies, "upstream_certificate_status": up_status}
     if cond_applies:
@@ -349,7 +395,7 @@ def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
     exposure["unagreed_variations_not_applied"] = str(var_at_risk)
     exposure["disputed_contra_charges_not_deducted"] = str(contra_disputed)
     return {
-        "rounding": rnd, "measured": measured, "variations": variations, "dayworks": dayworks, "mos": mos,
+        "rounding": rnd, "stages": {"line_amounts": st_line, "percentage_amounts": st_pct}, "measured": measured, "variations": variations, "dayworks": dayworks, "mos": mos,
         "contras": contras, "mos_pct": mos_pct, "limit_basis": limit_basis,
         "totals": {
             "subcontract_sum": sub_sum, "measured_work": measured_total, "variations_included": var_total,
@@ -378,6 +424,13 @@ def write_workbook(cfg: dict[str, Any], res: dict[str, Any], out: Path,
                    ledger: list[dict[str, Any]]) -> list[tuple[str, str, Decimal]]:
     """Write the application with live formulas; return (sheet, cell, engine value) pairs to reconcile."""
     rnd: Rounding = res["rounding"]
+    stages = res["stages"]
+
+    def xl_line(expr: str) -> str:
+        return rnd.xl(expr) if stages["line_amounts"] == ROUND else f"({expr})"
+
+    def xl_pct(expr: str) -> str:
+        return rnd.xl(expr) if stages["percentage_amounts"] == ROUND else f"({expr})"
     wb = openpyxl.Workbook()
     expect: list[tuple[str, str, Decimal]] = []
 
@@ -390,7 +443,7 @@ def write_workbook(cfg: dict[str, Any], res: dict[str, Any], out: Path,
                    _f(m["contract_amount_calc"]),
                    _f(m["cum_qty"]) if m["basis"] == "QTY" else None,
                    _f(m["cum_pct"]) if m["basis"] == "PCT" else None,
-                   "=" + (rnd.xl(f"E{i}*G{i}") if m["basis"] == "QTY" else rnd.xl(f"F{i}*H{i}/100")),
+                   "=" + (xl_line(f"E{i}*G{i}") if m["basis"] == "QTY" else xl_line(f"F{i}*H{i}/100")),
                    m.get("citation", "")])
         for c in (7, 8):
             ws.cell(i, c).font = FONT_INPUT
@@ -462,10 +515,10 @@ def write_workbook(cfg: dict[str, Any], res: dict[str, Any], out: Path,
         ("Retention base", "=" + "+".join(comp_ref[c] for c in res["retention_base_components"]), t["retention_base"], ""),
         ("Retention %", float(res["retention_pct"]), None, "see Provenance"),
         ("Retention cap", float(cap) if cap is not None else None, None, res["limit_basis"]),
-        ("Retention held", "=" + rnd.xl("B7*B8/100") if cap is None else "=MIN(" + rnd.xl("B7*B8/100") + ",B9)",
+        ("Retention held", "=" + rnd.xl(xl_pct("B7*B8/100")) if cap is None else "=" + rnd.xl("MIN(" + xl_pct("B7*B8/100") + ",B9)"),
          t["retention_held"], ""),
         ("Retention release %", float(res["release_pct"]), None, "see Provenance"),
-        ("Retention released", "=" + rnd.xl("B10*B11/100"), t["retention_released"], ""),
+        ("Retention released", "=" + rnd.xl(xl_pct("B10*B11/100")), t["retention_released"], ""),
         ("Less: net retention", "=B10-B12", t["retention_net"], ""),
         ("Less: advance recovery (cumulative)", float(t["advance_recovery_cumulative"]), t["advance_recovery_cumulative"],
          res["advance_method"] or "no advance"),
@@ -526,7 +579,7 @@ def build(cfg_path: Path, out: Path) -> dict[str, Any]:
         "exposure": res["exposure"],
         "warnings": ([f"Cumulative quantity exceeds contract quantity (remeasure / variation needed): {over}"] if over else []),
         "formula_verification": rec,
-        "rounding": res["rounding"].as_dict(),
+        "rounding": {**res["rounding"].as_dict(), "stages": res["stages"]},
         "provenance": fb.ledger(),
     }
 
@@ -541,11 +594,12 @@ def main() -> None:
     except NeedsEngineer as err:
         emit_needs_engineer(err, language=json.loads(Path(args.config_json).read_text(encoding="utf-8-sig")).get("language"))
         return
-    except ValueError as exc:  # GateError and req_dec's [ZERO_ASSUMPTION_GATE] ValueError
+    except ValueError as exc:  # GateError and req_dec's [ZERO_ASSUMPTION_GATE] ValueError: a human decision, so an envelope
         if "[ZERO_ASSUMPTION_GATE]" not in str(exc) and not isinstance(exc, GateError):
             raise
-        print(str(exc), file=sys.stderr)
-        sys.exit(3)
+        err = exc if isinstance(exc, GateError) else GateError(str(exc))
+        emit_needs_engineer(err.as_needs_engineer(),
+                            language=json.loads(Path(args.config_json).read_text(encoding="utf-8-sig")).get("language"))
     print(json.dumps(res, ensure_ascii=False, indent=2))
     if res["status"] != "ok":
         sys.exit(5)

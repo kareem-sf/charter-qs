@@ -24,6 +24,7 @@ Every value that changes a rate or a total is a Fact: `{"value": ..., "source": 
   - exactly one of `markup_pct` (sell = cost x (1 + m)) or `gross_margin_pct` (sell = cost / (1 - m)). A 20% gross margin is a 25% markup; never treat one as the other.
   - `rates_tax_basis`: `EXCLUSIVE` or `INCLUSIVE`, cited from the RFQ preamble or confirmed. The RFQ layout is never taken as the answer; the script shows its header cells as evidence to cite. `vat_pct` when `INCLUSIVE`.
   - `rounding.decimals` and `rounding.mode` (`ROUND_HALF_UP`, `ROUND_DOWN` or `ROUND_UP`).
+  - `include_hidden_rows` only when the RFQ has hidden priced rows (asked by the script).
   - `items[]`: `line_key` (or `master_boq_id`), `supply_dry_cost`, `install_dry_cost`, optional `proposed_brand`, and one line-level `source` (the build-up or supplier quote) that covers the plain values on that line. A 0 dry cost must be stated, for example free-issue material.
   - `percentage_adjustments[]`: `line_key`, `pct` and `applies_to` (provisional sum line keys) for lines such as "allow for profit and attendance on the above sum".
   - `provisional_sums[]`: `line_key`, `amount` only when the RFQ computes the sum by formula or leaves it blank. Provisional sums are carried unchanged and never marked up.
@@ -34,8 +35,8 @@ Every value that changes a rate or a total is a Fact: `{"value": ..., "source": 
 2. Run `scripts/fill_subcontractor_rfq.py --rfq-in <Unpriced_RFQ.xlsx> --quote-json <quote.json> --schema-json <contract.json> --out Priced_Subcontractor_RFQ.xlsx`.
 3. Read the result:
    - Exit 3 with `status: NEEDS_ENGINEER`: first look for the fact in the tender documents and cite it. If it is not written there, ask the Engineer `ask_now` only (one question, in their language), record the answer as an engineer Fact, and re-run.
-   - Exit 3 without an envelope: a gate failed (unknown line key, formula in a rate cell, a MEASURED row with no quantity). Fix the input; never patch the workbook by hand.
-   - Exit 4: the RFQ layout needs a contract (probe first).
+   - Every human-decision stop is an envelope: no quote lines, both markup and margin, an unquoted RFQ line, a quote line the RFQ does not hold, a Main Contractor formula in a rate cell, a percentage line with unknown targets, a MEASURED row with no quantity, and rows the Main Contractor has HIDDEN (`include_hidden_rows`, true or false, from the Main Contractor's answer or the RFQ instructions). Never patch the workbook by hand.
+   - Exit 4 (`AGENT_SCHEMA_REQUIRED` JSON): the RFQ layout needs a contract, or a contract column is neither a number nor an Excel letter (probe first).
    - Exit 5: LibreOffice recalculation disagrees with the Decimal engine. Do not submit.
 4. `formula_verification.status` must be `ok`. Quote `total_quotation_excl_tax`, or `total_quotation_incl_tax` with `total_quotation_excl_tax_equivalent`. Attach the `provenance` ledger (also the `Provenance` sheet).
 5. Report `rate_only_items_priced_not_extended` separately: these rates carry no quantity and are invisible in the total.

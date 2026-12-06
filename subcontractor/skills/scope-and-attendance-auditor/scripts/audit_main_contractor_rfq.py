@@ -52,7 +52,7 @@ from qs_excel_engine import (  # noqa: E402
     probe_workbook_structure,
 )
 from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
-from qs_rfq_contract import AgentSchemaRequired, load_contract, norm_text, read_pricing_rows  # noqa: E402
+from qs_rfq_contract import AgentSchemaRequired, col_index, hidden_structure, load_contract, norm_text, read_pricing_rows, row_hidden  # noqa: E402
 
 UNALLOCATED = "UNALLOCATED"
 MULTIPLE = "MULTIPLE_ALLOCATED"
@@ -260,8 +260,14 @@ def extract_xlsx_attendance(xlsx_path: Path, spec: dict[str, Any]) -> list[dict[
         raise ValueError(f"Attendance sheet '{sname}' not found in {xlsx_path.name}.")
     ws = wb[sname]
     kind = spec.get("kind")
-    item_c = int(spec.get("item_col") or 0)
-    desc_c = int(spec.get("description_col") or item_c)
+    where = f"attendance['{sname}']."
+    item_c = col_index(spec.get("item_col"), "item_col", where)
+    if not item_c:
+        wb.close()
+        raise AgentSchemaRequired(f"[AGENT_SCHEMA_REQUIRED] {where}item_col is required (a 1-based number or an Excel letter).")
+    desc_c = col_index(spec.get("description_col"), "description_col", where) or item_c
+    alloc_c = col_index(spec.get("allocation_col"), "allocation_col", where) if kind == "xlsx_allocation_text" else 0
+    party_cols = [(col_index(pc.get("col"), "party_columns.col", where), str(pc.get("party"))) for pc in spec.get("party_columns") or []]
     first = int(spec.get("first_data_row") or 0)
     if not first:
         hdr_vals = {norm_text(v) for v in (spec.get("header_cell_values") or [])}
@@ -282,8 +288,9 @@ def extract_xlsx_attendance(xlsx_path: Path, spec: dict[str, Any]) -> list[dict[
         if not item and not desc:
             continue
         cite = f"[{xlsx_path.name} - Sheet {sname} - Row {r}]"
+        hidden = row_hidden(ws, r)
         if kind == "xlsx_allocation_text":
-            raw = str(ws.cell(r, int(spec["allocation_col"])).value or "").strip()
+            raw = str(ws.cell(r, alloc_c).value or "").strip()
             if not raw:
                 alloc, parties = UNALLOCATED, []
             elif norm_text(raw) in vmap:
@@ -291,13 +298,12 @@ def extract_xlsx_attendance(xlsx_path: Path, spec: dict[str, Any]) -> list[dict[
             else:
                 alloc, parties = UNMAPPED, []
             out.append({"item": item, "description": desc, "allocation": alloc, "allocation_text": raw,
-                        "ticked_parties": parties, "citation": cite})
+                        "ticked_parties": parties, "citation": cite, "hidden_row": hidden})
         else:
-            parties = [str(pc["party"]) for pc in spec.get("party_columns") or []
-                       if norm_text(ws.cell(r, int(pc["col"])).value) in tick_vals]
+            parties = [party for c, party in party_cols if norm_text(ws.cell(r, c).value) in tick_vals]
             alloc = UNALLOCATED if not parties else (parties[0] if len(parties) == 1 else MULTIPLE)
             out.append({"item": item, "description": desc, "allocation": alloc, "ticked_parties": parties,
-                        "citation": cite})
+                        "citation": cite, "hidden_row": hidden})
     wb.close()
     return out
 
@@ -374,6 +380,10 @@ def audit(rfq: Path, schema_json: Path | None, out_xlsx: Path | None) -> dict[st
         wb_probe.close()
 
     result: dict[str, Any] = {"status": "ok", "rfq_file": rfq.name, "contract_source": source}
+    if not is_pdf:
+        wb_h = openpyxl.load_workbook(str(rfq), data_only=False)
+        result["hidden_structure"] = hidden_structure(wb_h)
+        wb_h.close()
 
     pricing_rows: list[Any] = []
     if not is_pdf and contract.get("pricing"):
@@ -436,6 +446,7 @@ def audit(rfq: Path, schema_json: Path | None, out_xlsx: Path | None) -> dict[st
             "ambiguous_tick_position": [r for r in att_rows if r["allocation"] == AMBIGUOUS],
             "rows_read_as_section_headings": headings,
             "numbering_anomalies": numbering_gaps(att_rows),
+            "hidden_rows": [r for r in att_rows if r.get("hidden_row")],
         }
 
     # Backward-compatible summary keys
@@ -449,7 +460,15 @@ def audit(rfq: Path, schema_json: Path | None, out_xlsx: Path | None) -> dict[st
     att = result.get("attendance") or {}
     open_att = (len(att.get("unallocated", [])) + len(att.get("no_allocation_boxes", []))
                 + len(att.get("unmapped_allocation_text", [])) + len(att.get("ambiguous_tick_position", [])))
-    if att.get("conflicting_multiple_allocation"):
+    hidden_priced = (result.get("pricing") or {}).get("hidden_pricing_rows") or []
+    hidden_att = att.get("hidden_rows") or []
+    if hidden_priced or hidden_att:
+        first = (hidden_priced or hidden_att)[0]
+        where = f"{first.get('sheet', '')} row {first.get('row', '')}".strip() if hidden_priced else first.get("citation", "")
+        q = (f"{len(hidden_priced)} pricing row(s) and {len(hidden_att)} attendance row(s) are HIDDEN in the Main Contractor's RFQ "
+             f"(first: {where}). A) Ask the Main Contractor whether hidden rows are part of the scope  B) Price them as visible rows  "
+             "C) Exclude them in our qualifications")
+    elif att.get("conflicting_multiple_allocation"):
         q = (f"{len(att['conflicting_multiple_allocation'])} attendance item(s) are ticked for more than one party. "
              "A) Raise RFI to the Main Contractor  B) Price them ourselves  C) Exclude them in our offer qualifications")
     elif open_att:
@@ -479,7 +498,13 @@ def main() -> None:
     args = parser.parse_args()
     rfq = Path(args.rfq)
     if args.probe:
-        res = probe_pdf(rfq) if rfq.suffix.lower() == ".pdf" else probe_workbook_structure(rfq)
+        if rfq.suffix.lower() == ".pdf":
+            res = probe_pdf(rfq)
+        else:
+            res = probe_workbook_structure(rfq)
+            wb_h = openpyxl.load_workbook(str(rfq), data_only=False)
+            res["hidden_structure"] = hidden_structure(wb_h)  # hidden rows / sheets / columns, flagged in every pass
+            wb_h.close()
         print(json.dumps(res, ensure_ascii=False, indent=2, default=str))
         return
     try:

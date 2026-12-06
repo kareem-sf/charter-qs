@@ -20,6 +20,10 @@ NEEDS_ENGINEER question:
   `provisional_sums[].amount` Fact when the RFQ computes it by formula; never 1 x 0;
 - every PERCENTAGE_ADJUSTMENT line's percentage and the lines it applies to;
 - rows whose quantity the RFQ contract cannot classify (blank or unmapped token) are asked, never priced as rate-only.
+Every human-decision stop (no quote lines, both markup and margin given, an unpriced RFQ line, a quote line the RFQ
+does not hold, a rate cell holding a Main Contractor formula, a percentage line with unknown targets, a priced line
+with no quantity, an RFQ row the Main Contractor has HIDDEN) prints the NEEDS_ENGINEER envelope and exits 3 with one
+`ask_now` question; a hidden priced row is quoted only after the Engineer's `include_hidden_rows` Fact.
 Never overwrites a Main Contractor formula or a prefilled provisional sum. After writing, LibreOffice
 recalculates the workbook and every formula-driven amount is reconciled against the Decimal engine at half a
 unit of the stated decimals.
@@ -49,9 +53,10 @@ from qs_rfq_contract import AgentSchemaRequired, load_contract, read_pricing_row
 PRICED_KINDS = ("MEASURED", "LUMP_SUM", "RATE_ONLY")
 
 
-def _fail(msg: str) -> None:
-    print(f"[FAIL] {msg}", file=sys.stderr)
-    sys.exit(3)
+def _stop(field: str, reason: str, en: str, ar: str, options: list[dict[str, Any]] | None = None, impact: str = "MATERIAL") -> None:
+    """A human decision is needed: raise the shared NEEDS_ENGINEER envelope (exit 3), never a bare [FAIL] line."""
+    raise NeedsEngineer([{"field": field, "reason": f"'{field}' {reason}",
+                          "question": Question(field, reason, en, ar, list(options or []), impact).as_dict()}])
 
 
 def _item_fact(fb: FactBook, obj: dict[str, Any], key: str, field: str, en: str, ar: str, **kw: Any) -> Any:
@@ -70,7 +75,13 @@ def _pricing_multiplier(fb: FactBook, cfg: dict[str, Any]) -> tuple[Decimal | No
     # Markup is on cost (sell = cost x (1 + m)); gross margin is on selling price (sell = cost / (1 - m)).
     has_mk, has_gm = cfg.get("markup_pct") is not None, cfg.get("gross_margin_pct") is not None
     if has_mk and has_gm:
-        _fail("Zero-Assumption Gate: give exactly one of markup_pct (on cost) or gross_margin_pct (on selling price).")
+        opts = [{"value": f"markup_pct {cfg['markup_pct'].get('value') if isinstance(cfg['markup_pct'], dict) else cfg['markup_pct']}",
+                 "source": cfg["markup_pct"].get("source") if isinstance(cfg["markup_pct"], dict) else None},
+                {"value": f"gross_margin_pct {cfg['gross_margin_pct'].get('value') if isinstance(cfg['gross_margin_pct'], dict) else cfg['gross_margin_pct']}",
+                 "source": cfg["gross_margin_pct"].get("source") if isinstance(cfg["gross_margin_pct"], dict) else None}]
+        _stop("pricing_basis", "both a markup on cost and a gross margin on selling price are given; they price differently",
+              "Both a markup on cost and a gross margin on selling price are given. Which one prices this quotation?",
+              "تم إعطاء نسبة إضافة على التكلفة وهامش ربح على سعر البيع معا. أيهما يسعر هذا العرض؟", opts, "DECISIVE")
     if has_gm:
         gm = fb.get("gross_margin_pct", Question("gross_margin_pct", "the selling rates depend on it",
                                                  "What gross margin on selling price applies to this quotation?",
@@ -93,16 +104,16 @@ def populate_rfq_quote(rfq_in: Path, quote_cfg_json: Path, rfq_out: Path, schema
     cfg = json.loads(quote_cfg_json.read_text(encoding="utf-8-sig"))
     quotes_list: list[dict[str, Any]] = cfg.get("items") or []
     if not quotes_list:
-        _fail("Zero-Assumption Gate: quote 'items' list is empty.")
+        _stop("items", "is empty: no quote line (supply and install dry cost per RFQ line) was given",
+              "No quote lines were given. Which RFQ lines are we quoting, and what are the supply and install dry costs of each "
+              "(from our build-ups or supplier quotes)?",
+              "لم تُعطَ بنود العرض. ما بنود طلب العرض التي نسعرها، وما تكلفة التوريد والتركيب الصافية لكل منها (من التحليلات أو عروض الموردين)؟",
+              impact="DECISIVE")
     fb = FactBook(cfg)
     mult, pricing_basis = _pricing_multiplier(fb, cfg)
 
     wb_probe = openpyxl.load_workbook(str(rfq_in), data_only=False)
-    try:
-        contract, source = load_contract(schema_json, wb_probe)
-    except AgentSchemaRequired as exc:
-        print(str(exc), file=sys.stderr)
-        sys.exit(4)
+    contract, source = load_contract(schema_json, wb_probe)
 
     evidence = []
     for ref in (contract.get("pricing") or {}).get("rates_tax_basis_evidence_cells") or []:
@@ -131,14 +142,23 @@ def populate_rfq_quote(rfq_in: Path, quote_cfg_json: Path, rfq_out: Path, schema
 
     wb_v = openpyxl.load_workbook(str(rfq_in), data_only=True)
     wb_f0 = openpyxl.load_workbook(str(rfq_in), data_only=False)
-    try:
-        rows, diag = read_pricing_rows(wb_f0, wb_v, contract)
-    except AgentSchemaRequired as exc:
-        print(str(exc), file=sys.stderr)
-        sys.exit(4)
+    rows, diag = read_pricing_rows(wb_f0, wb_v, contract)
     wb_v.close()
     wb_f0.close()
 
+    hidden_priced = [rw for rw in rows if "HIDDEN_ROW" in rw.flags and rw.row_kind not in ("EXCLUDED",)]
+    include_hidden = None
+    if hidden_priced:
+        include_hidden = fb.get("include_hidden_rows", Question(
+            "include_hidden_rows", f"{len(hidden_priced)} RFQ rows are hidden by the Main Contractor (first {hidden_priced[0].line_key} at "
+            f"{hidden_priced[0].sheet}!{hidden_priced[0].row}); hidden rows are never priced or skipped silently",
+            f"{len(hidden_priced)} RFQ rows are hidden in the Main Contractor's workbook (first: line {hidden_priced[0].line_key}, "
+            f"{hidden_priced[0].sheet} row {hidden_priced[0].row}). Are hidden rows part of our quotation (true) or excluded (false)? "
+            "Confirm with the Main Contractor's answer or the RFQ instructions.",
+            f"يوجد {len(hidden_priced)} بند مخفي في ملف المقاول الرئيسي (أولها {hidden_priced[0].line_key}). هل البنود المخفية ضمن عرضنا (نعم) أم مستبعدة (لا)؟"),
+            kind="bool", impact="DECISIVE")
+        if include_hidden is False:
+            rows = [rw for rw in rows if "HIDDEN_ROW" not in rw.flags]
     q_by_key: dict[str, dict[str, Any]] = {}
     for x in quotes_list:
         key = str(x.get("line_key") or x.get("master_boq_id") or "").strip()
@@ -194,8 +214,13 @@ def populate_rfq_quote(rfq_in: Path, quote_cfg_json: Path, rfq_out: Path, schema
                         f"على أي بنود تُطبَّق نسبة البند {rw.line_key}؟", kind="text")
         if pct is not None and tg is not None:
             if not isinstance(tg, list) or not tg:
-                _fail(f"percentage line {rw.line_key}: applies_to must be a non-empty list of line keys.")
-            pct_facts[rw.line_key] = (pct, [str(t) for t in tg])
+                fb.missing.append({"field": f"percentage_adjustments[{rw.line_key}].applies_to",
+                                   "reason": f"'percentage_adjustments[{rw.line_key}].applies_to' must be a non-empty list of RFQ line keys ({tg!r})",
+                                   "question": Question(f"percentage_adjustments[{rw.line_key}].applies_to", "the percentage base",
+                                                        f"Which RFQ lines does the percentage on line {rw.line_key} apply to (list them)?",
+                                                        f"على أي بنود تُطبَّق نسبة البند {rw.line_key} (اذكرها)؟").as_dict()})
+            else:
+                pct_facts[rw.line_key] = (pct, [str(t) for t in tg])
     unclassified = [rw for rw in rows if rw.row_kind == "UNCLASSIFIED"]
     if unclassified:
         rw0 = unclassified[0]
@@ -214,12 +239,21 @@ def populate_rfq_quote(rfq_in: Path, quote_cfg_json: Path, rfq_out: Path, schema
     q2 = rnd.q
     vat_mult = Decimal("1") + vat_pct / Decimal("100") if basis == "INCLUSIVE" else Decimal("1")
     if unquoted:
-        _fail(f"Zero-Blank Subcontractor Gate: {len(unquoted)} RFQ items unpriced: {unquoted[:10]}")
+        _stop(f"items[{unquoted[0]}]", f"is not quoted: {len(unquoted)} priced RFQ line(s) have no quote line {unquoted[:10]}",
+              f"{len(unquoted)} RFQ line(s) are not priced (first: {unquoted[0]}). Give the supply and install dry cost of line {unquoted[0]}, "
+              "or confirm with the Main Contractor that it is excluded from our scope.",
+              f"{len(unquoted)} بند في طلب العرض غير مسعر (أولها {unquoted[0]}). أعط تكلفة التوريد والتركيب للبند {unquoted[0]} أو أكد استبعاده من نطاقنا.",
+              impact="DECISIVE")
     if formula_conflicts:
-        _fail(f"Non-Destructive Gate: rate cells hold Main Contractor formulas and would be overwritten: {formula_conflicts[:10]}")
+        _stop("pricing.rate_cells", f"hold Main Contractor formulas that writing a rate would overwrite {formula_conflicts[:10]}",
+              f"Rate cell {formula_conflicts[0]} holds a Main Contractor formula. Writing our rate would overwrite it. Should we ask the Main "
+              "Contractor for a clean rate column, or quote that line in a separate schedule?",
+              f"خلية السعر {formula_conflicts[0]} تحتوي معادلة للمقاول الرئيسي وسيتم استبدالها. هل نطلب عمود أسعار نظيفا أم نسعر البند في جدول منفصل؟")
     unknown_keys = sorted(set(q_by_key) - {r.line_key for r in rows})
     if unknown_keys:
-        _fail(f"Quote lines do not exist in the RFQ contract: {unknown_keys[:10]}")
+        _stop(f"items[{unknown_keys[0]}].line_key", f"names RFQ lines that do not exist {unknown_keys[:10]}",
+              f"Quote line {unknown_keys[0]} does not match any RFQ line. Which RFQ line is it (or is it an alternative to offer separately)?",
+              f"بند العرض {unknown_keys[0]} لا يطابق أي بند في طلب العرض. ما البند المقابل (أم هو بديل يقدم منفصلا)؟")
 
     rfq_out.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(rfq_in, rfq_out)
@@ -252,7 +286,7 @@ def populate_rfq_quote(rfq_in: Path, quote_cfg_json: Path, rfq_out: Path, schema
         elif rate_c:
             ws.cell(rw.row, rate_c).value = float(sup_out + ins_out)
         else:
-            _fail(f"Sheet '{rw.sheet}' has no writable rate column in the contract.")
+            raise AgentSchemaRequired(f"[AGENT_SCHEMA_REQUIRED] Sheet '{rw.sheet}' has no writable rate column in the contract.")
         if brand_c and q_item.get("proposed_brand") is not None:
             ws.cell(rw.row, brand_c).value = str(q_item.get("proposed_brand") or "")
         filled += 1
@@ -262,7 +296,9 @@ def populate_rfq_quote(rfq_in: Path, quote_cfg_json: Path, rfq_out: Path, schema
         else:
             qty = to_decimal(rw.quantity)
             if qty is None:
-                _fail(f"RFQ line {rw.line_key} is {rw.row_kind} but has no quantity.")
+                _stop(f"items[{rw.line_key}].quantity", f"is missing although the line is {rw.row_kind}",
+                      f"RFQ line {rw.line_key} is {rw.row_kind} but shows no quantity. What quantity applies (from the Main Contractor)?",
+                      f"البند {rw.line_key} بلا كمية. ما الكمية المعتمدة (من المقاول الرئيسي)؟")
         ext = q2(qty * (sup_out + ins_out))
         amount_by_key[rw.line_key] = ext
         net_amount_by_key[rw.line_key] = q2(qty * (sup_net + ins_net))
@@ -277,7 +313,9 @@ def populate_rfq_quote(rfq_in: Path, quote_cfg_json: Path, rfq_out: Path, schema
         pct, targets = pct_facts[rw.line_key]
         missing_t = [t for t in targets if t not in amount_by_key]
         if missing_t:
-            _fail(f"Percentage line {rw.line_key} applies to unknown/unpriced lines {missing_t}.")
+            _stop(f"percentage_adjustments[{rw.line_key}].applies_to", f"names lines that are not priced {missing_t}",
+                  f"The percentage on line {rw.line_key} applies to {missing_t}, which are not priced RFQ lines. Which lines does it apply to?",
+                  f"نسبة البند {rw.line_key} تطبق على {missing_t} وهي غير مسعرة. على أي بنود تطبق؟")
         base = sum((amount_by_key[t] for t in targets), Decimal("0"))
         amt = q2(base * pct / Decimal("100"))
         amount_by_key[rw.line_key] = amt
@@ -318,6 +356,7 @@ def populate_rfq_quote(rfq_in: Path, quote_cfg_json: Path, rfq_out: Path, schema
         "provisional_sums_carried_unchanged": {r.line_key: str(amount_by_key[r.line_key]) for r in rows if r.row_kind == "PROVISIONAL_SUM"},
         "formula_verification": reconciliation,
         "diagnostics": diag,
+        "include_hidden_rows": include_hidden,
         "rounding": rnd.as_dict(),
         "provenance": fb.ledger(),
     }
@@ -342,6 +381,9 @@ def main() -> None:
     except NeedsEngineer as err:
         emit_needs_engineer(err, language=json.loads(Path(args.quote_json).read_text(encoding="utf-8-sig")).get("language"))
         return
+    except AgentSchemaRequired as exc:  # the agent (not the Engineer) must write or fix the RfqWorkbookContract
+        print(json.dumps({"status": "AGENT_SCHEMA_REQUIRED", "exit_code": 4, "detail": str(exc)}, ensure_ascii=False))
+        sys.exit(4)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     if res["status"] != "ok":
         sys.exit(5)

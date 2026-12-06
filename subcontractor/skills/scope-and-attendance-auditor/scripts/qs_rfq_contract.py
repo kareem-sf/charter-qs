@@ -13,7 +13,14 @@ The single exception is CharterQS's OWN `boq-packager` RFQ output, whose layout 
 repository (sheet `RFQ_BOQ_Pricing`, header cell A1 `Master_BOQ_ID`). That layout is recognised by its
 structural signature, never by guessing a third-party template.
 
-Contract shape (all column numbers are 1-based):
+Columns may be given as 1-based numbers (5) or as Excel column letters ("E", "AA"); anything else is refused with a
+clear [AGENT_SCHEMA_REQUIRED] message naming the key, never read as column 0.
+
+Hidden structure is reported in every pass: rows hidden in the RFQ (and hidden sheets / columns the contract reads)
+are listed by `hidden_structure()` for the probe and flagged `HIDDEN_ROW` on every pricing row they hold, so a priced
+line the Main Contractor has hidden is never silently priced or silently skipped.
+
+Contract shape (column numbers are 1-based, or Excel letters):
 {
   "pricing": {
     "sheets": [{"sheet_name": "Bill2", "first_data_row": 5, "last_data_row": null,
@@ -36,6 +43,8 @@ from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+
+from openpyxl.utils import column_index_from_string, get_column_letter
 
 from qs_excel_engine import to_decimal as _to_decimal_config
 
@@ -143,11 +152,54 @@ def load_contract(schema_json: Path | None, wb: Any) -> tuple[dict[str, Any], st
     )
 
 
-def _col(cols: dict[str, Any], key: str) -> int:
-    try:
-        return int(cols.get(key) or 0)
-    except (TypeError, ValueError):
+def col_index(value: Any, key: str = "column", where: str = "") -> int:
+    """1-based column index from a number (5, "5") or an Excel column letter ("E", "aa"). None / "" -> 0 (not mapped).
+    Anything else raises AgentSchemaRequired naming the key, so a typo is never read as 'no column'."""
+    if value is None or (isinstance(value, str) and not value.strip()):
         return 0
+    if isinstance(value, bool):
+        raise AgentSchemaRequired(f"[AGENT_SCHEMA_REQUIRED] {where}{key} = {value!r} is not a column: give a 1-based number or an Excel letter (A, B, AA).")
+    if isinstance(value, int):
+        n = value
+    else:
+        txt = str(value).strip()
+        if re.fullmatch(r"\d+", txt):
+            n = int(txt)
+        elif re.fullmatch(r"[A-Za-z]{1,3}", txt):
+            try:
+                n = column_index_from_string(txt.upper())
+            except ValueError:
+                n = -1
+        else:
+            n = -1
+    if n < 1 or n > 16384:
+        raise AgentSchemaRequired(f"[AGENT_SCHEMA_REQUIRED] {where}{key} = {value!r} is not a column: give a 1-based number (1..16384) "
+                                  "or an Excel column letter (A, B, AA).")
+    return n
+
+
+def _col(cols: dict[str, Any], key: str, where: str = "") -> int:
+    return col_index(cols.get(key), f"columns.{key}", where)
+
+
+def row_hidden(ws: Any, r: int) -> bool:
+    dim = ws.row_dimensions.get(r) if hasattr(ws.row_dimensions, "get") else None
+    return bool(dim is not None and (dim.hidden or (dim.height is not None and float(dim.height) == 0.0)))
+
+
+def hidden_structure(wb: Any) -> dict[str, Any]:
+    """Hidden sheets, rows and columns of a workbook (formula view), for the probe and every later pass."""
+    out: dict[str, Any] = {"hidden_sheets": [], "hidden_rows": {}, "hidden_columns": {}}
+    for ws in wb.worksheets:
+        if ws.sheet_state != "visible":
+            out["hidden_sheets"].append({"sheet": ws.title, "state": ws.sheet_state})
+        rows = sorted(r for r, d in ws.row_dimensions.items() if d.hidden or (d.height is not None and float(d.height) == 0.0))
+        if rows:
+            out["hidden_rows"][ws.title] = rows
+        cols = sorted(k for k, d in ws.column_dimensions.items() if d.hidden)
+        if cols:
+            out["hidden_columns"][ws.title] = cols
+    return out
 
 
 def _cell_is_formula(v: Any) -> bool:
@@ -172,6 +224,8 @@ def read_pricing_rows(wb_f: Any, wb_v: Any, contract: dict[str, Any]) -> tuple[l
     rows: list[RfqRow] = []
     unmapped_qty_tokens: dict[str, int] = {}
     missing_sheets: list[str] = []
+    hidden_cols_used: dict[str, list[str]] = {}
+    hidden_sheets_used: list[str] = []
     for spec in sheets:
         sname = str(spec.get("sheet_name") or "")
         if sname not in wb_f.sheetnames:
@@ -179,11 +233,18 @@ def read_pricing_rows(wb_f: Any, wb_v: Any, contract: dict[str, Any]) -> tuple[l
             continue
         ws_f, ws_v = wb_f[sname], wb_v[sname]
         cols = spec.get("columns") or {}
-        id_c = _col(cols, "id_col") or _col(cols, "code_col")
-        code_c = _col(cols, "code_col") or id_c
-        desc_c, unit_c, qty_c = _col(cols, "description_col"), _col(cols, "unit_col"), _col(cols, "qty_col")
-        rate_cols = [c for c in (_col(cols, "supply_rate_col"), _col(cols, "install_rate_col"), _col(cols, "rate_col")) if c]
-        amt_c = _col(cols, "amount_col")
+        where = f"pricing.sheets['{sname}']."
+        id_c = _col(cols, "id_col", where) or _col(cols, "code_col", where)
+        code_c = _col(cols, "code_col", where) or id_c
+        desc_c, unit_c, qty_c = _col(cols, "description_col", where), _col(cols, "unit_col", where), _col(cols, "qty_col", where)
+        rate_cols = [c for c in (_col(cols, "supply_rate_col", where), _col(cols, "install_rate_col", where), _col(cols, "rate_col", where)) if c]
+        amt_c = _col(cols, "amount_col", where)
+        hid_cols = {k for k, d in ws_f.column_dimensions.items() if d.hidden}
+        used_hidden = sorted({get_column_letter(c) for c in [id_c, desc_c, qty_c, amt_c, *rate_cols] if c} & hid_cols)
+        if used_hidden:
+            hidden_cols_used[sname] = used_hidden
+        if ws_f.sheet_state != "visible":
+            hidden_sheets_used.append(sname)
         if not id_c or not qty_c or not rate_cols:
             raise ValueError(f"Sheet '{sname}': columns.id_col/code_col, qty_col and at least one rate column are required.")
         if spec.get("first_data_row") is None:
@@ -243,6 +304,8 @@ def read_pricing_rows(wb_f: Any, wb_v: Any, contract: dict[str, Any]) -> tuple[l
                         pre_amt = str(da)
             if pre_rate or pre_amt:
                 flags.append("PREFILLED_BY_MAIN_CONTRACTOR")
+            if row_hidden(ws_f, r):
+                flags.append("HIDDEN_ROW")
             rows.append(
                 RfqRow(
                     sheet=sname, row=r, item_code=item_code, line_key=code, description=desc, unit=unit,
@@ -275,5 +338,9 @@ def read_pricing_rows(wb_f: Any, wb_v: Any, contract: dict[str, Any]) -> tuple[l
         "missing_sheets": missing_sheets,
         "unmapped_qty_tokens": unmapped_qty_tokens,
         "duplicate_item_codes_within_sheet": sorted(duplicate_within_sheet),
+        "hidden_pricing_rows": [{"line_key": rw.line_key, "sheet": rw.sheet, "row": rw.row, "row_kind": rw.row_kind}
+                                for rw in rows if "HIDDEN_ROW" in rw.flags],
+        "hidden_columns_read": hidden_cols_used,
+        "hidden_sheets_read": hidden_sheets_used,
     }
     return rows, diagnostics

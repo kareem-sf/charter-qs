@@ -15,6 +15,13 @@ Two-Pass, Zero-Hardcode, EITL:
 - Pass 2 `--schema-json`: every keyword or clause-id hit is a PROPOSED flag with the full verbatim clause text and
   `[File - Page N - Clause X]`. A topic with no hit is proposed as NO_MATCH (not "silent": a keyword miss proves
   nothing). Only an Engineer review fact (`engineer_review[]`) turns a proposal into CONFIRMED or REJECTED.
+
+Clause text is kept whole: a bracketed figure that follows number words ("five (10) business days") stays with its
+clause even when it wraps to the start of a line, and the text before the first clause label (drafting notes, a
+preamble) is reviewed as clause PREAMBLE. Every "words (figures)" pair is read exactly (qs_number_words); a pair
+whose words and figures differ is a DOCUMENT_CONFLICT question showing both cited readings, resolved only by a cited
+`words_figures_rule` (the contract's own "words shall prevail" clause) or by an Engineer ruling in
+`words_figures_rulings[]`; the engine never picks.
 """
 
 from __future__ import annotations
@@ -36,6 +43,10 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
 from qs_excel_engine import FILL_ALERT, FILL_NAVY, FONT_HEADER, auto_fit_columns, to_decimal  # noqa: E402
+from qs_number_words import ends_with_number_words, word_figure_pairs  # noqa: E402
+from qs_rule_facts import get_rule  # noqa: E402
+
+PREAMBLE = "PREAMBLE"
 
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 PCT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:%|٪)")
@@ -155,6 +166,7 @@ def segment_clauses(lines: list[dict[str, Any]], pattern: str, max_label_x: floa
     pat = re.compile(pattern)
     clauses: list[dict[str, Any]] = []
     cur: dict[str, Any] | None = None
+    pre: dict[str, Any] | None = None
     for ln in lines:
         text = norm(ln["text"]).translate(_ARABIC_DIGITS)
         if not text:
@@ -163,12 +175,19 @@ def segment_clauses(lines: list[dict[str, Any]], pattern: str, max_label_x: floa
         label_ok = bool(pat.fullmatch(first.rstrip(".)")))
         x_ok = (max_label_x is None or ln["x0"] <= max_label_x) and (
             not label_x_positions or any(abs(ln["x0"] - x) <= 3.0 for x in label_x_positions))
-        if label_ok and x_ok:
+        # "... within five" + next line "(10) business days": a bracketed figure after number words is the words'
+        # figure, never a new clause label.
+        figure_of_words = bool(re.fullmatch(r"[(\[]\s*\d[\d,.]*\s*[)\]]?", first)) and cur is not None and ends_with_number_words(cur["text"])
+        if label_ok and x_ok and not figure_of_words:
             cur = {"clause": first.rstrip(".)"), "page": ln["page"], "text": rest, "x0": ln["x0"]}
             clauses.append(cur)
         elif cur is not None:
             cur["text"] = (cur["text"] + " " + text).strip()
-    return clauses
+        else:  # text before the first clause label (title, drafting notes): reviewed too, never dropped
+            if pre is None:
+                pre = {"clause": PREAMBLE, "page": ln["page"], "text": "", "x0": ln["x0"]}
+            pre["text"] = (pre["text"] + " " + text).strip()
+    return ([pre] if pre is not None else []) + clauses
 
 
 def extract_numbers(text: str, duration_tokens: list[str]) -> dict[str, list[str]]:
@@ -177,8 +196,10 @@ def extract_numbers(text: str, duration_tokens: list[str]) -> dict[str, list[str
     pcts = [m.group(1).replace(",", ".") for m in PCT_RE.finditer(t)]
     durations: list[str] = []
     for tok in duration_tokens:
-        for m in re.finditer(rf"(\d+(?:\.\d+)?)\s*(?:\([^)]*\)\s*)?{re.escape(tok)}\b", t, flags=re.IGNORECASE):
+        for m in re.finditer(rf"(?<![(\d])(\d+(?:\.\d+)?)\s*(?:\([^)]*\)\s*)?{re.escape(tok)}\b", t, flags=re.IGNORECASE):
             durations.append(f"{m.group(1)} {tok}")
+        for m in re.finditer(rf"\(\s*(\d+(?:\.\d+)?)\s*\)\s*{re.escape(tok)}\b", t, flags=re.IGNORECASE):
+            durations.append(f"{m.group(1)} {tok} (figures; see words_figures)")
     numbers = []
     for m in NUM_RE.finditer(t):
         d = to_decimal(m.group(1))
@@ -231,6 +252,7 @@ def review(path: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBo
     prefix = str(contract.get("clause_prefix") or "")
     dur_tokens = [str(t) for t in (contract.get("duration_unit_tokens") or [])]
     reviews, fb = _reviews(contract)
+    wf = words_figures(path, clauses, prefix, contract, fb)
     register: list[dict[str, Any]] = []
     not_found: list[dict[str, Any]] = []
     for topic in contract.get("risk_topics") or []:
@@ -266,8 +288,9 @@ def review(path: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBo
                 "review_status": rv["status"] if rv else PROPOSED,
             })
     pending = [r for r in register if r["review_status"] == PROPOSED] + [n for n in not_found if n["review_status"] == PROPOSED]
-    res = {"clauses_segmented": len(clauses), "repeated_lines_stripped": stripped, "register": register,
-           "not_found": not_found, "proposed_pending_review": len(pending)}
+    res = {"clauses_segmented": len([c for c in clauses if c["clause"] != PREAMBLE]),
+           "preamble_reviewed": any(c["clause"] == PREAMBLE for c in clauses), "repeated_lines_stripped": stripped,
+           "register": register, "not_found": not_found, "proposed_pending_review": len(pending), "words_figures": wf}
     if pending:
         p = pending[0]
         where = f"clause {p['clause']} {p['citation']}" if "clause" in p else "no clause (NO_MATCH)"
@@ -277,6 +300,67 @@ def review(path: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBo
             "question_ar": f"علامة مقترحة '{p['topic']}' في {where}. أ) مؤكد  ب) مرفوض",
         }
     return res, fb
+
+
+def words_figures(path: Path, clauses: list[dict[str, Any]], prefix: str, contract: dict[str, Any], fb: FactBook) -> dict[str, Any]:
+    """Read every 'words (figures)' pair. A disagreement is a DOCUMENT_CONFLICT unless the contract's own cited rule or
+    an Engineer ruling resolves it; the resolution is reported with both readings."""
+    rule = None
+    if contract.get("words_figures_rule") is not None:
+        sub = FactBook({"words_figures_rule": contract.get("words_figures_rule")})
+        rule = get_rule(sub, "words_figures_rule", Question(
+            "words_figures_rule", "a discrepancy between words and figures is resolved only by the contract's own rule",
+            "Which governs when a number in words differs from the same number in figures under this subcontract: words or figures? Cite the clause.",
+            "أيهما يسود عند اختلاف الرقم بالحروف عن الرقم بالأرقام في هذا العقد: الحروف أم الأرقام؟ اذكر البند.", impact="DECISIVE"),
+            kind="enum", choices=["figures_govern", "words_govern"], impact="DECISIVE")
+        fb.missing.extend(sub.missing)
+        fb.used.extend(sub.used)
+    rulings = {}
+    for rv in contract.get("words_figures_rulings") or []:
+        key = (str(rv.get("clause")), norm(str(rv.get("words"))).casefold(), str(rv.get("figures")))
+        sub = FactBook({"r": rv})
+        v = sub.get("r", Question(f"words_figures_rulings[{key[0]}|{key[1]}|{key[2]}]", "ruling", "", ""), kind="decimal")
+        fb.missing.extend(sub.missing)
+        fb.used.extend({**u, "field": f"words_figures_rulings[{key[0]}|{key[1]}|{key[2]}]"} for u in sub.used)
+        if v is not None:
+            rulings[key] = v
+    pairs, conflicts = 0, []
+    for cl in clauses:
+        label = cl["clause"] if cl["clause"] == PREAMBLE else f"{prefix}{cl['clause']}"
+        for k, pr in enumerate(word_figure_pairs(cl["text"])):
+            pairs += 1
+            if pr["agree"]:
+                continue
+            cite = f"Page {cl['page']}, Clause {label}"
+            entry = {"clause": label, "page": cl["page"], "words": pr["words"], "figures": pr["figures"], "words_value": pr["words_value"],
+                     "figures_value": pr["figures_value"], "excerpt": pr["excerpt"], "citation": f"[{path.name} - {cite}]"}
+            key = (label, norm(pr["words"]).casefold(), pr["figures"])
+            if key in rulings:
+                entry.update({"status": "RESOLVED_BY_RULING", "value": str(rulings[key])})
+            elif rule is not None:
+                entry.update({"status": "RESOLVED_BY_CONTRACT_RULE", "rule": rule,
+                              "value": pr["words_value"] if rule == "words_govern" else pr["figures_value"]})
+            else:
+                entry["status"] = "DOCUMENT_CONFLICT"
+                field = f"words_figures_rulings[{label}|{norm(pr['words']).casefold()}|{pr['figures']}]"
+                conflicts.append(entry)
+                if any(m.get("field") == field for m in fb.missing):
+                    continue  # the same pair repeated in one clause: one ruling answers both
+                doc = {"type": "document", "file": path.name}
+                fb.missing.append({"field": field, "reason": f"'{field}' words read {pr['words_value']} but figures read {pr['figures_value']}",
+                                   "question": Question(
+                                       field, "a period or amount written twice with two values; the engine never picks one",
+                                       f"Clause {label} (page {cl['page']}) says '{pr['words']} ({pr['figures']})': the words mean {pr['words_value']}, the "
+                                       f"figures {pr['figures_value']}. Which value applies? Cite the contract's words-versus-figures rule, or ask the "
+                                       f"Main Contractor to correct the clause. Excerpt: \"{pr['excerpt']}\"",
+                                       f"البند {label} (صفحة {cl['page']}) يذكر '{pr['words']} ({pr['figures']})': الحروف تعني {pr['words_value']} والأرقام "
+                                       f"{pr['figures_value']}. أي القيمتين تسري؟ اذكر قاعدة العقد أو اطلب تصحيح البند من المقاول الرئيسي.",
+                                       [{"value": pr["words_value"], "source": {**doc, "locator": f"{cite}, words '{pr['words']}'"}},
+                                        {"value": pr["figures_value"], "source": {**doc, "locator": f"{cite}, figures '({pr['figures']})'"}}],
+                                       "DECISIVE").as_dict()})
+                continue
+            conflicts.append(entry)
+    return {"pairs_read": pairs, "discrepancies": conflicts, "rule": rule}
 
 
 def write_register(out: Path, res: dict[str, Any], src: str, ledger: list[dict[str, Any]]) -> None:
@@ -305,7 +389,8 @@ def write_register(out: Path, res: dict[str, Any], src: str, ledger: list[dict[s
     pv.append(["Field", "Value", "Source"])
     for e in ledger:
         s = e["source"]
-        pv.append([e["field"], e["value"], f"Engineer: Q '{s.get('question')}' A '{s.get('answer')}' at {s.get('confirmed_at')}"])
+        pv.append([e["field"], e["value"], f"Engineer: Q '{s.get('question')}' A '{s.get('answer')}' at {s.get('confirmed_at')}"
+                   if s.get("type") == "engineer" else f"{s.get('file')} - {s.get('locator')}"])
     wb.save(str(out))
 
 
