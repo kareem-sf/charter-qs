@@ -70,12 +70,21 @@ class PDFBOQParseResult(list):
         unverified_qty_rows: list[dict[str, Any]] | None = None,
         multiline_split_rows_count: int = 0,
         continuation_merged_count: int = 0,
+        word_rows_pages: list[int] | None = None,
+        word_rows_fallback_pages: list[int] | None = None,
     ) -> None:
         super().__init__(rows)
+        self.word_rows_pages: list[int] = list(word_rows_pages or [])
+        self.word_rows_fallback_pages: list[int] = list(word_rows_fallback_pages or [])
         self.file_name: str = file_name
         self.unverified_qty_rows: list[dict[str, Any]] = list(unverified_qty_rows or [])
         self.unverified_qty_rows_count: int = len(self.unverified_qty_rows)
-        self.pricing_ready: bool = self.unverified_qty_rows_count == 0
+        # An extraction that yields no actionable row at all (e.g. a page drawn without row rules that pdfplumber
+        # cannot tabulate) is never "pricing ready": an empty bill must not pass silently.
+        self.no_actionable_rows: bool = not any(
+            r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY") for r in rows
+        )
+        self.pricing_ready: bool = self.unverified_qty_rows_count == 0 and not self.no_actionable_rows
         self.multiline_split_rows_count: int = multiline_split_rows_count
         self.continuation_merged_count: int = continuation_merged_count
 
@@ -87,6 +96,7 @@ class PDFBOQParseResult(list):
         return {
             "file_name": self.file_name,
             "pricing_ready": self.pricing_ready,
+            "no_actionable_rows": self.no_actionable_rows,
             "unverified_qty_rows_count": self.unverified_qty_rows_count,
             "unverified_qty_rows": self.unverified_qty_rows,
             "rows_count": len(self),
@@ -95,6 +105,8 @@ class PDFBOQParseResult(list):
             "rate_only_count": sum(1 for r in self if r.row_kind == "RATE_ONLY"),
             "multiline_split_rows_count": self.multiline_split_rows_count,
             "continuation_merged_count": self.continuation_merged_count,
+            "word_rows_pages": self.word_rows_pages,
+            "word_rows_fallback_pages": self.word_rows_fallback_pages,
             "rows": [asdict(r) for r in self],
         }
 
@@ -657,6 +669,16 @@ def parse_pdf_boq_with_schema(
     expected_cols = int(pdf_schema.get("expected_cols") or 0)
     compact_spacers = bool(pdf_schema.get("compact_null_spacers", True))
     merge_continuations = bool(pdf_schema.get("merge_continuation_rows", True))
+    # Agent-declared layout fact: in SoQs where every item block is followed by a blank ruled row, a blank row
+    # closes the item so the next free-text line is read as a sub-heading, not appended to the previous item.
+    _sem0 = pdf_schema.get("row_semantics") or {}
+    blank_row_closes_item = bool(pdf_schema.get("blank_row_closes_item", _sem0.get("blank_row_closes_item", False)))
+    # Agent-declared layout fact: pdfplumber reports cells spanned by the same ruled cell as None and separately
+    # ruled empty cells as "". When set, a single-text line continues the previous item only if its other cells
+    # are spanned (None); a separately ruled line ("") is a new sub-heading.
+    continuation_requires_spanned_cells = bool(
+        pdf_schema.get("continuation_requires_spanned_cells", _sem0.get("continuation_requires_spanned_cells", False))
+    )
     skip_col0 = {
         str(x).strip().lower()
         for x in (pdf_schema.get("skip_col0_tokens") or sem.get("skip_col0_tokens") or [])
@@ -686,6 +708,20 @@ def parse_pdf_boq_with_schema(
         pdf_schema.get("decimal_comma_mode") or sem.get("decimal_comma_mode") or "auto"
     ).lower()
     eff_null_tokens = null_tokens | ro_tokens
+    # Units whose "quantity" is a money base and whose rate is a percentage (e.g. "Overheads, charges and profit on
+    # above  %  120.000,00"). Extending them as qty x rate overstates the line 100x, so they are always flagged.
+    percent_unit_tokens = {
+        str(x).strip().lower()
+        for x in (pdf_schema.get("percentage_unit_tokens") or sem.get("percentage_unit_tokens") or ["%"])
+        if str(x).strip()
+    }
+    section_state: dict[str, bool] = {"client_priced_rows_are_provisional": False}
+    # Same contract key as the Excel engine: units that mark a provisional sum (e.g. "Prov Sum", "PS").
+    prov_unit_tokens = {
+        str(x).strip().lower()
+        for x in (pdf_schema.get("provisional_unit_tokens") or sem.get("provisional_unit_tokens") or [])
+        if str(x).strip()
+    }
 
     rows_out: list[ParsedBOQRow] = []
     unverified_qty_rows: list[dict[str, Any]] = []
@@ -741,12 +777,21 @@ def parse_pdf_boq_with_schema(
         force_rate_none: bool = False,
         force_amt_none: bool = False,
     ) -> ParsedBOQRow | None:
+        # A unit cell holding only filler dashes/dots ("-", "--", "...") or a declared null token is not a unit of
+        # measurement; otherwise a narrative preamble with a dash in the unit column becomes a RATE_ONLY item.
+        # Symbol units such as "%" are real units and are kept.
+        unit_v = unit_v.strip()
+        if unit_v and (unit_v.lower() in null_tokens or not unit_v.strip("-–—_.· ")):
+            unit_v = ""
         qty_low = qty_raw.strip().lower()
         rate_low = rate_raw.strip().lower()
 
+        amt_low = amt_raw.strip().lower()
         is_explicit_ro = (not force_multiline_qty_unverified) and (
             (qty_low in ro_tokens)
             or (rate_low in ro_tokens and (not qty_raw.strip() or qty_low in null_tokens or qty_low in ro_tokens))
+            # "Rate Only" printed in the AMOUNT column (SA SMME mini-BOQs): the line is rated, never extended.
+            or (bool(amt_low) and amt_low in ro_tokens)
         )
         is_null_qty = (not force_multiline_qty_unverified) and (
             (not qty_raw.strip()) or (qty_low in null_tokens)
@@ -795,8 +840,17 @@ def parse_pdf_boq_with_schema(
                 if tag not in row_anomalies:
                     row_anomalies.append(tag)
 
+        if unit_v.lower() in percent_unit_tokens and "PERCENTAGE_OF_BASE_ITEM" not in row_anomalies:
+            row_anomalies.append("PERCENTAGE_OF_BASE_ITEM")
+
         desc_low = desc_v.lower()
-        if any(p in desc_low for p in prov_phrases):
+        if any(p in desc_low for p in prov_phrases) or (unit_v.lower() in prov_unit_tokens) or (
+            # Agent-declared for a PS / PC bill of an otherwise unpriced SoQ: the client's printed amount marks a
+            # provisional sum even when its "Prov sum" unit is typeset on the lines around the quantity.
+            section_state["client_priced_rows_are_provisional"]
+            and amt_dec is not None
+            and unit_v.lower() not in percent_unit_tokens
+        ):
             kind = "PROVISIONAL_SUM"
         elif force_multiline_qty_unverified or is_unreadable_qty:
             kind = "MEASURED_ITEM"
@@ -867,6 +921,107 @@ def parse_pdf_boq_with_schema(
 
         return row_obj
 
+    # Optional agent-declared row reconstruction for vector SoQs drawn with vertical column rules but NO horizontal
+    # row rules (pdfplumber then collapses a whole page into one table row of newline-joined cells, which the
+    # multi-line guard correctly refuses to split). Rows are rebuilt line-by-line from word boxes and assigned to
+    # columns by x-bands taken either from the page's own vertical rulings or from explicit agent-measured x bounds.
+    word_rows_cfg: dict[str, Any] = pdf_schema.get("word_rows") or {}
+    page_table_settings: dict[str, Any] | None = pdf_schema.get("table_settings") or None
+    word_rows_pages_used: list[int] = []
+    word_rows_pages_fallback: list[int] = []
+
+    def _bands_for_page(page: Any, bands_spec: Any) -> list[float] | None:
+        if isinstance(bands_spec, list) and len(bands_spec) >= 2:
+            return sorted(float(x) for x in bands_spec)
+        if str(bands_spec or "").lower() != "vertical_rulings":
+            return None
+        min_len = float(word_rows_cfg.get("min_ruling_len", 20))
+        tol = float(word_rows_cfg.get("ruling_cluster_tol", 3))
+        xs = sorted(
+            float(e["x0"])
+            for e in (page.edges or [])
+            if e.get("orientation") == "v" and float(e.get("height") or (e["bottom"] - e["top"])) >= min_len
+        )
+        clusters: list[list[float]] = []
+        for x in xs:
+            if clusters and x - clusters[-1][-1] <= tol:
+                clusters[-1].append(x)
+            else:
+                clusters.append([x])
+        bounds = [sum(c) / len(c) for c in clusters]
+        if expected_cols > 0 and len(bounds) != expected_cols + 1:
+            return None
+        return bounds if len(bounds) >= 2 else None
+
+    def _word_row_table(page: Any, bands: list[float]) -> list[list[str]]:
+        y_tol = float(word_rows_cfg.get("y_tolerance", 3))
+        gap_factor = float(word_rows_cfg.get("blank_gap_factor", 1.8))
+        y_range = word_rows_cfg.get("y_range") or []
+        words = page.extract_words(x_tolerance=1.5, y_tolerance=y_tol, keep_blank_chars=False)
+        if len(y_range) == 2:
+            y0, y1 = float(y_range[0]), float(y_range[1])
+            words = [w for w in words if float(w["top"]) >= y0 and float(w["bottom"]) <= y1]
+        words.sort(key=lambda w: (float(w["top"]), float(w["x0"])))
+        lines: list[tuple[float, list[dict[str, Any]]]] = []
+        line_span: list[float] = [0.0, 0.0]
+        for w in words:
+            w_top, w_bot = float(w["top"]), float(w["bottom"])
+            if lines:
+                # Same printed line when the word's box overlaps the line band by >= half its height (baseline
+                # jitter of a few points between columns must not split a line), or tops are within y_tolerance.
+                overlap = min(w_bot, line_span[1]) - max(w_top, line_span[0])
+                if w_top - lines[-1][0] <= y_tol or overlap >= 0.5 * max(1e-6, min(w_bot - w_top, line_span[1] - line_span[0])):
+                    lines[-1][1].append(w)
+                    line_span[1] = max(line_span[1], w_bot)
+                    continue
+            lines.append((w_top, [w]))
+            line_span = [w_top, w_bot]
+        n = len(bands) - 1
+        tops = [t for t, _ in lines]
+        steps = sorted(b - a for a, b in zip(tops, tops[1:]) if b - a > y_tol)
+        typical = steps[len(steps) // 2] if steps else 0.0
+        table: list[list[str]] = []
+        prev_top: float | None = None
+        for top, ws in lines:
+            if prev_top is not None and typical > 0 and (top - prev_top) > gap_factor * typical:
+                table.append([""] * n)
+            prev_top = top
+            cells = [""] * n
+            placed = False
+            for w in sorted(ws, key=lambda w: float(w["x0"])):
+                cx = (float(w["x0"]) + float(w["x1"])) / 2.0
+                for i in range(n):
+                    if bands[i] <= cx < bands[i + 1]:
+                        cells[i] = f"{cells[i]} {w['text']}".strip()
+                        placed = True
+                        break
+            if placed:
+                table.append(cells)
+        # Line-atomised rows can split one item's unit and quantity across adjacent lines (unit typeset beside the
+        # last description line, quantity beside the item number). Stitch a unit-only line onto the immediately
+        # following quantity-only line so neither a phantom RATE_ONLY row nor a unit-less item is emitted.
+        if unit_i is not None and qty_i is not None and unit_i < n and qty_i < n:
+            money_idx = [i for i in (rate_i, amt_i) if i is not None and i < n]
+            for k in range(len(table) - 1):
+                cur, nxt = table[k], table[k + 1]
+                if (
+                    cur[unit_i] and not cur[qty_i] and not any(cur[i] for i in money_idx)
+                    and nxt[qty_i] and not nxt[unit_i]
+                ):
+                    nxt[unit_i], cur[unit_i] = cur[unit_i], ""
+        return table
+
+    def _page_tables(page: Any, pno: int) -> list[list[list[Any]]]:
+        if word_rows_cfg:
+            bands = _bands_for_page(page, word_rows_cfg.get("bands_x", "vertical_rulings"))
+            if bands:
+                word_rows_pages_used.append(pno)
+                return [_word_row_table(page, bands)]
+            word_rows_pages_fallback.append(pno)
+        if page_table_settings:
+            return page.extract_tables(page_table_settings) or []
+        return page.extract_tables() or []
+
     with pdfplumber.open(str(pdf_path)) as pdf:
         total_p = len(pdf.pages)
         for sec in sections:
@@ -874,6 +1029,7 @@ def parse_pdf_boq_with_schema(
             p_start = max(1, int(sec.get("start_page", 1)))
             p_end = min(total_p, int(sec.get("end_page", total_p)))
             cur_disc = str(sec.get("default_discipline") or "General").strip()
+            section_state["client_priced_rows_are_provisional"] = bool(sec.get("client_priced_rows_are_provisional", False))
             disc_rules = sec.get("discipline_rules") or []
             cur_heading = zone
             active_parent_code = ""
@@ -881,7 +1037,7 @@ def parse_pdf_boq_with_schema(
             last_item_row: ParsedBOQRow | None = None
 
             for pno in range(p_start, p_end + 1):
-                tables = pdf.pages[pno - 1].extract_tables() or []
+                tables = _page_tables(pdf.pages[pno - 1], pno)
                 r_counter = 0
                 for tbl in tables:
                     for raw_r in tbl:
@@ -918,6 +1074,8 @@ def parse_pdf_boq_with_schema(
 
                         non_empty_indices = [i for i, x in enumerate(r) if _clean_cell(x)]
                         if not non_empty_indices:
+                            if blank_row_closes_item:
+                                last_item_row = None
                             continue
 
                         desc_lines = _lines(desc_i)
@@ -957,6 +1115,10 @@ def parse_pdf_boq_with_schema(
                                 and only_idx == desc_i
                                 and not matches_disc_rule
                                 and not _is_caps_banner(only_txt)
+                                and (
+                                    not continuation_requires_spanned_cells
+                                    or all(r[i] is None for i in range(len(r)) if i != only_idx)
+                                )
                                 and (
                                     (last_item_row is not None and last_item_row.sheet_name == zone)
                                     or bool(active_parent_desc)
@@ -1000,7 +1162,11 @@ def parse_pdf_boq_with_schema(
                             )
                             continue
 
-                        if not desc_v:
+                        # A numbered item row whose description is typeset on the adjacent line (vector PDFs often
+                        # split "1 | | m3 | 250" from "Trenches") is a real measured item: keep it and let the
+                        # following continuation row supply the description, instead of silently dropping it.
+                        # Likewise an un-numbered pricing line carrying both a unit and a quantity is a priced slot.
+                        if not desc_v and not ((c0 and (qty_lines or unit_lines)) or (qty_lines and unit_lines)):
                             continue
 
                         # Multi-cell continuation specification row (e.g. ref_col + desc_col, blank code/qty/unit/rate/amt)
@@ -1216,11 +1382,18 @@ def parse_pdf_boq_with_schema(
                         if emitted is not None:
                             last_item_row = emitted
 
+    for row_obj in rows_out:
+        if row_obj.row_kind != "HEADING" and not row_obj.raw_description.strip():
+            # Description never arrived from an adjacent line: keep the item (qty/unit are real) but flag it.
+            row_obj.anomalies.append("EMPTY_PDF_DESCRIPTION")
+
     result = PDFBOQParseResult(
         rows_out,
         file_name=pdf_path.name,
         unverified_qty_rows=unverified_qty_rows,
         multiline_split_rows_count=multiline_split_rows_count,
         continuation_merged_count=continuation_merged_count,
+        word_rows_pages=word_rows_pages_used,
+        word_rows_fallback_pages=word_rows_pages_fallback,
     )
     return result.to_dict() if return_report else result

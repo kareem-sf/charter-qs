@@ -68,7 +68,11 @@ _ARABIC_DIGITS_MAP = str.maketrans(
 _INVISIBLE_BIDI_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\u00a0\u202f]")
 _CURRENCY_SYMBOL_PAT = r"(?:US\$|CA\$|AU\$|NZ\$|HK\$|SG\$|R\$|[$€£¥₹₺﷼])"
 _CURRENCY_CODE_PAT = (
-    r"(?:(?:SAR|EGP|USD|EUR|GBP|AED|KWD|QAR|BHD|OMR|TRY|MAD|ZAR|JOD|CHF|CAD|AUD|JPY|CNY|INR|DHS|SR|TL)\.?"
+    # Short local tender codes seen in real public BOQs: "R180 000,00" (South African Rand), "Rs. 29,67,560.00"
+    # (India), "KShs 1,250.00" (Kenya), "JD 500" (Jordan). A code only matches when followed by a space, sign,
+    # bracket or digit, so prose such as "Rate Only" / "Item 10" is still rejected.
+    r"(?:(?:SAR|EGP|USD|EUR|GBP|AED|KWD|QAR|BHD|OMR|TRY|MAD|ZAR|JOD|CHF|CAD|AUD|JPY|CNY|INR|DHS|KSHS|KSH|KES|NGN|GHS"
+    r"|TZS|UGX|PKR|LKR|NAD|BWP|ZMW|RS|JD|SR|TL|R)\.?"
     r"|(?:ر\.س\.?|ج\.م\.?|د\.إ\.?|د\.ك\.?|ر\.ق\.?|د\.ب\.?|ر\.ع\.?|د\.م\.?))"
 )
 _CURRENCY_PREFIX_RE = re.compile(
@@ -260,6 +264,70 @@ def detect_shared_formulas_xml(xlsx_path: Path) -> list[str]:
     return flagged
 
 
+# Legacy binary spreadsheet formats (BIFF8 `.xls`) are still issued by many public e-procurement portals.
+LEGACY_SPREADSHEET_EXTS = (".xls",)
+OPENXML_SPREADSHEET_EXTS = (".xlsx", ".xlsm")
+SPREADSHEET_EXTS = OPENXML_SPREADSHEET_EXTS + LEGACY_SPREADSHEET_EXTS
+
+
+def is_legacy_spreadsheet(path: Path) -> bool:
+    return Path(path).suffix.lower() in LEGACY_SPREADSHEET_EXTS
+
+
+def materialize_openxml_workbook(src_path: Path, cache_root: Path | None = None, timeout_sec: int = 180) -> Path:
+    """Return an OpenXML (`.xlsx`) path for `src_path`, converting legacy `.xls` via headless LibreOffice.
+
+    The source file is never modified. Conversions are content-addressed (SHA-256 of the source bytes) in
+    `cache_root` (default: `$CHARTERQS_XLS_CACHE` or the system temp folder) so repeated runs are deterministic.
+    LibreOffice preserves sheet order, sheet states (hidden/veryHidden), row/column indices, merged ranges,
+    formulas and cached values, so schema row/column numbers synthesized from the probe apply 1:1.
+    """
+    src_path = Path(src_path)
+    if not is_legacy_spreadsheet(src_path):
+        return src_path
+    digest = hashlib.sha256(src_path.read_bytes()).hexdigest()[:20]
+    base = Path(cache_root or os.environ.get("CHARTERQS_XLS_CACHE") or (Path(tempfile.gettempdir()) / "charterqs_xls_cache"))
+    out_dir = base / digest
+    out_path = out_dir / f"{src_path.stem}.xlsx"
+    if out_path.exists() and out_path.stat().st_size > 0:
+        return out_path
+    soffice_bin = find_soffice()
+    if not soffice_bin:
+        raise RuntimeError(
+            f"[LEGACY_XLS_REQUIRES_LIBREOFFICE] '{src_path.name}' is a legacy binary .xls workbook; install LibreOffice "
+            "(or set CHARTERQS_SOFFICE) so it can be converted losslessly to .xlsx, or ask the Engineer for an .xlsx copy."
+        )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        staged = tmp / src_path.name
+        shutil.copy2(src_path, staged)
+        cmd = [
+            soffice_bin,
+            f"-env:UserInstallation={(tmp / 'lo_profile').resolve().as_uri()}",
+            "--headless",
+            "--convert-to",
+            "xlsx:Calc Office Open XML",
+            "--outdir",
+            str(tmp / "out"),
+            str(staged),
+        ]
+        (tmp / "out").mkdir()
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_sec)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"[LEGACY_XLS_CONVERSION_TIMEOUT] LibreOffice timed out converting '{src_path.name}'.") from exc
+        produced = tmp / "out" / f"{src_path.stem}.xlsx"
+        if proc.returncode != 0 or not produced.exists():
+            raise RuntimeError(
+                f"[LEGACY_XLS_CONVERSION_FAILED] LibreOffice could not convert '{src_path.name}': {(proc.stderr or '')[:300]}"
+            )
+        tmp_target = out_dir / f".{out_path.name}.{os.getpid()}.tmp"
+        shutil.copy2(produced, tmp_target)
+        os.replace(tmp_target, out_path)
+    return out_path
+
+
 def probe_workbook_structure(
     xlsx_path: Path,
     max_cols_scan: int = 30,
@@ -273,6 +341,8 @@ def probe_workbook_structure(
     the exact layout, merged cells, formulas, headers, continuation rows, and totals in any language
     and synthesize a `WorkbookSchemaContract`.
     """
+    source_path = Path(xlsx_path)
+    xlsx_path = materialize_openxml_workbook(source_path)
     wb_f = openpyxl.load_workbook(str(xlsx_path), data_only=False)
     wb_v = openpyxl.load_workbook(str(xlsx_path), data_only=True)
 
@@ -429,10 +499,51 @@ def probe_workbook_structure(
                 }
             )
 
+        # Columns beyond the profiling window are summarised (not sampled) so wide e-tender templates whose
+        # amount/total columns sit far to the right (e.g. column 50+) are never invisible to the Agent.
+        beyond_window_cols: list[dict[str, Any]] = []
+        if max_col_full > max_c and scan_r_cap > 0:
+            far_cap = min(max_col_full, 400)
+            far_stats: dict[int, dict[str, Any]] = {}
+            for r, (v_row, f_row) in enumerate(
+                zip(
+                    ws_v.iter_rows(min_row=1, max_row=scan_r_cap, min_col=max_c + 1, max_col=far_cap, values_only=True),
+                    ws_f.iter_rows(min_row=1, max_row=scan_r_cap, min_col=max_c + 1, max_col=far_cap, values_only=True),
+                ),
+                start=1,
+            ):
+                for c, (v, f) in enumerate(zip(v_row, f_row), start=max_c + 1):
+                    is_f = isinstance(f, str) and f.startswith("=")
+                    if v is None and not is_f:
+                        continue
+                    if isinstance(v, str) and not v.strip() and not is_f:
+                        continue
+                    st = far_stats.setdefault(
+                        c,
+                        {"col_index": c, "col_letter": get_column_letter(c), "non_empty_cells": 0, "formula_cells": 0,
+                         "error_cells": 0, "sample_formulas": [], "first_row": r, "last_row": r},
+                    )
+                    st["non_empty_cells"] += 1
+                    st["last_row"] = r
+                    if is_f:
+                        st["formula_cells"] += 1
+                        if len(st["sample_formulas"]) < 2:
+                            st["sample_formulas"].append(f[:60])
+                    if isinstance(v, str) and any(tok in v for tok in EXCEL_ERROR_TOKENS):
+                        st["error_cells"] += 1
+            # Prioritise data-bearing columns (formulas / errors / >2 cells) over header-only label columns
+            ranked = sorted(
+                far_stats.values(),
+                key=lambda s: (-(s["formula_cells"] + s["error_cells"]), -s["non_empty_cells"], s["col_index"]),
+            )
+            keep = [s for s in ranked if s["formula_cells"] or s["error_cells"] or s["non_empty_cells"] > 2][:40]
+            beyond_window_cols = sorted(keep, key=lambda s: s["col_index"])
+
         sheets_probe.append(
             {
                 "sheet_name": sname,
                 "sheet_state": state,
+                "columns_beyond_profile_window": beyond_window_cols,
                 "max_row": max_r,
                 "max_column": max_col_full,
                 "non_empty_rows_count": len(non_empty_row_indices),
@@ -450,12 +561,24 @@ def probe_workbook_structure(
 
     wb_f.close()
     wb_v.close()
-    return {
-        "workbook_file": xlsx_path.name,
+    result: dict[str, Any] = {
+        "workbook_file": source_path.name,
         "total_sheets": len(sheets_probe),
         "shared_formula_xml_sheets": detect_shared_formulas_xml(xlsx_path),
         "sheets": sheets_probe,
     }
+    if xlsx_path != source_path:
+        result["converted_from_legacy_format"] = {
+            "source_format": source_path.suffix.lower().lstrip(".").upper(),
+            "engine": "libreoffice_headless",
+            "note": (
+                "Legacy binary workbook converted losslessly to OpenXML for inspection; sheet states, row and column "
+                "indices are identical to the original. VBA macros/UDFs are not executed, so macro-only formula "
+                "results appear as errors. A priced write-back is emitted as .xlsx: confirm via EITL whether the "
+                "employer's portal accepts .xlsx or mandates its original template."
+            ),
+        }
+    return result
 
 
 
@@ -710,6 +833,8 @@ def parse_boq_with_schema(
         str(s["sheet_name"]): s for s in sheet_specs_list if "sheet_name" in s
     }
 
+    source_path = Path(xlsx_path)
+    xlsx_path = materialize_openxml_workbook(source_path)
     wb_f = openpyxl.load_workbook(str(xlsx_path), data_only=False)
     wb_v = openpyxl.load_workbook(str(xlsx_path), data_only=True)
     safe_sheet_map = _build_safe_sheet_map(wb_f.sheetnames)
@@ -725,14 +850,37 @@ def parse_boq_with_schema(
     for sheet_idx, sheet_name in enumerate(wb_f.sheetnames, start=1):
         ws_f = wb_f[sheet_name]
         ws_v = wb_v[sheet_name]
+        pre_spec = spec_by_name.get(sheet_name) or spec_by_name.get(sheet_name.strip())
+        pre_role = str((pre_spec or {}).get("sheet_role", "IGNORE")).upper()
         if ws_f.sheet_state != "visible":
             hidden_sheets.append(sheet_name)
-            continue
-        visible_sheets.append(sheet_name)
+            if pre_role != "BOQ_BILL":
+                continue
+            # The Agent explicitly bound a hidden sheet as a measurable bill (e.g. macro-gated e-tender BoQ
+            # templates that hide the bill until VBA runs). Honour the contract, but flag it for EITL.
+            anomalies.append(
+                {
+                    "sheet": sheet_name,
+                    "type": "HIDDEN_SHEET_BOUND_AS_BOQ_BILL",
+                    "detail": (
+                        f"Sheet '{sheet_name}' is {ws_f.sheet_state} in the client workbook but is explicitly bound as "
+                        "BOQ_BILL by the schema contract; confirm via EITL that it is the live bill (not a legacy/IPC backup)."
+                    ),
+                }
+            )
+        else:
+            visible_sheets.append(sheet_name)
+
+        bound_cols = [
+            int(v)
+            for k, v in ((pre_spec or {}).get("columns") or {}).items()
+            if k.endswith("_col") and isinstance(v, (int, float)) and int(v) > 0
+        ]
+        err_scan_cols = max(30, (max(bound_cols) + 1) if bound_cols else 0)
 
         # 1. Sheet-wide scan for ECMA-376 Excel formula evaluation errors (#VALUE!, #REF!, etc.)
         for er in range(1, min(ws_v.max_row + 1, 2500)):
-            for ec in range(1, min(ws_v.max_column + 1, 30)):
+            for ec in range(1, min(ws_v.max_column + 1, err_scan_cols)):
                 cv = ws_v.cell(er, ec).value
                 fv = ws_f.cell(er, ec).value
                 if isinstance(cv, str) and any(tok in cv for tok in EXCEL_ERROR_TOKENS):
@@ -804,6 +952,17 @@ def parse_boq_with_schema(
         cont_max_tag = int(cont_cfg.get("max_tag_chars", 24))
         cont_min_spec = int(cont_cfg.get("min_spec_chars", 18))
         stub_prefixes = [str(p) for p in (sem.get("prepend_prev_clause_for_prefixes") or []) if str(p)]
+        sub_heading_child_len = int(sem.get("sub_heading_max_child_desc_len") or 0)
+        # `heading_unit_tokens`: list (all SUB-level) or {token: "SECTION"|"SUB"} of heading markers in the unit column
+        raw_hdr_tokens = sem.get("heading_unit_tokens") or {}
+        if isinstance(raw_hdr_tokens, dict):
+            heading_unit_levels = {
+                str(k).strip().upper(): ("SECTION" if str(v).strip().upper() == "SECTION" else "SUB")
+                for k, v in raw_hdr_tokens.items()
+                if str(k).strip()
+            }
+        else:
+            heading_unit_levels = {str(k).strip().upper(): "SUB" for k in raw_hdr_tokens if str(k).strip()}
 
         disc_rules: list[dict[str, Any]] = list(s_spec.get("discipline_rules") or [])
         default_disc = str(s_spec.get("default_discipline") or "General")
@@ -857,6 +1016,7 @@ def parse_boq_with_schema(
         sheet_ro_cnt = 0
         sheet_ps_cnt = 0
         sheet_computed_sum = Decimal("0.00")
+        sheet_extension_sum = Decimal("0.00")
         detected_subtotals: list[dict[str, Any]] = []
 
         for r in range(start_r, end_r + 1):
@@ -965,6 +1125,49 @@ def parse_boq_with_schema(
                 )
             )
 
+            # A literal zero quantity on a row with no unit, no rate and no amount is a stray filler cell on a
+            # narrative (preamble/clause) line, not a measurable item.
+            if (
+                qty_dec is not None
+                and qty_dec == Decimal("0")
+                and not qty_has_formula
+                and not unit_str
+                and not default_unit
+                and rate_dec is None
+                and amt_dec is None
+                and not is_explicit_ro
+            ):
+                qty_dec = None
+                qty_val = None
+
+            # Free text in the quantity cell that is neither numeric nor an Agent-declared null/rate-only token
+            # (e.g. a preamble's suffix list spilling across columns) is narrative, not a rate-only item. It is
+            # surfaced as an anomaly so the Agent can declare the token if it really is a rate-only marker.
+            qty_is_free_text = (
+                isinstance(qty_val, str)
+                and bool(qty_raw_s)
+                and qty_dec is None
+                and not qty_has_formula
+                and qty_raw_s not in eff_nulls
+                and not is_explicit_ro
+                and not any(tok in qty_val for tok in EXCEL_ERROR_TOKENS)
+            )
+            if qty_is_free_text:
+                anomalies.append(
+                    {
+                        "sheet": sheet_name,
+                        "row": r,
+                        "cell": f"{get_column_letter(qty_c)}{r}",
+                        "type": "NON_NUMERIC_QTY_TEXT",
+                        "detail": (
+                            f"Row {r}: quantity cell holds free text {qty_val[:40]!r}; treated as narrative. Declare it in "
+                            "`rate_only_tokens`/`null_tokens` if it is a pricing marker."
+                        ),
+                    }
+                )
+                qty_val = None
+                unit_str = ""
+
             row_anomalies: list[str] = []
             if is_hidden:
                 row_anomalies.append("HIDDEN_ROW")
@@ -1000,7 +1203,21 @@ def parse_boq_with_schema(
 
             if unit_str and unit_str.upper() in skip_unit_tokens:
                 continue
-            if unit_str.upper() in preamble_unit_tokens:
+            if unit_str and unit_str.upper() in heading_unit_levels:
+                # Agent-declared heading-level marker in the unit column (e.g. QS-software exports that tag
+                # headings as H1/H2/H3 with a zero quantity): never a measured item.
+                last_clause_text = desc_str
+                if heading_unit_levels[unit_str.upper()] == "SECTION":
+                    section_heading = desc_str
+                    sub_heading = ""
+                else:
+                    sub_heading = desc_str
+                row_kind = "HEADING"
+                full_desc = desc_str
+                parent_crumb = f"{section_heading} > {sub_heading}".strip(" >")
+                unit_str = ""
+                qty_dec = None
+            elif unit_str.upper() in preamble_unit_tokens:
                 row_kind = "PREAMBLE"
                 current_preamble = (current_preamble + " | " + desc_str[:180]).strip(" |")[-400:]
                 full_desc = desc_str
@@ -1056,6 +1273,12 @@ def parse_boq_with_schema(
                 if stub_prefixes and last_clause_text and any(desc_str.startswith(pfx) for pfx in stub_prefixes):
                     desc_str = f"{last_clause_text} [{desc_str[:32]}...]"
 
+                # Agent-configured scope of un-bannered clause sub-headings: a self-contained item whose own
+                # description is longer than `sub_heading_max_child_desc_len` closes the clause's scope, so a
+                # one-off parent clause (e.g. "42 Providing G.I. pipes:" -> "42.1 15mm dia") never bleeds onto
+                # every later full-description item of the bill.
+                if sub_heading_child_len > 0 and sub_heading and len(desc_str) > sub_heading_child_len:
+                    sub_heading = ""
                 parent_crumb = f"{section_heading} > {sub_heading}".strip(" >")
                 lump_units = {str(u).strip().upper() for u in (sem.get("lump_sum_units") or ["SUM", "ITEM", "LS"])} | prov_unit_tokens
                 parent_low = parent_crumb.lower()
@@ -1071,6 +1294,22 @@ def parse_boq_with_schema(
                         row_anomalies.append("UNCACHED_QTY_FORMULA")
                     if amt_dec is not None:
                         sheet_computed_sum += amt_dec
+                    else:
+                        # A provisional sum the client did not value (e.g. "contingency equal to 10% of the
+                        # total") must never be silently carried at zero downstream: surface it for EITL.
+                        row_anomalies.append("PROVISIONAL_SUM_WITHOUT_AMOUNT")
+                        anomalies.append(
+                            {
+                                "sheet": sheet_name,
+                                "row": r,
+                                "cell": f"{get_column_letter(amt_c)}{r}" if amt_c else f"R{r}",
+                                "type": "PROVISIONAL_SUM_WITHOUT_AMOUNT",
+                                "detail": (
+                                    f"Row {r}: provisional sum {desc_str[:80]!r} carries no client amount; the Engineer "
+                                    "must confirm its value (or how it is computed) before close-out."
+                                ),
+                            }
+                        )
                 elif is_explicit_ro:
                     row_kind = "RATE_ONLY"
                     sheet_ro_cnt += 1
@@ -1120,12 +1359,18 @@ def parse_boq_with_schema(
                 # Deterministic Decimal Extension Audit (Qty * Rate == Amount, including negative/omission items)
                 if qty_dec is not None and qty_dec != Decimal("0") and rate_dec is not None and rate_dec != Decimal("0"):
                     expected = (qty_dec * rate_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    if row_kind == "MEASURED_ITEM":
+                        sheet_extension_sum += expected
                     actual = (amt_dec if amt_dec is not None else Decimal("0.00")).quantize(
                         Decimal("0.01"), rounding=ROUND_HALF_UP
                     )
+                    amt_is_error = isinstance(amt_val, str) and any(tok in amt_val for tok in EXCEL_ERROR_TOKENS)
                     if amt_c and (amt_val is not None or formula_str):
                         if abs(expected - actual) > Decimal("0.05"):
-                            err_tag = "ZEROED_EXTENSION_ERROR" if actual == Decimal("0.00") else "MATH_MISMATCH"
+                            if amt_is_error:
+                                err_tag = "AMOUNT_CELL_ERROR"
+                            else:
+                                err_tag = "ZEROED_EXTENSION_ERROR" if actual == Decimal("0.00") else "MATH_MISMATCH"
                             row_anomalies.append(f"{err_tag}:{expected}!={actual}")
                             anomalies.append(
                                 {
@@ -1192,6 +1437,7 @@ def parse_boq_with_schema(
                 "provisional_sums": sheet_ps_cnt,
                 "rate_only_items": sheet_ro_cnt,
                 "computed_items_sum": str(q_sum),
+                "computed_qty_x_rate_sum": str(sheet_extension_sum.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
                 "detected_sheet_subtotals": detected_subtotals,
                 "reconciliation_status": rec_status,
             }
@@ -1201,7 +1447,7 @@ def parse_boq_with_schema(
     wb_v.close()
 
     return WorkbookAuditReport(
-        file_name=xlsx_path.name,
+        file_name=source_path.name,
         visible_sheets=visible_sheets,
         hidden_sheets=hidden_sheets,
         skipped_auxiliary_sheets=skipped_aux,
@@ -1450,8 +1696,21 @@ def writeback_rates_to_client_boq(
     3. Runs a cell-by-cell Zero-Mutation Integrity Audit verifying `0` client codes, descriptions, units, or quantities changed.
     4. Runs headless LibreOffice formula verification (`0` `#REF!`/`#VALUE!`/`#NAME?` errors on visible BOQ/Summary sheets).
     """
+    legacy_source_note = ""
+    if is_legacy_spreadsheet(orig_boq_path):
+        legacy_source_note = (
+            f"Client workbook '{Path(orig_boq_path).name}' is a legacy binary .xls; priced output is written as OpenXML "
+            ".xlsx (macros are not carried over). Confirm via EITL whether the employer's portal accepts .xlsx or "
+            "mandates its original template."
+        )
+        if Path(out_boq_path).suffix.lower() in LEGACY_SPREADSHEET_EXTS:
+            out_boq_path = Path(out_boq_path).with_suffix(".xlsx")
     rep = parse_boq_with_schema(orig_boq_path, schema)
+    orig_boq_path = materialize_openxml_workbook(Path(orig_boq_path))
     spec_by_name = {str(s["sheet_name"]): s for s in (schema.get("sheets") or []) if "sheet_name" in s}
+    bound_bill_sheets = {
+        name for name, s in spec_by_name.items() if str(s.get("sheet_role", "")).upper() == "BOQ_BILL"
+    }
 
     # Upfront validation BEFORE touching out_boq_path: unique IDs/targets, valid rate_col, and zero-blank gate
     seen_master_ids: dict[str, tuple[str, int]] = {}
@@ -1540,7 +1799,7 @@ def writeback_rates_to_client_boq(
                 for sname in wb_orig_f.sheetnames:
                     ws_o = wb_orig_f[sname]
                     ws_n = wb_edit[sname]
-                    if ws_o.sheet_state != "visible":
+                    if ws_o.sheet_state != "visible" and sname not in bound_bill_sheets:
                         continue
                     for rr, orig_row in enumerate(ws_o.iter_rows(values_only=True), start=1):
                         for cc, vo in enumerate(orig_row, start=1):
@@ -1577,4 +1836,5 @@ def writeback_rates_to_client_boq(
         "computed_measured_selling_total": str(computed_extension_total),
         "mutated_non_rate_cells_count": len(mutated_client_cells),
         "formula_verification": recalc,
+        **({"eitl_format_warning": legacy_source_note} if legacy_source_note else {}),
     }

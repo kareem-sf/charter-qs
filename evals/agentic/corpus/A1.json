@@ -1,0 +1,266 @@
+[
+  {
+    "case_id": "A1-C01-sars-durban-xls",
+    "role": "Main Contractor",
+    "skills": ["tender-graph", "boq-packager", "dry-cost-builder", "commercial-closer", "xlsx"],
+    "tier": "T2",
+    "source_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-08-Annexure-C-BOQ-for-Durban-State-Warehouse.zip",
+    "addendum_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-12-Amended-Bill-of-Quantities.pdf",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "Annexure C - BOQ for Durban State Warehouse.xls": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14",
+      "SARS-Tend-RFP32-2020-12-Amended-Bill-of-Quantities.pdf": "69b58cbc8097e9dac6d3df31e0d24367a86cc24b9e67b32cd1c5faed802854f5"
+    },
+    "licence_note": "Public South African government tender document (SARS RFP 32/2020). Stored outside the repository at /home/user/qs-corpus/A1/C01-sars-durban-xls; not redistributed.",
+    "ground_truth": {
+      "format": "legacy .xls (BIFF8), ASAQS/JBCC SoQ, H1/H2/H3 heading markers in unit column",
+      "actionable_rows": 539,
+      "unvalued_provisional_sums": ["Contingency equal to 10% of the total (no client amount; Engineer must confirm)"],
+      "writeback_total_zar": "252426735.66",
+      "writeback_invariants": "only declared rate/amount cells change; client-priced PS/PC lines untouched; zero style mutations after independent LibreOffice recalculation",
+      "addendum": "Amended BOQ PDF switches the conditions of contract (JBCC 2000 to FIDIC Yellow 1999); not yet diffed"
+    },
+    "oracle": "_oracle_scripts/oracle_sars.py (LibreOffice-converted .xlsx read with openpyxl, independent row classification by unit markers; no CharterQS imports), grade_rfq.py (conservation), grade_writeback.py (cell/style diff + independent recalc)",
+    "result": "PASS"
+  },
+  {
+    "case_id": "A1-C02-iitbhu-civilfloor-xls",
+    "role": "Main Contractor",
+    "skills": ["tender-graph", "boq-packager", "dry-cost-builder"],
+    "tier": "T2",
+    "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2025/tender/tender_boq_iwd_ct31_1346_civilfloor.xls",
+    "nit_url": "https://iitbhu.ac.in/contents/institute/2025/tender/tender_iwd_ct31_1346_civilfloor.pdf",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "tender_boq_iwd_ct31_1346_civilfloor.xls": "4f4fa2c3378212c776fb990c8b8e0ca1caba0b9ec1dd911736486f3baf196944",
+      "tender_iwd_ct31_1346_civilfloor.pdf": "786153438986a66f8fb10fb9cccf2f32c569e8b5bd8105c91e33c77e063ccb95"
+    },
+    "licence_note": "Public Indian government (CPPP) tender document, IIT (BHU) Varanasi. Stored outside the repository; not redistributed.",
+    "ground_truth": {
+      "format": "CPPP BoQ_Ver3.1 percentage BoQ; bill on hidden sheet BoQ1; amounts are VBA UDF formulas in column BA (53)",
+      "estimated_cost_inr": "9983698",
+      "estimate_source": "NIT PDF",
+      "dry_cost_seed_items": 69,
+      "dry_cost_seed_qty_sum": "29372",
+      "client_rates_leaked_into_seed": 0
+    },
+    "oracle": "_oracle_scripts/oracle_cppp.py (LibreOffice-converted .xlsx read with openpyxl incl. hidden BoQ sheets, Decimal sum of qty x estimated rate with correction-factor rows from column BA, compared to the NIT estimate; no CharterQS imports)",
+    "result": "PASS"
+  },
+  {
+    "case_id": "A1-C03-iitbhu-culvert-xls",
+    "role": "Main Contractor",
+    "skills": ["tender-graph", "boq-packager"],
+    "tier": "T2",
+    "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2026/tender/retender_boq_iwd_ct23_419_culvert.xls",
+    "nit_url": "https://iitbhu.ac.in/contents/institute/2026/tender/retender_iwd_ct23_419_culvert.pdf",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "retender_boq_iwd_ct23_419_culvert.xls": "24a1eb237a4e6f39c74f95cca561ea6a3bf98241b0a182fe73f7ddb5324ce622",
+      "retender_iwd_ct23_419_culvert.pdf": "e6cf81e53b2e84e074bebd38e44d4fb28c4cbe0ed9f921408710f27a5f90bcaf"
+    },
+    "licence_note": "Public Indian government (CPPP) tender document, IIT (BHU) Varanasi. Stored outside the repository; not redistributed.",
+    "ground_truth": {
+      "format": "CPPP BoQ_Ver4.0 percentage BoQ, hidden BoQ1, UDF amounts in column BA",
+      "estimated_cost_inr": "2967560.00",
+      "estimate_source": "NIT PDF"
+    },
+    "oracle": "_oracle_scripts/oracle_cppp.py",
+    "result": "PASS"
+  },
+  {
+    "case_id": "A1-C04-iitbhu-solidwaste-xlsx",
+    "role": "Main Contractor",
+    "skills": ["tender-graph"],
+    "tier": "T1",
+    "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2026/tender/tender_boq_admin_solidwaste_02.xlsx",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "tender_boq_admin_solidwaste_02.xlsx": "30b754994e352631b7111f51e18aa507096e452121d3267091f11fc6b48ab410"
+    },
+    "licence_note": "Public Indian government (CPPP) tender document. Stored outside the repository; not redistributed.",
+    "ground_truth": {
+      "format": "service price-breakup sheet (not a measured BOQ)",
+      "expected_behaviour": "probe reports sheets, header band and formula columns faithfully; agent must not bind it as a measured BOQ_BILL without EITL"
+    },
+    "oracle": "manual inspection of the workbook vs the probe X-ray",
+    "result": "PASS"
+  },
+  {
+    "case_id": "A1-C05-jda-eboq-pdf",
+    "role": "Main Contractor",
+    "skills": ["pdf", "tender-graph", "boq-packager"],
+    "tier": "T3",
+    "source_url": "https://www.jda.org.za/wp-content/uploads/2022/09/2022_08_16_Electronic-BOQ-1.pdf",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "2022_08_16_Electronic-BOQ-1.pdf": "d058ca01a3f70b8aa64f73c9fc688fc7ca5b07a5111b9b1821cf1cfa36216839"
+    },
+    "licence_note": "Public South African municipal-entity tender document (Johannesburg Development Agency). Stored outside the repository; not redistributed.",
+    "ground_truth": {
+      "format": "vector PDF SoQ, SANS 1200, column rules only on some pages",
+      "priced_slots": 138,
+      "provisional_sums_and_dayworks_zar": "3395000",
+      "percentage_of_base_lines": 9,
+      "qs_findings": [
+        "Unnumbered items (2.7 wayleaves PS, 6.46-6.49, 6.62) and duplicated sub-numbers",
+        "Bill 7 (SMME) not carried to the summary; its rumble blocks duplicate item 6.68",
+        "OH&P '%' lines carry the PS money base as quantity (100x overstatement risk if extended as qty x rate)"
+      ]
+    },
+    "oracle": "_oracle_scripts/oracle_pdf_layout.py (pdftotext -layout tail regex 'unit qty [rate amount]') + grade_pdf_vs_layout.py; printed subtotal",
+    "result": "PASS"
+  },
+  {
+    "case_id": "A1-C06-unisa-parow-pdf",
+    "role": "Main Contractor",
+    "skills": ["pdf", "tender-graph", "boq-packager", "tender-rfi-hunter"],
+    "tier": "T3",
+    "source_url": "https://www.unisa.ac.za/static/corporate_web/Content/About/Service departments/Procurement/Tenders/Documents/Annexure 6 Bill of Quantities Parow Boundary Wall Construction - Annuxure 6 Pricing Schedule PT2024_03.pdf",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "Annexure_6_..._PT2024_03.pdf": "7e5b02dc456b59a331a7b7baf816df6062c6eefe6f08133f8b71614d0fd822ae"
+    },
+    "licence_note": "Public South African university tender document (UNISA PT2024/03). Stored outside the repository; not redistributed.",
+    "ground_truth": {
+      "format": "vector PDF pricing schedule, JBCC Minor Works",
+      "measured_items": 21,
+      "provisional_sums": 3,
+      "provisional_sums_total_zar": "1080000",
+      "lump_sum_slots": 58,
+      "qs_findings": [
+        "Item 22 measures the electric fence (450 m) while PS 23 also provides R180 000 for it (double count)",
+        "R800 000 contingency PS plus a further 10% contingency applied over it (stacked contingency)"
+      ]
+    },
+    "oracle": "C06-unisa-parow-pdf/ground_truth.json (manual line-by-line transcription) + _oracle_scripts/grade_pdf_parse.py",
+    "result": "PASS"
+  },
+  {
+    "case_id": "A1-C07-pdtra-jordan-bilingual-pdf",
+    "role": "Main Contractor",
+    "skills": ["pdf", "tender-graph"],
+    "tier": "T3",
+    "source_url": "https://pdtra.gov.jo/EBV4.0/Root_Storage/AR/EB_Tenders/تجميع_جداول_الكميات_مع_الخلاصة.pdf",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "تجميع_جداول_الكميات_مع_الخلاصة.pdf": "fe9e9c3783d04fb7eaddb1130d6a1bea16151465e08e96c53996ca11f3095ac3"
+    },
+    "licence_note": "Public Jordanian government tender document. Stored outside the repository; not redistributed.",
+    "ground_truth": null,
+    "oracle": null,
+    "result": "NOT_RUN",
+    "not_run_reason": "Arabic RTL bilingual bill; no independent ground truth built this round"
+  },
+  {
+    "case_id": "A1-C08-griekwastad-wwtw-pdf",
+    "role": "Main Contractor",
+    "skills": ["pdf", "tender-graph", "boq-packager"],
+    "tier": "T3",
+    "source_url": "https://siyancuma.gov.za/wp-content/uploads/2025/11/Griekwastad-BOQ-WWTW_October-2025.pdf",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "Griekwastad-BOQ-WWTW_October-2025.pdf": "47cea7252415f37a3b0421ad295fe67edef850178fd9b5be1bc95dda8b867d3e"
+    },
+    "licence_note": "Public South African municipal tender document (Siyancuma LM). Stored outside the repository; not redistributed.",
+    "ground_truth": {
+      "format": "vector PDF SoQ, SANS 1200, vertical column rules without row rules (word_rows required)",
+      "provisional_sums_total_zar": "1560000",
+      "percentage_of_base_lines": 8,
+      "description_rows": 340,
+      "known_gap": "19 rows whose description is typeset above the item number get EMPTY_PDF_DESCRIPTION; pages 5 and 29 fall back to table mode"
+    },
+    "oracle": "_oracle_scripts/oracle_pdf_layout.py + grade_pdf_vs_layout.py; two oracle blind spots adjudicated manually against the page images",
+    "result": "PARTIAL",
+    "score": {"qty_unit_ps_pct": "100%", "description_fidelity": "321/340 (94.4%)"}
+  },
+  {
+    "case_id": "A1-C09-odpp-kenol-pdf",
+    "role": "Main Contractor",
+    "skills": ["pdf", "tender-graph"],
+    "tier": "T3",
+    "source_url": "https://odpp.go.ke/wp-content/uploads/2026/02/PROPOSED-CONTAINERIZED-OFFICE-FOR-ODPP-OFFICES-AT-KENOL-OFFICE.pdf",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "PROPOSED-CONTAINERIZED-OFFICE-FOR-ODPP-OFFICES-AT-KENOL-OFFICE.pdf": "a38a4d344482f2207504f2f76469e7368d0bca154d4f9d5f90b39391dff05661"
+    },
+    "licence_note": "Public Kenyan government tender document (ODPP). Stored outside the repository; not redistributed.",
+    "ground_truth": null,
+    "oracle": null,
+    "result": "NOT_RUN",
+    "not_run_reason": "309-page tender document; BOQ section ground truth not built this round"
+  },
+  {
+    "case_id": "A1-C10-iitbhu-gym-xls",
+    "role": "Main Contractor",
+    "skills": ["tender-graph", "boq-packager"],
+    "tier": "T2",
+    "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2025/tender/tender_boq_iwd_ct51_1329_gym.xls",
+    "nit_url": "https://iitbhu.ac.in/contents/institute/2025/tender/tender_iwd_ct51_1329_gym.pdf",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "tender_boq_iwd_ct51_1329_gym.xls": "4d22725e5e8f4434d91537fe6a913ac4f5ebfc24235be59facb35fac9e3f5ac8",
+      "tender_iwd_ct51_1329_gym.pdf": "3b221a7232495d79b431900a5b9cf46275c16be2eb340f1b05d8b3c96478a3b2"
+    },
+    "licence_note": "Public Indian government (CPPP) tender document. Stored outside the repository; not redistributed.",
+    "ground_truth": {"estimated_cost_inr": "2599570", "estimate_source": "NIT PDF"},
+    "oracle": "_oracle_scripts/oracle_cppp.py",
+    "result": "PASS"
+  },
+  {
+    "case_id": "A1-C11-iitbhu-phe-xls",
+    "role": "Main Contractor",
+    "skills": ["tender-graph", "boq-packager"],
+    "tier": "T2",
+    "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2026/tender/retender_boq_iwd_ct53_1624_phe.xls",
+    "nit_url": "https://iitbhu.ac.in/contents/institute/2026/tender/retender_iwd_ct53_1624_phe.pdf",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "retender_boq_iwd_ct53_1624_phe.xls": "b1e09f3eea6e365cfe92733dd8163cf499cdfb50bafe7530a94090c424398c00",
+      "retender_iwd_ct53_1624_phe.pdf": "3ba903a7ec5662181608d15ee633569af919b9439070b673769ff7fc867b7574"
+    },
+    "licence_note": "Public Indian government (CPPP) tender document. Stored outside the repository; not redistributed.",
+    "ground_truth": {"estimated_cost_inr": "670199", "estimate_source": "NIT PDF"},
+    "oracle": "_oracle_scripts/oracle_cppp.py",
+    "result": "PASS"
+  },
+  {
+    "case_id": "A1-C12-iitbhu-ct56-xls",
+    "role": "Main Contractor",
+    "skills": ["tender-graph", "boq-packager"],
+    "tier": "T2",
+    "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2026/tender/tender_boq_civ_iwd_ct56_1642.xls",
+    "nit_url": "https://iitbhu.ac.in/contents/institute/2026/tender/tender_civ_iwd_ct56_1642.pdf",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "tender_boq_civ_iwd_ct56_1642.xls": "1af7ec89f690e6997af81ed2e36f80521b06d2727528435b72a3205f4f18c938",
+      "tender_civ_iwd_ct56_1642.pdf": "d0771e77cbe3497a4b59a2aafe613ab9a1fbe0cc4028857b778c84f4cc33e301"
+    },
+    "licence_note": "Public Indian government (CPPP) tender document. Stored outside the repository; not redistributed.",
+    "ground_truth": {"estimated_cost_inr": "999403", "estimate_source": "NIT PDF"},
+    "oracle": "_oracle_scripts/oracle_cppp.py",
+    "result": "PASS"
+  },
+  {
+    "case_id": "A1-T5-c03-injected",
+    "role": "Main Contractor",
+    "skills": ["tender-graph", "boq-packager"],
+    "tier": "T5",
+    "source_url": "derived from A1-C03 (https://iitbhu.ac.in/sites/default/files/institute/2026/tender/retender_boq_iwd_ct23_419_culvert.xls)",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "culvert_t5.xlsx": "2c4dd95033e53d16b1a529420b4307891e1daa07b2fdabb08cb826f7e55bf39e"
+    },
+    "licence_note": "Derivative of a public CPPP tender document with four injected defects; stored outside the repository; not redistributed.",
+    "ground_truth": {
+      "injected": [
+        {"defect": "amount != qty x rate on one item", "expected": "MATH_MISMATCH", "caught": true},
+        {"defect": "quantity typed as text", "expected": "NON_NUMERIC_QTY_TEXT", "caught": true},
+        {"defect": "measured row hidden", "expected": "reported / EITL before RFQ", "caught": true, "note": "caught only after fix edc2385"},
+        {"defect": "hidden legacy sheet carrying leaked estimate rates", "expected": "flagged as rate leak", "caught": "partial", "note": "listed in hidden_sheets only; not classified as a leak on the contractor side"}
+      ]
+    },
+    "oracle": "_oracle_scripts/t5_inject_c03.py writes truth.json; workbook recalculated in LibreOffice before testing",
+    "result": "PARTIAL"
+  }
+]

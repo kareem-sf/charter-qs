@@ -73,7 +73,7 @@ def ingest_path(
         p
         for p in files
         if not any(part.startswith(("_", ".")) for part in p.relative_to(base).parts)
-        and p.suffix.lower() in {".xlsx", ".xlsm", ".pdf", ".dxf", ".dwg", ".ifc", ".rvt", ".docx", ".xer", ".xml"}
+        and p.suffix.lower() in {".xlsx", ".xlsm", ".xls", ".pdf", ".dxf", ".dwg", ".ifc", ".rvt", ".docx", ".xer", ".xml"}
     ]
     if not tender_files:
         print(f"[FAIL] Zero supported tender documents found in {target}", file=sys.stderr)
@@ -199,7 +199,7 @@ def ingest_path(
                 source_locator=fpath.name,
             )
 
-        if ext in (".xlsx", ".xlsm"):
+        if ext in (".xlsx", ".xlsm", ".xls"):
             wb_schema = excel_schemas.get(fpath.name)
             if not wb_schema:
                 db.close()

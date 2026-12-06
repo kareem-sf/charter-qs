@@ -28,7 +28,7 @@ from qs_excel_engine import parse_boq_with_schema, probe_workbook_structure  # n
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Two-Pass Agentic BOQ Hierarchy Parser.")
-    parser.add_argument("--boq", required=True, help="Path to client .xlsx / .xlsm BOQ")
+    parser.add_argument("--boq", required=True, help="Path to client .xlsx / .xlsm / legacy .xls BOQ")
     parser.add_argument("--probe-only", action="store_true", help="Run Pass-1 structural X-ray only")
     parser.add_argument("--schema-json", help="Path to Agent-synthesized WorkbookSchemaContract JSON for Pass-2")
     parser.add_argument("--exclude-hidden", action="store_true", help="Exclude hidden Excel rows")
