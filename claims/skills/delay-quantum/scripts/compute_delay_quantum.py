@@ -42,12 +42,24 @@ NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,60}$")
 
 
 class GateError(ValueError):
-    pass
+    """A contract state that needs a decision; the CLI renders it as one NEEDS_ENGINEER question."""
+
+    def __init__(self, msg: str, *, field: str = "contract", en: str | None = None, ar: str | None = None,
+                 options: list[dict[str, Any]] | None = None, impact: str = "DECISIVE") -> None:
+        super().__init__(msg)
+        self.field, self.en, self.ar, self.options, self.impact = field, en, ar, list(options or []), impact
 
 
-def _gate(cond: bool, msg: str) -> None:
+def _gate(cond: bool, msg: str, **q: Any) -> None:
     if not cond:
-        raise GateError(f"[ZERO_ASSUMPTION_GATE] {msg}")
+        raise GateError(f"[ZERO_ASSUMPTION_GATE] {msg}", **q)
+
+
+def _gate_question(exc: GateError) -> NeedsEngineer:
+    en = exc.en or f"The quantum calculation stopped: {exc}. Please correct or confirm this point so it can be re-run."
+    ar = exc.ar or f"توقف حساب قيمة المطالبة: {exc}. يرجى تصحيح هذه النقطة أو تأكيدها لإعادة التشغيل."
+    q = Question(exc.field, str(exc), en, ar, exc.options, exc.impact)
+    return NeedsEngineer([{"field": exc.field, "reason": f"'{exc.field}': {exc}", "question": q.as_dict()}])
 
 
 def _dec(v: Any, where: str) -> Decimal:
@@ -61,6 +73,7 @@ def _dec(v: Any, where: str) -> Decimal:
 
 def _fact(fb: FactBook, obj: dict[str, Any], key: str, field: str, en: str, ar: str, **kw: Any) -> Any:
     sub = FactBook({key: obj.get(key)} if obj.get(key) is not None else {})
+    kw.setdefault("impact", "MATERIAL")
     v = sub.get(key, Question(field, "the quantum depends on it", en, ar), **kw)
     fb.used.extend(sub.used)
     fb.missing.extend(sub.missing)
@@ -70,17 +83,23 @@ def _fact(fb: FactBook, obj: dict[str, Any], key: str, field: str, en: str, ar: 
 def _rounding(fb: FactBook, st: dict[str, Any], field: str) -> Rounding | None | str:
     """Returns a Rounding, the string "NONE" (the cited method does not round here), or None if missing."""
     v = _fact(fb, st, "round", field, f"Does the cited method round at step '{field}', and to how many decimals?",
-              f"هل تقرّب الطريقة المعتمدة عند الخطوة '{field}'، وإلى كم منزلة عشرية؟", kind="text")
+              f"هل تقرّب الطريقة المعتمدة عند الخطوة '{field}'، وإلى كم منزلة عشرية؟", kind="text",
+              impact="PRESENTATION")
     if v is None:
         return None
     if v == "NONE":
         return "NONE"
     _gate(isinstance(v, dict) and set(v) == {"decimals", "mode"},
-          f"{field}: round must be \"NONE\" or {{\"decimals\": n, \"mode\": one of {sorted(ROUNDING_MODES)}}}.")
+          f"{field}: round must be \"NONE\" or {{\"decimals\": n, \"mode\": one of {sorted(ROUNDING_MODES)}}}.",
+          field=field, impact="PRESENTATION",
+          en=f"How does the cited method round at '{field}'? A) It does not round  B) To n decimals, half up  "
+             "C) To n decimals, down / up (state n)",
+          ar=f"كيف تقرّب الطريقة المعتمدة عند '{field}'؟ أ) لا تقريب  ب) إلى n منازل نصف للأعلى  ج) للأسفل/للأعلى (حدد n)",
+          options=[{"value": "NONE"}] + [{"value": {"decimals": "n", "mode": m}} for m in sorted(ROUNDING_MODES)])
     try:
         return Rounding(int(v["decimals"]), str(v["mode"]))
     except ValueError as exc:
-        raise GateError(str(exc)) from None
+        raise GateError(str(exc), field=field, impact="PRESENTATION") from None
 
 
 def evaluate_method(fb: FactBook, m: dict[str, Any]) -> dict[str, Any] | None:
@@ -88,7 +107,7 @@ def evaluate_method(fb: FactBook, m: dict[str, Any]) -> dict[str, Any] | None:
     _gate(bool(name), "each method needs a 'method' label.")
     src = _fact(fb, m, "formula_source", f"methods[{name}].formula_source",
                 f"Where is the '{name}' formula prescribed (contract clause, authority, or the Engineer's instruction)?",
-                f"أين وردت معادلة '{name}' (بند العقد أو المرجع أو تعليمات المهندس)؟", kind="text")
+                f"أين وردت معادلة '{name}' (بند العقد أو المرجع أو تعليمات المهندس)؟", kind="text", impact="DECISIVE")
     inputs = m.get("inputs") or {}
     _gate(bool(inputs), f"method '{name}' has no inputs.")
     vals: dict[str, Decimal] = {}
@@ -135,7 +154,12 @@ def evaluate_method(fb: FactBook, m: dict[str, Any]) -> dict[str, Any] | None:
         elif op == "sub":
             raw = nums[0] - nums[1]
         else:
-            _gate(nums[1] != 0, f"method '{name}' step '{sname}': division by zero ('{args[1]}').")
+            _gate(nums[1] != 0, f"method '{name}' step '{sname}': division by zero ('{args[1]}').",
+                  field=f"methods[{name}].inputs.{args[1]}" if args[1] in inputs else f"methods[{name}].steps.{sname}",
+                  en=(f"The {name} formula divides by '{args[1]}', which is zero. Is the recorded value right, and where "
+                      "is the correct figure recorded?"),
+                  ar=f"معادلة {name} تقسم على '{args[1]}' وقيمته صفر. هل القيمة المسجلة صحيحة، وأين ورد الرقم الصحيح؟",
+                  impact="MATERIAL")
             raw = nums[0] / nums[1]
         vals[sname] = raw if rnd == "NONE" else rnd.q(raw)
         steps_out.append({"name": sname, "op": op, "args": args, "round": None if rnd == "NONE" else rnd,
@@ -144,7 +168,7 @@ def evaluate_method(fb: FactBook, m: dict[str, Any]) -> dict[str, Any] | None:
     result = _fact(fb, m, "result_step", f"methods[{name}].result_step",
                    f"Which step of the {name} calculation is the amount claimed?",
                    f"أي خطوة في حساب {name} هي المبلغ المطالب به؟", kind="enum",
-                   choices=[str(st.get("name")) for st in m.get("steps") or []])
+                   choices=[str(st.get("name")) for st in m.get("steps") or []], impact="DECISIVE")
     if not complete or result is None:
         return None
     return {"method": name, "basis": str(m.get("basis") or ""), "formula_source": src,
@@ -239,7 +263,7 @@ def main() -> None:
     try:
         currency = fb.get("currency", Question("currency", "the claim is stated in it",
                                                "In which currency is the claim stated under the contract?",
-                                               "بأي عملة تُقدَّم المطالبة بموجب العقد؟"), kind="text")
+                                               "بأي عملة تُقدَّم المطالبة بموجب العقد؟"), kind="text", impact="MATERIAL")
         cur_dp = fb.get("currency_decimals", Question(
             "currency_decimals", "the precision results are stated and verified in",
             "How many decimal places does the contract currency use for amounts?",
@@ -252,8 +276,8 @@ def main() -> None:
         emit_needs_engineer(err, language=cfg.get("language"))
         return
     except GateError as exc:
-        print(str(exc), file=sys.stderr)
-        sys.exit(3)
+        emit_needs_engineer(_gate_question(exc), language=cfg.get("language"))
+        return
     out = Path(args.out)
     expected = write_workbook(out, methods, str(currency), fb.ledger())
     rec = reconcile_cells(out, expected, cur_dp)

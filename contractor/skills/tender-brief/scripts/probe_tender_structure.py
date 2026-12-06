@@ -69,6 +69,8 @@ def _probe_dxf(f: Path) -> dict[str, Any]:
         "unexploded_inserts": m["unexploded_inserts"],
         "invalid_closed_shapes_by_layer": m["invalid_closed_shapes_by_layer"],
         "blocks_defined_not_inserted": m["blocks_defined_not_inserted"],
+        # duplicated / unclosed outlines, open hatch boundaries, exploded block copies, blocks on unexpected layers
+        "drawing_checks": m.get("drawing_checks", {}),
     })
     out.setdefault("block_counts", m["block_counts"])
     return out

@@ -43,6 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from qs_commercial_xlsx import ROUNDING_MODES, Rounding, reconcile_cells  # noqa: E402
 from qs_cpm_engine import (  # noqa: E402
     Activity,
+    EngineerDecision,
     Link,
     MissingOptions,
     Network,
@@ -54,6 +55,7 @@ from qs_cpm_engine import (  # noqa: E402
     schedule,
 )
 from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
+from qs_schedule_engine import compare_schedule_updates  # noqa: E402
 from qs_excel_engine import FILL_ALERT, FILL_INPUT, FILL_NAVY, FONT_HEADER, auto_fit_columns  # noqa: E402
 
 METHODS = ("TIA_PROSPECTIVE", "WINDOWS_CONTEMPORANEOUS")
@@ -64,12 +66,36 @@ PROGRESS_OPTION_KEYS = ("sched_calendar_on_relationship_lag", "sched_float_type"
 
 
 class GateError(ValueError):
-    pass
+    """A contract or programme state the engine cannot resolve by itself. When `field` is given the CLI asks it as
+    one NEEDS_ENGINEER question (with cited options where the files offer them); otherwise the question names the
+    contract defect for the agent to correct."""
+
+    def __init__(self, msg: str, *, field: str = "contract", en: str | None = None, ar: str | None = None,
+                 options: list[dict[str, Any]] | None = None, impact: str = "DECISIVE") -> None:
+        super().__init__(msg)
+        self.field, self.en, self.ar, self.options, self.impact = field, en, ar, list(options or []), impact
 
 
-def _gate(cond: bool, msg: str) -> None:
+def _gate(cond: bool, msg: str, **q: Any) -> None:
     if not cond:
-        raise GateError(f"[ZERO_ASSUMPTION_GATE] {msg}")
+        raise GateError(f"[ZERO_ASSUMPTION_GATE] {msg}", **q)
+
+
+def _stop_as_question(exc: Exception) -> NeedsEngineer:
+    """Every stop that needs a human decision is one NEEDS_ENGINEER question, never a bare message."""
+    if isinstance(exc, EngineerDecision):
+        return NeedsEngineer([exc.as_missing()])
+    if isinstance(exc, GateError):
+        en = exc.en or (f"The analysis stopped: {exc}. Please correct or confirm this point so it can be re-run.")
+        ar = exc.ar or (f"توقف التحليل: {exc}. يرجى تصحيح هذه النقطة أو تأكيدها لإعادة التشغيل.")
+        q = Question(exc.field, str(exc), en, ar, exc.options, exc.impact)
+        return NeedsEngineer([{"field": exc.field, "reason": f"'{exc.field}': {exc}", "question": q.as_dict()}])
+    q = Question("programme.schedule_error", str(exc),
+                 f"The programme cannot be scheduled exactly ({exc}). A) Supply a fresh P6 export of this update  "
+                 "B) Stop the analysis on this programme",
+                 f"لا يمكن جدولة البرنامج بدقة ({exc}). أ) تصدير جديد من بريمافيرا  ب) إيقاف التحليل على هذا البرنامج",
+                 [{"value": "FRESH_EXPORT"}, {"value": "STOP"}], "DECISIVE")
+    return NeedsEngineer([{"field": q.field, "reason": f"'{q.field}': {exc}", "question": q.as_dict()}])
 
 
 def _by_code(net: Network) -> dict[str, Activity]:
@@ -106,7 +132,8 @@ def probe(xer: Path, overrides: dict[str, str] | None, proj_id: str | None) -> d
     ]
     cals = [{"clndr_id": c.clndr_id, "name": c.name, "hours_per_day": c.hours_per_day,
              "weekly_working_minutes": {str(d): sum(e - s for s, e in p) for d, p in c.week.items()},
-             "exceptions": len(c.exceptions)} for c in {id(c): c for c in net.calendars.values()}.values()]
+             "exceptions": len(c.exceptions), "read_exactly": not c.problems, "problems": c.problems}
+            for c in {id(c): c for c in net.calendars.values()}.values()]
     open_acts = sorted((a for a in net.acts.values() if a.total_float_min is not None),
                        key=lambda a: (a.total_float_min, a.ef))
     return {
@@ -122,6 +149,41 @@ def probe(xer: Path, overrides: dict[str, str] | None, proj_id: str | None) -> d
     }
 
 
+def compare_updates(xers: list[Path], overrides: dict[str, str] | None, proj_id: str | None) -> dict[str, Any]:
+    """Pass 1 for two or more programmes of one project: what changed between consecutive updates (activities,
+    recorded actuals, calendars, logic) and whether each file still reproduces its own stored P6 dates."""
+    nets = []
+    for x in xers:
+        n = load_network(x, proj_id=proj_id, option_overrides=overrides)
+        schedule(n)
+        r = compare_with_p6(n)
+        nets.append((x, n, {"values_checked": r["values_checked"], "mismatched_values": r["mismatched_values"],
+                            "mismatch_by_field": r["mismatch_by_field"], "reproduces_own_stored_dates":
+                            r["mismatched_values"] == 0, "sample_mismatches": r["sample_mismatches"][:10]}))
+    nets.sort(key=lambda t: t[1].data_date)
+    windows = []
+    for (xa, na, ra), (xb, nb, rb) in zip(nets, nets[1:]):
+        d = compare_schedule_updates(xa, xb)
+        d["earlier"]["cpm_reproduction"], d["later"]["cpm_reproduction"] = ra, rb
+        windows.append(d)
+    flags = []
+    for w in windows:
+        s_ = w["summary"]
+        if s_["recorded_actuals_changed"]:
+            flags.append(f"{w['later']['file']}: {s_['recorded_actuals_changed']} recorded actual dates / statuses were "
+                         f"re-written, removed or back-dated since {w['earlier']['file']}")
+        if s_["calendars_changed"]:
+            flags.append(f"{w['later']['file']}: {s_['calendars_changed']} calendars changed since {w['earlier']['file']}")
+        if not w["later"]["cpm_reproduction"]["reproduces_own_stored_dates"]:
+            flags.append(f"{w['later']['file']} does not reproduce {w['later']['cpm_reproduction']['mismatched_values']} "
+                         "of its own stored dates")
+    return {"updates_in_data_date_order": [{"file": x.name, "data_date": fmt_dt(n.data_date),
+                                            "project": n.project.get("proj_short_name")} for x, n, _ in nets],
+            "windows": windows, "flags": flags,
+            "note": "Evidence only: whether a change is progress, a revision or something to be explained is the "
+                    "Engineer's call. Windows analysis on these updates needs facts.updates_are_same_project."}
+
+
 # --------------------------------------------------------------------------------------------
 # Facts
 # --------------------------------------------------------------------------------------------
@@ -130,11 +192,12 @@ def _common_facts(fb: FactBook, contract: dict[str, Any], key_candidates: list[d
     f["key"] = fb.get("facts.key_activity_code", Question(
         "facts.key_activity_code", "the delay is measured to this activity (contract or sectional completion)",
         "Which activity represents the contractual completion date the delay is measured to?",
-        "ما هو النشاط الذي يمثل تاريخ الإنجاز التعاقدي الذي يُقاس التأخير إليه؟"), kind="text", candidates=key_candidates)
+        "ما هو النشاط الذي يمثل تاريخ الإنجاز التعاقدي الذي يُقاس التأخير إليه؟"), kind="text", candidates=key_candidates,
+        impact="DECISIVE")
     f["threshold_h"] = fb.get("facts.critical_float_threshold_hours", Question(
         "facts.critical_float_threshold_hours", "decides which activities are reported as critical",
         "At or below how many hours of total float is an activity critical for this analysis?",
-        "عند أي عدد من ساعات الفائض الكلي أو أقل يُعد النشاط حرجًا في هذا التحليل؟"), kind="decimal")
+        "عند أي عدد من ساعات الفائض الكلي أو أقل يُعد النشاط حرجًا في هذا التحليل؟"), kind="decimal", impact="DECISIVE")
     dec = fb.get("facts.delay_reporting.decimals", Question(
         "facts.delay_reporting.decimals", "the precision the delay is stated in",
         "To how many decimal places is the delay to be stated (days)?",
@@ -153,7 +216,7 @@ def _acceptance(fb: FactBook, contract: dict[str, Any], label: str) -> str | Non
         f"the engine does not reproduce every date P6 stored in {label}, so the analysis rests on the Engineer",
         "The engine does not reproduce every date P6 stored in this programme. Proceed on it?",
         "المحرك لا يعيد إنتاج كل التواريخ المخزنة في هذا البرنامج. هل نتابع عليه؟",
-        options=[{"value": v} for v in ACCEPT]), kind="enum", choices=ACCEPT)
+        options=[{"value": v} for v in ACCEPT]), kind="enum", choices=ACCEPT, impact="DECISIVE")
     raw = (contract.get("facts") or {}).get("unreproduced_programme_acceptance") or {}
     if val is not None and (raw.get("source") or {}).get("type") != "engineer":
         fb.used.pop()
@@ -163,7 +226,7 @@ def _acceptance(fb: FactBook, contract: dict[str, Any], label: str) -> str | Non
                                                 "only the Engineer can accept an unreproduced programme",
                                                 "Proceed on a programme the engine does not fully reproduce?",
                                                 "هل نتابع على برنامج لا يعيد المحرك إنتاجه بالكامل؟",
-                                                [{"value": v} for v in ACCEPT]).as_dict()})
+                                                [{"value": v} for v in ACCEPT], "DECISIVE").as_dict()})
         return None
     return val
 
@@ -187,7 +250,7 @@ def _scheduling_overrides(fb: FactBook, contract: dict[str, Any]) -> dict[str, s
         v = fb.get(f"scheduling_options.{k}", Question(
             f"scheduling_options.{k}", "the XER does not state this scheduling option",
             f"What is the scheduling option '{k}' in the project's scheduling specification?",
-            f"ما قيمة خيار الجدولة '{k}' في مواصفات الجدولة للمشروع؟"), kind="text")
+            f"ما قيمة خيار الجدولة '{k}' في مواصفات الجدولة للمشروع؟"), kind="text", impact="DECISIVE")
         if v is not None:
             out[k] = str(v)
     # A blank XER cell (e.g. a relationship lag) is filled only by an Engineer-confirmed value for that exact row.
@@ -195,7 +258,8 @@ def _scheduling_overrides(fb: FactBook, contract: dict[str, Any]) -> dict[str, s
         v = fb.get(f"xer_field_values.{k}", Question(
             f"xer_field_values.{k}", "the XER leaves this cell blank and CharterQS never fills it with a P6 default",
             f"The schedule export leaves '{k}' blank. What is the value in the native P6 schedule?",
-            f"خانة '{k}' فاضية في ملف البرنامج الزمني. ما قيمتها في برنامج بريمافيرا الأصلي؟"), kind="text")
+            f"خانة '{k}' فاضية في ملف البرنامج الزمني. ما قيمتها في برنامج بريمافيرا الأصلي؟"), kind="text",
+            impact="DECISIVE")
         if v is not None:
             out[k if k.startswith("xer_field:") else f"xer_field:{k}"] = str(v)
     return out or None
@@ -229,7 +293,13 @@ def _apply_fragnet(fb: FactBook, net: Network, frag: dict[str, Any], idx: int, r
                    f"ما مدة نشاط الشبكة الفرعية {code} بساعات العمل؟", kind="decimal", minimum=Decimal(0))
         cal = net.calendars.get(str(cid)) if cid is not None else None
         if cid is not None:
-            _gate(cal is not None, f"fragnet {eid} activity {code}: calendar_id '{cid}' is not in the XER.")
+            _gate(cal is not None, f"fragnet {eid} activity {code}: calendar_id '{cid}' is not in the XER.",
+                  field=f"fragnets[{eid}].activities[{code}].calendar_id",
+                  en=f"Calendar '{cid}' is not in the programme. Which of its calendars does fragnet activity {code} use?",
+                  ar=f"التقويم '{cid}' غير موجود في البرنامج. أي تقويم يستخدمه نشاط الشبكة الفرعية {code}؟",
+                  options=[{"value": c.clndr_id, "label": c.name, "source": {"type": "document", "file": "programme",
+                            "locator": f"CALENDAR clndr_id={c.clndr_id}"}} for c in {id(c): c for c in net.calendars.values()}.values()],
+                  impact="MATERIAL")
         if cal is None or hrs is None:
             pending.add(code)
             continue
@@ -263,7 +333,8 @@ def run_tia(xer: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBo
     if (contract.get("facts") or {}).get("proj_id") is not None:
         proj_id = fb.get("facts.proj_id", Question("facts.proj_id", "the XER holds several projects",
                                                    "Which project in the XER is the programme under analysis?",
-                                                   "أي مشروع في ملف XER هو البرنامج محل التحليل؟"), kind="text")
+                                                   "أي مشروع في ملف XER هو البرنامج محل التحليل؟"), kind="text",
+                            impact="DECISIVE")
     base = load_network(xer, proj_id=proj_id, option_overrides=overrides)
     schedule(base)
     repro = compare_with_p6(base)
@@ -282,7 +353,11 @@ def run_tia(xer: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBo
         acc = None
     base_key = _by_code(base).get(f["key"]) if f["key"] else None
     if f["key"]:
-        _gate(base_key is not None, f"key_activity_code '{f['key']}' is not in the programme.")
+        _gate(base_key is not None, f"key_activity_code '{f['key']}' is not in the programme.",
+              field="facts.key_activity_code",
+              en=f"Activity '{f['key']}' is not in {xer.name}. Which activity is the contractual completion?",
+              ar=f"النشاط '{f['key']}' غير موجود في {xer.name}. ما النشاط الذي يمثل الإنجاز التعاقدي؟",
+              options=cands[:12])
     day_min = _day_minutes(fb, base_key, xer) if base_key is not None else None
     fb.require_complete()
     if acc == "REJECT":
@@ -342,7 +417,13 @@ def run_windows(xers: list[Path], contract: dict[str, Any]) -> tuple[dict[str, A
     nets.sort(key=lambda t: t[1].data_date)
     names = {t[1].project.get("proj_short_name") for t in nets}
     dds = [t[1].data_date for t in nets]
-    _gate(len(set(dds)) == len(dds), "two updates share the same data date; a window needs distinct data dates.")
+    _gate(len(set(dds)) == len(dds), "two updates share the same data date; a window needs distinct data dates.",
+          field="windows.updates",
+          en=("Two of the updates carry the same data date "
+              f"({', '.join(f'{x.name}: {fmt_dt(n.data_date)}' for x, n, _ in nets)}). Which files are the successive "
+              "updates? A) Replace the duplicate with the correct update  B) Remove one file  C) Stop"),
+          ar="تحديثان يحملان نفس تاريخ البيانات. أ) استبدال المكرر بالتحديث الصحيح  ب) حذف أحد الملفين  ج) إيقاف",
+          options=[{"value": "REPLACE_DUPLICATE"}, {"value": "REMOVE_ONE"}, {"value": "STOP"}])
     first = nets[0][1]
     has_succ = {ln.pred for ln in first.links}
     cands = [{"value": a.code, "source": _doc(nets[0][0], f"TASK task_code={a.code} ({a.name})")}
@@ -351,16 +432,25 @@ def run_windows(xers: list[Path], contract: dict[str, Any]) -> tuple[dict[str, A
     same = fb.get("facts.updates_are_same_project", Question(
         "facts.updates_are_same_project", f"the files carry project names {sorted(map(str, names))}",
         "Are these files successive updates of the same project programme?",
-        "هل هذه الملفات تحديثات متتالية لبرنامج المشروع نفسه؟"), kind="bool")
+        "هل هذه الملفات تحديثات متتالية لبرنامج المشروع نفسه؟"), kind="bool", impact="DECISIVE")
     unrepro = [x.name for x, _, r in nets if r["mismatched_values"]]
     acc = _acceptance(fb, contract, ", ".join(unrepro)) if unrepro else None
     keys = [(_by_code(n).get(f["key"]) if f["key"] else None) for _, n, _ in nets]
     if f["key"]:
         missing_in = [x.name for (x, _, _), k in zip(nets, keys) if k is None]
-        _gate(not missing_in, f"key activity '{f['key']}' is missing from {missing_in}.")
+        _gate(not missing_in, f"key activity '{f['key']}' is missing from {missing_in}.",
+              field="facts.key_activity_code",
+              en=(f"The key activity '{f['key']}' is not in {', '.join(missing_in)} (renumbered or deleted between "
+                  "updates?). Which activity carries the contractual completion in every update?"),
+              ar=f"النشاط الرئيسي '{f['key']}' غير موجود في {', '.join(missing_in)}. ما النشاط الذي يمثل الإنجاز في كل تحديث؟",
+              options=cands[:12])
     day_min = _day_minutes(fb, keys[0], nets[0][0]) if keys[0] is not None else None
     fb.require_complete()
-    _gate(same is True, "the Engineer did not confirm the files are updates of the same project.")
+    _gate(same is True, "the Engineer did not confirm the files are updates of the same project.",
+          field="facts.updates_are_same_project",
+          en="You stated these files are not updates of the same programme; a windows analysis needs one programme's "
+             "updates. Which files should be analysed?",
+          ar="ذكرت أن الملفات ليست تحديثات للبرنامج نفسه. ما الملفات التي يجب تحليلها؟")
     if acc == "REJECT":
         return {"status": "PROGRAMME_REJECTED_BY_ENGINEER", "p6_reproduction": {x.name: r for x, _, r in nets}}, fb
     rnd: Rounding = f["rounding"]
@@ -385,7 +475,11 @@ def run_windows(xers: list[Path], contract: dict[str, Any]) -> tuple[dict[str, A
             if slip > 0:
                 movers.append({"code": a.code, "name": a.name, "finish_opening": fmt_dt(_finish(a)),
                                "finish_closing": fmt_dt(_finish(b)), "slip_working_hours": str(Decimal(slip) / 60)})
+        chg = compare_schedule_updates(xa, xb)
         windows.append({
+            "programme_changes": {"summary": chg["summary"], "recorded_actuals_changed": chg["recorded_actuals_changed"],
+                                  "calendar_changes": chg["calendar_changes"], "logic_changes": chg["logic_changes"],
+                                  "activities_added": chg["activities_added"], "activities_deleted": chg["activities_deleted"]},
             "window": f"{fmt_dt(na.data_date)} -> {fmt_dt(nb.data_date)}", "opening_update": xa.name,
             "closing_update": xb.name, "key_finish_opening": fmt_dt(fa), "key_finish_closing": fmt_dt(fbn),
             "key_finish_opening_dt": fa, "key_finish_closing_dt": fbn,
@@ -489,14 +583,16 @@ def _options_question(err: MissingOptions) -> NeedsEngineer:
                            "question": Question(f"scheduling_options.{k}", "the CPM result depends on this P6 option",
                                                 f"The XER does not state the scheduling option '{k}'. What does the "
                                                 "project's scheduling specification set it to?",
-                                                f"ملف XER لا يذكر خيار الجدولة '{k}'. ما قيمته في مواصفات الجدولة للمشروع؟"
-                                                ).as_dict()} for k in err.keys])
+                                                f"ملف XER لا يذكر خيار الجدولة '{k}'. ما قيمته في مواصفات الجدولة للمشروع؟",
+                                                impact="DECISIVE").as_dict()} for k in err.keys])
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="TIA or contemporaneous windows analysis on P6 XER updates.")
     ap.add_argument("--xer", action="append", required=True, help="Programme update (repeat for windows).")
     ap.add_argument("--probe", action="store_true")
+    ap.add_argument("--compare-updates", action="store_true",
+                    help="Pass 1 for 2+ updates: changes between them and each file's reproduction of its own dates.")
     ap.add_argument("--contract-json")
     ap.add_argument("--options-json", help="Probe only: scheduling options the XER lacks, as {key: {value, source}} facts.")
     ap.add_argument("--proj-id", help="Probe only: which project of a multi-project XER to schedule.")
@@ -505,11 +601,15 @@ def main() -> None:
     xers = [Path(x) for x in args.xer]
     contract: dict[str, Any] = {}
     try:
-        if args.probe:
+        if args.probe or args.compare_updates:
             raw = json.loads(Path(args.options_json).read_text(encoding="utf-8")) if args.options_json else {}
             fbp = FactBook({"scheduling_options": raw})
             ov = _scheduling_overrides(fbp, {"scheduling_options": raw})
             fbp.require_complete()
+            if args.compare_updates:
+                _gate(len(xers) >= 2, "--compare-updates needs two or more --xer files of the same project.")
+                print(json.dumps(compare_updates(xers, ov, args.proj_id), ensure_ascii=False, indent=2, default=str))
+                return
             print(json.dumps([probe(x, ov, args.proj_id) for x in xers], ensure_ascii=False, indent=2, default=str))
             return
         if not args.contract_json:
@@ -522,7 +622,7 @@ def main() -> None:
             "facts.analysis_method", "the method decides what is measured; CharterQS never chooses it",
             "Which delay-analysis method applies (as the contract or the Engineer requires)?",
             "ما طريقة تحليل التأخير المطلوبة (حسب العقد أو المهندس)؟",
-            [{"value": m} for m in METHODS]), kind="enum", choices=METHODS)
+            [{"value": m} for m in METHODS]), kind="enum", choices=METHODS, impact="DECISIVE")
         fb0.require_complete()
         if method == "TIA_PROSPECTIVE":
             _gate(len(xers) == 1, "a TIA runs on one update (pass a single --xer).")
@@ -537,8 +637,8 @@ def main() -> None:
         emit_needs_engineer(_options_question(err), language=contract.get("language"))
         return
     except (GateError, ScheduleError) as exc:
-        print(str(exc), file=sys.stderr)
-        sys.exit(3)
+        emit_needs_engineer(_stop_as_question(exc), language=contract.get("language"))
+        return
 
     if res.get("status") == "PROGRAMME_REJECTED_BY_ENGINEER":
         print(json.dumps({**res, "provenance": ledger}, ensure_ascii=False, indent=2, default=str))

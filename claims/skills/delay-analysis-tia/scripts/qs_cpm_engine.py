@@ -30,6 +30,40 @@ class ScheduleError(ValueError):
     """Raised when the network cannot be scheduled (loops, missing calendars)."""
 
 
+class EngineerDecision(ScheduleError):
+    """A stop that needs a human decision. Carries the one question the agent asks (rendered by the CLI as the
+    NEEDS_ENGINEER envelope, never a bare message): field, why, English / Arabic wording, cited options, impact."""
+
+    def __init__(self, msg: str, *, field: str, en: str, ar: str, options: list[dict[str, Any]] | None = None,
+                 impact: str = "DECISIVE") -> None:
+        super().__init__(msg)
+        self.field, self.en, self.ar, self.impact = field, en, ar, impact
+        self.options = list(options or [])
+
+    def as_missing(self) -> dict[str, Any]:
+        return {"field": self.field, "reason": f"'{self.field}': {self}",
+                "question": {"field": self.field, "why": str(self), "question_en": self.en, "question_ar": self.ar,
+                             "options": self.options, "impact": self.impact}}
+
+
+class CalendarUnreadable(EngineerDecision):
+    """A calendar an activity (or the lag rule) needs cannot be read from `clndr_data` exactly."""
+
+    def __init__(self, cal_id: str, name: str, problems: list[str], file: str = "") -> None:
+        self.cal_id, self.cal_name, self.problems = cal_id, name, problems
+        super().__init__(
+            f"[CALENDAR_UNREADABLE] Calendar {cal_id} '{name}' cannot be read exactly: {'; '.join(problems)}. "
+            "CharterQS does not guess a working pattern (no 'standard' week is substituted).",
+            field=f"xer_field_values.CALENDAR:{cal_id}:clndr_data",
+            en=(f"The programme's calendar {cal_id} '{name}' cannot be read ({'; '.join(problems)}). "
+                "A) Supply a fresh P6 export of this update  B) Confirm the calendar's working pattern from the native "
+                "P6 schedule (its clndr_data text)  C) Stop the analysis on this programme"),
+            ar=(f"تقويم البرنامج {cal_id} '{name}' غير مقروء ({'; '.join(problems)}). "
+                "أ) تزويدنا بتصدير جديد من بريمافيرا  ب) تأكيد نمط العمل للتقويم من البرنامج الأصلي  ج) إيقاف التحليل على هذا البرنامج"),
+            options=[{"value": "FRESH_EXPORT"}, {"value": "ENGINEER_CONFIRMED_CLNDR_DATA"}, {"value": "STOP"}],
+            impact="DECISIVE")
+
+
 class MissingOptions(ScheduleError):
     """Scheduling options the XER does not state; each must become a cited Fact (`scheduling_options.<key>`)."""
 
@@ -83,18 +117,52 @@ def fmt_dt(d: datetime | None) -> str:
 # ---------------------------------------------------------------------------------------------
 # Calendars
 # ---------------------------------------------------------------------------------------------
-_PERIOD_RE = re.compile(r"s\|(\d{1,2}):(\d{2})\|f\|(\d{1,2}):(\d{2})")
+# P6 writes each work period as a pair of tagged times. Exports differ in the ORDER of the pair: most write
+# "s|08:00|f|16:00", some (e.g. P6 8.x exports seen on real projects) write "f|16:00|s|08:00". The tags, not the
+# position, say which time is the start. Anything else inside a period node is reported, never guessed.
+_PERIOD_RE = re.compile(r"([sf])\|(\d{1,2}):(\d{2})(?::\d{2})?\|([sf])\|(\d{1,2}):(\d{2})(?::\d{2})?")
+_PERIOD_NODE_RE = re.compile(r"\(0\|\|\d+\(([^()]*)\)")
 
 
-def _periods(blob: str) -> list[tuple[int, int]]:
+def _periods(blob: str, problems: list[str] | None = None, where: str = "") -> list[tuple[int, int]]:
     out = []
-    for h1, m1, h2, m2 in _PERIOD_RE.findall(blob):
-        s, e = int(h1) * 60 + int(m1), int(h2) * 60 + int(m2)
+    for head in _PERIOD_NODE_RE.findall(blob):
+        if not head or head.startswith("d|"):
+            continue  # a dated exception node, not a work period
+        m = _PERIOD_RE.fullmatch(head.strip())
+        if m is None or m.group(1) == m.group(4):
+            if problems is not None:
+                problems.append(f"work period '{head}' {where}is not a start/finish pair")
+            continue
+        t1, t2 = int(m.group(2)) * 60 + int(m.group(3)), int(m.group(5)) * 60 + int(m.group(6))
+        s, e = (t1, t2) if m.group(1) == "s" else (t2, t1)
+        if max(s, e) > 24 * 60 or int(m.group(3)) > 59 or int(m.group(6)) > 59:
+            if problems is not None:
+                problems.append(f"work period '{head}' {where}has an impossible time")
+            continue
         if e == 0:
             e = 24 * 60  # "f|00:00" ends at midnight
         if e > s:
             out.append((s, e))
+        elif problems is not None:
+            problems.append(f"work period '{head}' {where}ends before it starts (overnight periods are not split by P6)")
     return sorted(out)
+
+
+def calendar_blob_problems(data: str) -> list[str]:
+    """Structural defects of a `clndr_data` blob that make an exact reading impossible (truncation, no week)."""
+    probs: list[str] = []
+    depth = 0
+    for ch in data:
+        depth += ch == "("
+        depth -= ch == ")"
+        if depth < 0:
+            break
+    if depth != 0:
+        probs.append(f"clndr_data has unbalanced brackets (depth {depth} at the end: the text is truncated)")
+    if data.strip() and "DaysOfWeek()" not in data:
+        probs.append("clndr_data has no DaysOfWeek() section")
+    return probs
 
 
 def _split_top(blob: str, start: int) -> list[tuple[str, str]]:
@@ -131,30 +199,41 @@ class WorkCalendar:
     week: dict[int, list[tuple[int, int]]]
     exceptions: dict[date, list[tuple[int, int]]] = field(default_factory=dict)
     hours_per_day: float | None = None  # P6 day_hr_cnt; None when the XER does not state it (never assumed)
+    problems: list[str] = field(default_factory=list)  # why the blob cannot be read exactly (empty = exact)
 
     @classmethod
     def from_xer(cls, row: dict[str, str]) -> "WorkCalendar":
         data = (row.get("clndr_data") or "").replace("\x7f", "")
         week: dict[int, list[tuple[int, int]]] = {d: [] for d in range(1, 8)}
         exceptions: dict[date, list[tuple[int, int]]] = {}
+        problems = calendar_blob_problems(data)
         m = data.find("DaysOfWeek()")
         if m >= 0:
             body_start = data.find("(", m + len("DaysOfWeek()"))
+            seen_days: set[int] = set()
             for head, body in _split_top(data, body_start + 1):
                 dm = re.match(r"(\d)\(\)", head)
                 if dm:
                     p6_day = int(dm.group(1))  # P6: 1=Sunday .. 7=Saturday
                     iso = 7 if p6_day == 1 else p6_day - 1
-                    week[iso] = _periods(body)
+                    seen_days.add(p6_day)
+                    week[iso] = _periods(body, problems, f"on P6 weekday {p6_day} ")
+            if not problems and len(seen_days) != 7:
+                problems.append(f"DaysOfWeek() lists weekdays {sorted(seen_days)} instead of all seven")
         m = data.find("Exceptions()")
         if m >= 0:
             body_start = data.find("(", m + len("Exceptions()"))
             for head, body in _split_top(data, body_start + 1):
                 dm = re.search(r"d\|(\d+)", head)
                 if dm:
-                    exceptions[EXCEL_EPOCH + timedelta(days=int(dm.group(1)))] = _periods(body)
+                    d = EXCEL_EPOCH + timedelta(days=int(dm.group(1)))
+                    exceptions[d] = _periods(body, problems, f"on exception {d.isoformat()} ")
+                elif head.strip():
+                    problems.append(f"exception node '{head}' has no date")
         hpd = float(row["day_hr_cnt"]) if str(row.get("day_hr_cnt") or "").strip() else None
-        return cls(str(row.get("clndr_id")), str(row.get("clndr_name") or ""), week, exceptions, hpd)
+        cal = cls(str(row.get("clndr_id")), str(row.get("clndr_name") or ""), week, exceptions, hpd)
+        cal.problems = problems
+        return cal
 
     @classmethod
     def continuous(cls) -> "WorkCalendar":
@@ -258,11 +337,18 @@ class WorkCalendar:
         return int(round(total))
 
 
-def build_calendars(tables: dict[str, list[dict[str, str]]]) -> dict[str, WorkCalendar]:
+def build_calendars(tables: dict[str, list[dict[str, str]]],
+                    field_facts: dict[str, str] | None = None) -> dict[str, WorkCalendar]:
+    """Every calendar of the file. A calendar whose blob cannot be read exactly keeps its `problems`; it is refused
+    (CalendarUnreadable) only when an activity or the lag rule needs it. The Engineer may confirm the native text of
+    one calendar as `xer_field:CALENDAR:<clndr_id>:clndr_data`; that replaces the unreadable blob, nothing else."""
     cals = {}
     for row in tables.get("CALENDAR", []):
+        key = f"{FIELD_FACT_PREFIX}CALENDAR:{row.get('clndr_id')}:clndr_data"
+        if field_facts and key in field_facts:
+            row = {**row, "clndr_data": field_facts[key]}
         cal = WorkCalendar.from_xer(row)
-        if not cal._has_work() and row.get("base_clndr_id"):
+        if not cal._has_work() and not cal.problems and row.get("base_clndr_id"):
             continue
         cals[cal.clndr_id] = cal
     # Project/resource calendars with no own data inherit their base calendar
@@ -271,6 +357,14 @@ def build_calendars(tables: dict[str, list[dict[str, str]]]) -> dict[str, WorkCa
         if cid not in cals and row.get("base_clndr_id") in cals:
             cals[cid] = cals[str(row["base_clndr_id"])]
     return cals
+
+
+def require_readable(cal: WorkCalendar) -> WorkCalendar:
+    if cal.problems:
+        raise CalendarUnreadable(cal.clndr_id, cal.name, cal.problems)
+    if not cal._has_work():
+        raise CalendarUnreadable(cal.clndr_id, cal.name, ["it states no working time on any weekday or exception"])
+    return cal
 
 
 # ---------------------------------------------------------------------------------------------
@@ -362,11 +456,17 @@ def _require_fields(table: str, rows: list[dict[str, str]], fields: tuple[str, .
                 gaps.setdefault(f, []).append(str(r.get(key) or "?"))
     if gaps:
         detail = "; ".join(f"{f} on {len(ids)} rows (e.g. {', '.join(ids[:5])})" for f, ids in gaps.items())
-        raise ScheduleError(
+        f0, ids0 = next(iter(gaps.items()))
+        raise EngineerDecision(
             f"[XER_FIELD_MISSING] The {table} table has no value for {detail}. CharterQS does not fill these with "
             "P6 defaults. Ask the Engineer for a complete P6 export of this update, or for each missing value as an "
-            f"Engineer-confirmed fact passed in the contract's `xer_field_values` as '{FIELD_FACT_PREFIX}{table}:<row>:<field>'."
-        )
+            f"Engineer-confirmed fact passed in the contract's `xer_field_values` as '{FIELD_FACT_PREFIX}{table}:<row>:<field>'.",
+            field=f"xer_field_values.{table}:{ids0[0]}:{f0}",
+            en=(f"The programme export leaves {table}.{f0} blank on {len(ids0)} rows (first: {ids0[0]}). "
+                "A) Supply a complete P6 export  B) Confirm the value of each blank cell from the native schedule"),
+            ar=(f"ملف البرنامج يترك الحقل {table}.{f0} فارغًا في {len(ids0)} صفوف (أولها {ids0[0]}). "
+                "أ) تصدير كامل من بريمافيرا  ب) تأكيد قيمة كل خانة فارغة من البرنامج الأصلي"),
+            options=[{"value": "FRESH_EXPORT"}, {"value": "ENGINEER_CONFIRMED_VALUES"}])
 
 
 SCHED_OPTION_KEYS = ("sched_calendar_on_relationship_lag", "sched_float_type", "sched_use_project_end_date_for_float")
@@ -388,15 +488,34 @@ def _check_progress_semantics(t: dict[str, list[dict[str, str]]], opts: dict[str
         raise MissingOptions(absent)
     bad = {k: opts.get(k) for k, ok in SUPPORTED_PROGRESS_OPTIONS.items() if opts.get(k) not in ok}
     if bad:
-        raise ScheduleError(f"[UNSUPPORTED_PROGRESS_SEMANTICS] The update is progressed and its scheduling options "
-                            f"{bad} differ from the semantics this engine reproduces "
-                            f"{ {k: sorted(v) for k, v in SUPPORTED_PROGRESS_OPTIONS.items()} }. No approximation.")
+        k0 = next(iter(bad))
+        raise EngineerDecision(
+            f"[UNSUPPORTED_PROGRESS_SEMANTICS] The update is progressed and its scheduling options "
+            f"{bad} differ from the semantics this engine reproduces "
+            f"{ {k: sorted(v) for k, v in SUPPORTED_PROGRESS_OPTIONS.items()} }. No approximation.",
+            field=f"scheduling_options.{k0}",
+            en=(f"The programme is scheduled with {k0} = {bad[k0]!r}, which CharterQS cannot reproduce exactly. "
+                "A) Analyse in P6 itself and supply its stored results  B) Supply an export scheduled with retained logic "
+                "C) Stop the analysis on this programme"),
+            ar=(f"البرنامج مجدول بالخيار {k0} = {bad[k0]!r} الذي لا يمكن إعادة إنتاجه بدقة. "
+                "أ) التحليل في بريمافيرا نفسه  ب) تصدير مجدول بالمنطق المحتفظ به  ج) إيقاف التحليل"),
+            options=[{"value": "ANALYSE_IN_P6"}, {"value": "RETAINED_LOGIC_EXPORT"}, {"value": "STOP"}])
     rows = {r["task_id"]: r for r in t.get("TASK", []) if r.get("task_id") in acts}
     if opts.get("sched_use_expect_end_flag") == "Y" and any((r.get("expect_end_date") or "").strip()
                                                             for r in rows.values()):
-        raise ScheduleError("[UNSUPPORTED_PROGRESS_SEMANTICS] Expected-finish dates are in use; not implemented.")
+        raise EngineerDecision("[UNSUPPORTED_PROGRESS_SEMANTICS] Expected-finish dates are in use; not implemented.",
+                               field="scheduling_options.sched_use_expect_end_flag",
+                               en="The programme uses expected-finish dates, which CharterQS does not reproduce. "
+                                  "A) Analyse in P6 itself  B) Supply an export without expected finishes  C) Stop",
+                               ar="البرنامج يستخدم تواريخ الإنهاء المتوقعة. أ) التحليل في بريمافيرا  ب) تصدير بدونها  ج) إيقاف",
+                               options=[{"value": "ANALYSE_IN_P6"}, {"value": "EXPORT_WITHOUT"}, {"value": "STOP"}])
     if any((r.get("suspend_date") or "").strip() for r in rows.values()):
-        raise ScheduleError("[UNSUPPORTED_PROGRESS_SEMANTICS] Suspend/resume dates are in use; not implemented.")
+        raise EngineerDecision("[UNSUPPORTED_PROGRESS_SEMANTICS] Suspend/resume dates are in use; not implemented.",
+                               field="TASK.suspend_date",
+                               en="The programme uses suspend/resume dates, which CharterQS does not reproduce. "
+                                  "A) Analyse in P6 itself  B) Supply an export without suspensions  C) Stop",
+                               ar="البرنامج يستخدم تواريخ الإيقاف والاستئناف. أ) التحليل في بريمافيرا  ب) تصدير بدونها  ج) إيقاف",
+                               options=[{"value": "ANALYSE_IN_P6"}, {"value": "EXPORT_WITHOUT"}, {"value": "STOP"}])
 
 
 def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[str, str] | None = None) -> Network:
@@ -407,8 +526,15 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
     if not projects:
         raise ScheduleError("XER has no PROJECT table.")
     if proj_id is None and len(projects) > 1:
-        raise ScheduleError(f"[PROJECT_SELECTION_REQUIRED] The XER holds {len(projects)} projects "
-                            f"{[p.get('proj_short_name') for p in projects]}; the contract must name `proj_id`.")
+        raise EngineerDecision(
+            f"[PROJECT_SELECTION_REQUIRED] The XER holds {len(projects)} projects "
+            f"{[p.get('proj_short_name') for p in projects]}; the contract must name `proj_id`.",
+            field="facts.proj_id",
+            en="The file holds several projects. Which one is the programme under analysis?",
+            ar="الملف يحتوي على عدة مشاريع. أي مشروع هو البرنامج محل التحليل؟",
+            options=[{"value": p.get("proj_id"), "label": p.get("proj_short_name"),
+                      "source": {"type": "document", "file": Path(path).name,
+                                 "locator": f"PROJECT proj_id={p.get('proj_id')}"}} for p in projects])
     proj = next((p for p in projects if proj_id is None or p.get("proj_id") == proj_id), None)
     if proj is None:
         raise ScheduleError(f"proj_id {proj_id} is not in the XER.")
@@ -419,7 +545,7 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
     missing = [k for k in SCHED_OPTION_KEYS if not opts.get(k)]
     if missing:
         raise MissingOptions(missing)
-    cals = build_calendars(t)
+    cals = build_calendars(t, field_facts)
     proj_tasks = [r for r in t.get("TASK", []) if r.get("proj_id") == pid]
     _apply_field_facts(proj_tasks, "TASK", "task_code", field_facts)
     _require_fields("TASK", proj_tasks, _REQUIRED_TASK_FIELDS, "task_code")
@@ -429,7 +555,17 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
             continue
         cal = cals.get(str(r.get("clndr_id")))  # never falls back to another calendar
         if cal is None:
-            raise ScheduleError(f"Activity {r.get('task_code')} references missing calendar {r.get('clndr_id')}.")
+            raise EngineerDecision(
+                f"[CALENDAR_MISSING] Activity {r.get('task_code')} references calendar {r.get('clndr_id')}, which is "
+                "not in the XER (a global/resource calendar was not exported).",
+                field=f"xer_field_values.CALENDAR:{r.get('clndr_id')}:clndr_data",
+                en=(f"Activity {r.get('task_code')} uses calendar {r.get('clndr_id')}, which the export does not contain. "
+                    "A) Supply a P6 export that includes this calendar  B) Confirm its working pattern from the native "
+                    "schedule  C) Stop the analysis on this programme"),
+                ar=(f"النشاط {r.get('task_code')} يستخدم التقويم {r.get('clndr_id')} غير الموجود في الملف. "
+                    "أ) تصدير يتضمن التقويم  ب) تأكيد نمط العمل من البرنامج الأصلي  ج) إيقاف التحليل"),
+                options=[{"value": "FRESH_EXPORT"}, {"value": "ENGINEER_CONFIRMED_CLNDR_DATA"}, {"value": "STOP"}])
+        require_readable(cal)
         a = Activity(
             task_id=r["task_id"], code=r.get("task_code", ""), name=r.get("task_name", ""), cal=cal,
             task_type=r["task_type"], status=r["status_code"],
@@ -451,8 +587,12 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
                               _hours_to_min(p.get("lag_hr_cnt"))))
     dd = parse_dt(proj.get("last_recalc_date"))
     if dd is None:
-        raise ScheduleError("[DATA_DATE_REQUIRED] The XER PROJECT row has no data date (last_recalc_date); the "
-                            "planned start is not a data date. State the data date from the update's report.")
+        raise EngineerDecision("[DATA_DATE_REQUIRED] The XER PROJECT row has no data date (last_recalc_date); the "
+                               "planned start is not a data date. State the data date from the update's report.",
+                               field="facts.data_date",
+                               en="The programme states no data date. What is the data date of this update (from its "
+                                  "progress report)?",
+                               ar="البرنامج لا يذكر تاريخ البيانات. ما تاريخ البيانات لهذا التحديث (من تقرير التقدم)؟")
     _check_progress_semantics(t, opts, acts)
     return Network(proj, opts, cals, acts, links, dd, parse_dt(proj.get("plan_start_date")),
                    parse_dt(proj.get("plan_end_date")) if opts["sched_use_project_end_date_for_float"] == "Y" else None)
@@ -468,7 +608,7 @@ def _lag_cal(net: Network, pred: Activity, succ: Activity) -> WorkCalendar:
         cal = net.calendars.get(str(net.project.get("clndr_id")))
         if cal is None:
             raise ScheduleError("rcal_ProjDefault lag calendar: the project default calendar is not in the XER.")
-        return cal
+        return require_readable(cal)
     if mode == "rcal_Predecessor":
         return pred.cal
     raise ScheduleError(f"Unknown lag-calendar option {mode!r}.")
@@ -538,8 +678,15 @@ def topo_order(net: Network, links: list[Link] | None = None) -> list[str]:
             if indeg[s] == 0:
                 queue.append(s)
     if len(order) != len(net.acts):
-        loop = [net.acts[k].code for k, v in indeg.items() if v > 0][:10]
-        raise ScheduleError(f"Logic loop detected involving: {loop}")
+        loop = [net.acts[k].code for k, v in indeg.items() if v > 0]
+        raise EngineerDecision(
+            f"[LOGIC_LOOP] Logic loop detected involving: {loop[:10]}" + (f" (+{len(loop) - 10} more)" if len(loop) > 10 else ""),
+            field="programme.logic_loop",
+            en=(f"The programme logic loops through {len(loop)} activities (first: {', '.join(loop[:5])}); it cannot be "
+                "scheduled. A) Supply a corrected export  B) Name the relationship the planner confirms is wrong  C) Stop"),
+            ar=(f"منطق البرنامج يدور في حلقة عبر {len(loop)} نشاطًا (أولها {', '.join(loop[:5])}). "
+                "أ) تصدير مصحح  ب) تحديد العلاقة الخاطئة بتأكيد المخطط  ج) إيقاف"),
+            options=[{"value": "FRESH_EXPORT"}, {"value": "NAME_WRONG_RELATIONSHIP"}, {"value": "STOP"}])
     return order
 
 

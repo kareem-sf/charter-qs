@@ -1,0 +1,406 @@
+{
+ "agent": "C2",
+ "round": "round-03",
+ "retrieved": "2026-12-06",
+ "cases": [
+  {
+   "case_id": "C2-CAL-FINISH-FIRST-HARBOUR",
+   "role": "claims",
+   "skills": [
+    "delay-analysis-tia"
+   ],
+   "tier": "T3",
+   "capability": "G1",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/A2/dl/harbour.xer",
+     "sha256": "b9547eb91c30af1750933a64409d8b2a4a2c1dbe4c0be276a04ab150c8a50167",
+     "source_url": "see A2.json (S2-harbour)",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "MPXJ 13 calendar reader (independent) on all 30 corpus XERs",
+    "calendars_compared": 151,
+    "week_pattern_differences": 0,
+    "harbour": "calendars 178/5829/6565 stored f|..|s|.. read Mon-Fri 08:00-16:00 / 08:00-12:00,13:00-17:00 = MPXJ",
+    "before": "'Calendar 5829 has no working time.' exit 3, no envelope",
+    "after": "schedules; 85/565 stored values not reproduced (file not rescheduled, cf. B2: 14 stored-date contradictions)"
+   }
+  },
+  {
+   "case_id": "C2-CAL-UNREADABLE",
+   "role": "claims",
+   "skills": [
+    "delay-analysis-tia"
+   ],
+   "tier": "T3",
+   "capability": "G1",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/A2/dl/dackar.xer",
+     "sha256": "058e63ce778edf254162234ae01f966c040d88f6606b378d8cea1db8dddaf821",
+     "source_url": "see A2.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/A2/dl/mpxj_invalid84.xer",
+     "sha256": "85f8c7d681b15daf755ba1d568eb09ebcdd529a16c20045e6db6c2937899f54b",
+     "source_url": "see A2.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "raw text inspection",
+    "dackar": "calendar 5001 'DaysOfWeek()=1,...,7' (no work periods) used by activities -> one question naming it",
+    "mpxj_invalid84": "calendar 180 truncated blob, used by no activity -> reported, not asked"
+   }
+  },
+  {
+   "case_id": "C2-MSP-PROBE",
+   "role": "contractor",
+   "skills": [
+    "tender-brief",
+    "tender-graph"
+   ],
+   "tier": "T2",
+   "capability": "G3",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/A2/dlx/nicon_mmv.xml",
+     "sha256": "1e2a5826c532054e447b323a3e5c53c1b747e51a99528fa83fc7900eb2308c6c",
+     "source_url": "see A2.json (M2)",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/A2/dlx/cogito_rst.xml",
+     "sha256": "95fd0ad64af02cf0e725aa8c7bb6caeaeeb92bce4be447d3fa83e6e8f72f4092",
+     "source_url": "see A2.json (M1)",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/A2/dlx/downtown_bank.xml",
+     "sha256": "96a56d00353fd4f3cb94375005aef7fbbe4bc70fc1a058a67856f932ce081c66",
+     "source_url": "see A2.json (M3)",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/A2/dlx/transridge.xml",
+     "sha256": "21a264de8c3c424aa58b2eaa22f0fad25d3ad4510e99d00df8172657ae77dcf9",
+     "source_url": "see A2.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/A2/dlx/telerik_nursing.xml",
+     "sha256": "9f1cedde5323cb1619c3da72965a3d843a1a82f8ab2b061ccf5111b6b6f3444f",
+     "source_url": "see A2.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "MPXJ resource assignments / summary flags / project properties",
+    "missing_resources": {
+     "cogito_rst.xml": 33,
+     "downtown_bank.xml": 7,
+     "nicon_mmv.xml": 33,
+     "telerik_nursing.xml": 0,
+     "transridge.xml": 2
+    },
+    "nicon_summary_task_links": 5,
+    "nicon_status_date": "2023-05-23 17:00 < StartDate 2023-10-30 08:00 (no progress recorded)",
+    "nicon_calendar": "UID 3 works Mon-Sat 480 min = 2880 min/week vs MinutesPerWeek 2400"
+   }
+  },
+  {
+   "case_id": "C2-XER-CAL-CONVERSION",
+   "role": "contractor",
+   "skills": [
+    "tender-brief"
+   ],
+   "tier": "T2",
+   "capability": "G3",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/A2/dl/airport.xer",
+     "sha256": "a2f3b2469e26f19985ac801786c90edfb965a7bc194a6e57704aa845c5f8611f",
+     "source_url": "see A2.json (S1)",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/A4/_repos/xer-checker/data/CCA_R03_dt_24Oct11SC.xer",
+     "sha256": "8f00d46101be2c56e23f761bd9fadfb10471ea77c79cb604f0510c4922a9e7d8",
+     "source_url": "see A4.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "MPXJ calendar hours (0 pattern differences) vs the file's week_hr_cnt",
+    "airport": "calendars 3848, 3897: 6 x 8 h = 48 h vs week_hr_cnt 40",
+    "CCA": "12844: 56 h vs 40; 12845: 48 h vs 40"
+   }
+  },
+  {
+   "case_id": "C2-UPDATES-POTDAR-BUILT",
+   "role": "claims",
+   "skills": [
+    "delay-analysis-tia",
+    "tender-brief"
+   ],
+   "tier": "T5",
+   "capability": "G4",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/A4/_repos/potdar/PotdarS.xer",
+     "sha256": "7485c31ce0a5ca5d521be4ea3d022971e29909451d9840f3ef876a3a24eb153f",
+     "source_url": "see A4.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/C2/updates/PotdarS_U2_built.xer",
+     "sha256": "d371d1a15bde828a204e9c2688065a6fe062d0325e190f4301c562654c4f2b5a",
+     "source_url": "built",
+     "retrieved": "2026-12-06",
+     "licence_note": "Derived copy",
+     "built_from": "build_potdar_u2.py"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "injection list C2/updates/potdar_u2_injections.json (11 planner-style edits, not rescheduled)",
+    "detected": "11/11; earlier reproduces 0/495 stored values; later 306/499 not reproduced"
+   }
+  },
+  {
+   "case_id": "C2-UPDATES-WAREHOUSE-PUBLIC",
+   "role": "contractor",
+   "skills": [
+    "tender-brief"
+   ],
+   "tier": "T2",
+   "capability": "G4",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/C2/updates/awesome-aeco_p6xer-mcp-server_examples_warehouse-fitout-baseline.xer",
+     "sha256": "5c5c4fb1d05f591c5565b2f3626c148c21ae989d840265dc638eab5307afb0ac",
+     "source_url": "https://raw.githubusercontent.com/awesome-aeco/p6xer-mcp-server/HEAD/examples/warehouse-fitout-baseline.xer",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed (small public sample pair)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/C2/updates/awesome-aeco_p6xer-mcp-server_examples_warehouse-fitout-update.xer",
+     "sha256": "5d018367fa630115fe1c6d890f971f631d256dd941abf2de21774652193fbd49",
+     "source_url": "https://raw.githubusercontent.com/awesome-aeco/p6xer-mcp-server/HEAD/examples/warehouse-fitout-update.xer",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "from-scratch raw XER table diff",
+    "activities_added": [
+     "A1135"
+    ],
+    "activities_deleted": [
+     "A1190"
+    ],
+    "durations_changed": {
+     "A1030": "64->80",
+     "A1040": "120->144",
+     "A1110": "112->144"
+    },
+    "links_added": 2,
+    "links_removed": 2,
+    "type_changed": "A1090->A1100 FS->SS",
+    "note": "no SCHEDOPTIONS: the claims CPM comparison asks for the options first (correct)"
+   }
+  },
+  {
+   "case_id": "C2-IFC-DECLARED-MM",
+   "role": "contractor",
+   "skills": [
+    "qto-takeoff-verifier",
+    "tender-graph"
+   ],
+   "tier": "T5",
+   "capability": "G5",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/C2/ifc/fzk_declared_mm.ifc",
+     "sha256": "db130d1e309b2cc7b9296c583a914319b21b59838c4f4fcfbedfd62aff6ba412",
+     "source_url": "built",
+     "retrieved": "2026-12-06",
+     "licence_note": "Derived copy",
+     "built_from": "build_ifc_cases.py from A2/dli/AC20-FZK-Haus.ifc"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/A2/cases/T5-ifc-unit-mislabel/schependomlaan_length_unit_metre.ifc",
+     "sha256": "5e551c5639066ac6754436bee32535bcba822b455973a3a5370a5e406e395294",
+     "source_url": "see A2.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "IfcOpenShell: storey elevations [0.0, 2.7] with LENGTHUNIT MILLI METRE; Schependomlaan storeys ~3000 apart with METRE",
+    "expected": "UNIT_CHECK_REQUIRED before any other question; 0 flags on the 6 clean corpus models"
+   }
+  },
+  {
+   "case_id": "C2-IFC-TYPE-OCCURRENCE",
+   "role": "contractor",
+   "skills": [
+    "qto-takeoff-verifier"
+   ],
+   "tier": "T5",
+   "capability": "G6",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/C2/ifc/fzk_type_qset_conflict.ifc",
+     "sha256": "6dcb4dd6ad1fe957a2a70f2c08cd1a7574bbd38216ebb8c3240a933351b9d76c",
+     "source_url": "built",
+     "retrieved": "2026-12-06",
+     "licence_note": "Derived copy",
+     "built_from": "build_ifc_cases.py from A2/dli/AC20-FZK-Haus.ifc"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "IfcOpenShell: 5 IfcWallStandardCase occurrence Width 0.24 vs type #15234 Width 0.30",
+    "expected": "DOCUMENT_CONFLICT with both cited values; OCCURRENCE total 3.60 m, TYPE total 3.90 m"
+   }
+  },
+  {
+   "case_id": "C2-DXF-REAL-DEFECTS",
+   "role": "contractor",
+   "skills": [
+    "qto-takeoff-verifier",
+    "tender-graph"
+   ],
+   "tier": "T3",
+   "capability": "G7",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/A2/cases/D4-punggol-r12-dxf/punggol_coast.dxf",
+     "sha256": "a2f33d79cb66e56ebfa40f562c83b39a44d8b8729cef03253af5e36ab924028a",
+     "source_url": "see A2.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/A2/cases/D8-vayu-a101-dxf/vayu_a101.dxf",
+     "sha256": "ffe2d6318ccc8d2215b9903031a6667474d30de15d101a6fd670598b1a281fcd",
+     "source_url": "see A2.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/A2/cases/D6-qcad-floorplan-dxf/qcad_floorplan01.dxf",
+     "sha256": "e98e1961924f7ab1a5bb0cd042751cd3b28de9f9e24c2ce862aa081b9860d49b",
+     "source_url": "see A2.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/A2/cases/D2-richland-house-dxf/richland_house_plan01.dxf",
+     "sha256": "83bdfc6d1ab582b11e15bd2321980c801bfe0c5a9fe9baa5cd15e1173271d2bf",
+     "source_url": "see A2.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "independent ezdxf scripts (vertex-set duplicate finder; hatch edge-gap reader)",
+    "duplicate_closed_outlines": {
+     "punggol_coast.dxf": "3 on A-SECT (23/4D, 31/5B, 316/324)",
+     "vayu_a101.dxf": "1 on L-WATR (252/27B)",
+     "richland_house_plan01.dxf": "1 on Original_Closets (18D/18E)"
+    },
+    "qcad_hatch_190_boundary_gap": 8.292768
+   }
+  },
+  {
+   "case_id": "C2-DXF-BUILT-DEFECTS",
+   "role": "contractor",
+   "skills": [
+    "qto-takeoff-verifier"
+   ],
+   "tier": "T5",
+   "capability": "G7",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/C2/dxf/richland_defects.dxf",
+     "sha256": "36f2f0b9acddab70836ab761cca8eae0fdbe5d7d46a9af594ad00150fb9f2d89",
+     "source_url": "built",
+     "retrieved": "2026-12-06",
+     "licence_note": "Derived copy",
+     "built_from": "build_dxf_case.py from richland_house_plan01.dxf"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "injection list C2/dxf/richland_defects_injections.json",
+    "expected": "exploded Door copy (2 inserts + 1 copy), Door on Original_Closets, open room outline (ends meet), hatch gap 50; reconcile asks Door 2 vs 3"
+   }
+  },
+  {
+   "case_id": "C2-QTO-RANKING",
+   "role": "contractor",
+   "skills": [
+    "qto-takeoff-verifier"
+   ],
+   "tier": "T3",
+   "capability": "G8",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/A2/cases/D3-hackney-basement-dxf/hackney_basement.dxf",
+     "sha256": "1d449e702837631fd317af8fd8b79b11bd95cee72292b15739d0a0e72efdd93f",
+     "source_url": "see A2.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "expert ranking",
+    "expected": "BOQ unit 'lin.m' vs measured 'm': unit_scale_factor (DECISIVE) asked first; tolerance next; contract_type only once a variance exceeds the tolerance"
+   }
+  },
+  {
+   "case_id": "C2-NOTICE-WORD-FIGURE-KESRA",
+   "role": "claims",
+   "skills": [
+    "notice-time-bar-tracker"
+   ],
+   "tier": "T3",
+   "capability": "G9",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/A4/SC-PAY-KE-KESRA/kesra_std_tender.pdf",
+     "sha256": "6f04324169a525a9ec65f5050e2a3576cd6c7ba63bf5b94135853639ca2700b8",
+     "source_url": "see A4.json",
+     "retrieved": "2026-12-06",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "expert reading of pages 92-93 (Notification of Intention to Award)",
+    "mismatches": [
+     "p92 'within three (5) Business Days' (debriefing request)",
+     "p92 'within five (3) Business Days' (debriefing)",
+     "p92 'extended by five (3) Days'",
+     "p93 'Standstill Period lasts ten (14) Days'"
+    ],
+    "agreements_not_flagged": "24 incl. p24 'Three Hundred and Thirty-Five (335) days'"
+   }
+  }
+ ],
+ "excluded_sources": [
+  "GitHub update series in awesome-aeco/p6xer-mcp-server examples/series (tiny generated files without SCHEDOPTIONS; used only as a smoke test)"
+ ]
+}
