@@ -202,7 +202,7 @@ def test_completeness_audit_inventories_legacy_xls_and_discloses_every_skipped_f
     (pack / "_old").mkdir()
     (pack / "_old" / "superseded.pdf").write_bytes(b"%PDF-1.4")
     audit = REPO_ROOT / "contractor/skills/tender-brief/scripts/audit_tender_docs.py"
-    r = subprocess.run([sys.executable, str(audit), "--input", str(pack)], capture_output=True, text=True, check=True)
+    r = subprocess.run([sys.executable, str(audit), "--input", str(pack)], capture_output=True, text=True, encoding="utf-8", check=True)
     out = json.loads(r.stdout)
     inv = {i["file"]: i for i in out["inventory"]}
     assert inv["Legacy_BOQ.xls"]["category"] == "BOQ_SPREADSHEET"

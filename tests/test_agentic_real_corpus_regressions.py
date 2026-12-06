@@ -192,13 +192,13 @@ def test_closer_zero_blank_gate_rejects_unvalued_provisional_sum(tmp_path: Path)
     cfg = tmp_path / "close.json"
     cfg.write_text(json.dumps(_closer_cfg(None)))
     proc = subprocess.run([sys.executable, str(CLOSER), "--config-json", str(cfg), "--out-settlement", str(tmp_path / "s.xlsx")],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
     env = json.loads(proc.stdout)
     assert proc.returncode == 3 and env["ask_now"]["field"] == "dry_cost_items[BOQ-BILL-R0007].dry_amount"
     assert "provisional sum BOQ-BILL-R0007 has no dry_amount" in env["missing"][0]["reason"]
     cfg.write_text(json.dumps(_closer_cfg("0")))  # explicit Engineer answer is accepted
     proc = subprocess.run([sys.executable, str(CLOSER), "--config-json", str(cfg), "--out-settlement", str(tmp_path / "s.xlsx")],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
@@ -360,7 +360,7 @@ def test_rfq_hidden_measured_row_is_reported_or_requires_engineer(tmp_path: Path
     plan = tmp_path / "plan.json"
     plan.write_text(json.dumps(base_plan))
     proc = subprocess.run([sys.executable, str(RFQ_GEN), "--boq", str(boq), "--schema-json", str(schema), "--plan-json", str(plan),
-                           "--out-dir", str(tmp_path / "out")], capture_output=True, text=True)
+                           "--out-dir", str(tmp_path / "out")], capture_output=True, text=True, encoding="utf-8")
     # No default either way: a bill with a hidden priceable row asks ONE question, citing the hidden row.
     assert proc.returncode == 3, proc.stdout + proc.stderr
     env = json.loads(proc.stdout)
@@ -374,7 +374,7 @@ def test_rfq_hidden_measured_row_is_reported_or_requires_engineer(tmp_path: Path
     base_plan["include_hidden_rows"] = fact(False)
     plan.write_text(json.dumps(base_plan))
     proc = subprocess.run([sys.executable, str(RFQ_GEN), "--boq", str(boq), "--schema-json", str(schema), "--plan-json", str(plan),
-                           "--out-dir", str(tmp_path / "out1")], capture_output=True, text=True)
+                           "--out-dir", str(tmp_path / "out1")], capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
     res = json.loads(proc.stdout)
     assert res["excluded_hidden_items_count"] == 1 and res["excluded_hidden_items"][0]["master_boq_id"] == "BOQ-BILL-R0003"
@@ -382,12 +382,12 @@ def test_rfq_hidden_measured_row_is_reported_or_requires_engineer(tmp_path: Path
     base_plan["packages"][0]["master_boq_ids"].append("BOQ-BILL-R0003")
     plan.write_text(json.dumps(base_plan))
     proc = subprocess.run([sys.executable, str(RFQ_GEN), "--boq", str(boq), "--schema-json", str(schema), "--plan-json", str(plan),
-                           "--out-dir", str(tmp_path / "out2")], capture_output=True, text=True)
+                           "--out-dir", str(tmp_path / "out2")], capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 3 and "HIDDEN client row" in proc.stderr
 
     base_plan["include_hidden_rows"] = fact(True)
     plan.write_text(json.dumps(base_plan))
     proc = subprocess.run([sys.executable, str(RFQ_GEN), "--boq", str(boq), "--schema-json", str(schema), "--plan-json", str(plan),
-                           "--out-dir", str(tmp_path / "out3")], capture_output=True, text=True)
+                           "--out-dir", str(tmp_path / "out3")], capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout)["excluded_hidden_items_count"] == 0
