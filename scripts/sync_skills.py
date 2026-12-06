@@ -36,7 +36,7 @@ SKILL_SHARED_MAP: dict[str, list[str]] = {
     "subcontractor/skills/subcontract-payment-application": ["qs_excel_engine.py", "qs_eitl.py"],
     "subcontractor/skills/subcontract-terms-risk-review": ["qs_excel_engine.py", "qs_eitl.py"],
     # Claims & Disputes
-    "claims/skills/delay-analysis-tia": ["qs_excel_engine.py", "qs_eitl.py"],
+    "claims/skills/delay-analysis-tia": ["qs_excel_engine.py", "qs_eitl.py", "qs_schedule_engine.py", "qs_graph_db.py"],
     "claims/skills/delay-quantum": ["qs_excel_engine.py", "qs_eitl.py"],
     "claims/skills/notice-time-bar-tracker": ["qs_excel_engine.py", "qs_eitl.py"],
     # Client / Employer
