@@ -1,11 +1,10 @@
 {
-  "company_name_en": "Main Contractor Co.",
-  "company_name_ar": "شركة المقاول العام للمقاولات",
-  "primary_hex": "1B365D",
-  "accent_hex": "0284C7",
-  "alert_hex": "EF4444",
+  "company_name_en": "",
+  "company_name_ar": "",
+  "primary_hex": "0E1B2C",
+  "accent_hex": "8A5F12",
+  "alert_hex": "B42318",
   "font_heading": "Calibri",
   "font_body": "Calibri",
-  "header_tagline": "Commercial & Tendering Department - Confidential",
-  "currency_default": "SAR"
+  "header_tagline": "Commercial & Tendering - Confidential"
 }

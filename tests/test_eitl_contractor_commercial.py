@@ -468,3 +468,87 @@ def test_packager_unknown_procurement_mode_is_refused_not_silently_skipped(tmp_p
     plan["packages"][0]["procurement_mode"] = "SUBCONTRACT_SUPPLY_AND_APPLY"
     proc = _pkg_run(tmp_path, plan)
     assert proc.returncode == 2 and "procurement_mode" in proc.stderr
+
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# pdf verify-math, docx, pptx, company-branding
+# ---------------------------------------------------------------------------------------------------------------
+PDF_CLI = REPO / "contractor/skills/pdf/scripts/pdf_triage_and_crop.py"
+DOCX_CLI = REPO / "contractor/skills/docx/scripts/build_and_validate_docx.py"
+PPTX_CLI = REPO / "contractor/skills/pptx/scripts/build_adjudication_pptx.py"
+BRAND_CLI = REPO / "contractor/skills/company-branding/scripts/apply_contractor_brand.py"
+
+
+def _cli(script: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, encoding="utf-8")
+
+
+def _vm(tmp: Path, payload: dict) -> subprocess.CompletedProcess:
+    p = tmp / "vm.json"
+    p.write_text(json.dumps(payload), encoding="utf-8")
+    return _cli(PDF_CLI, "verify-math", "--json-file", str(p))
+
+
+def test_pdf_verify_math_is_exact_unless_a_sourced_fact_says_otherwise(tmp_path: Path) -> None:
+    quote = {"items": [{"quantity": "3", "unit_rate": "10.005", "amount": "30.02"}], "printed_grand_total": "30.02"}
+    # "10.005" alone is ambiguous (10.005 or 10005): refused until the decimal mark is a sourced Fact.
+    assert json.loads(_vm(tmp_path, quote).stdout)["status"] == "unverifiable"
+    quote["decimal_comma_mode"] = doc("false", "quote, amounts written 1,250.00")
+    res = json.loads(_vm(tmp_path, quote).stdout)
+    assert res["status"] == "verification_failed"  # 30.015 != 30.02: no rounding is assumed
+    for key, bare in (("amount_rounding_decimals", 2), ("tolerance", "0.01"), ("currency_tokens", ["SAR"])):
+        env = json.loads(_vm(tmp_path, {**quote, key: bare}).stdout)
+        assert env["status"] == "NEEDS_ENGINEER" and env["ask_now"]["field"] == key  # one question asked now
+    env = json.loads(_vm(tmp_path, {**quote, "amount_rounding_decimals": doc(2, "quote note 2")}).stdout)
+    assert env["ask_now"]["field"] == "amount_rounding_mode"
+    ok = _vm(tmp_path, {**quote, "amount_rounding_decimals": doc(2, "quote note 2"),
+                        "amount_rounding_mode": doc("ROUND_HALF_UP", "quote note 2")})
+    assert ok.returncode == 0, ok.stdout
+    assert {e["field"] for e in json.loads(ok.stdout)["fact_ledger"]} == {
+        "amount_rounding_decimals", "amount_rounding_mode", "decimal_comma_mode"}
+
+
+def _spec(tmp: Path, spec: dict) -> Path:
+    p = tmp / "spec.json"
+    p.write_text(json.dumps(spec), encoding="utf-8")
+    return p
+
+
+def test_docx_redlines_need_an_author_and_get_unique_change_ids(tmp_path: Path) -> None:
+    red = {"clause_ref": "Cl. 14.2", "original_text": "a", "proposed_text": "b"}
+    spec = {"title": "Qualifications", "sections": [{"heading": "PC", "redlines": [red, red, red]}]}
+    out = tmp_path / "q.docx"
+    proc = _cli(DOCX_CLI, "build", "--spec-json", str(_spec(tmp_path, spec)), "--out", str(out))
+    assert proc.returncode == 3 and json.loads(proc.stdout)["missing"] == ["author"] and not out.exists()
+    spec["author"] = "Engineer-confirmed company"
+    res = json.loads(_cli(DOCX_CLI, "build", "--spec-json", str(_spec(tmp_path, spec)), "--out", str(out)).stdout)
+    assert res["status"] == "ok" and res["tracked_insertions"] == 3 and res["tracked_deletions"] == 3
+
+
+def test_pptx_title_is_never_invented(tmp_path: Path) -> None:
+    proc = _cli(PPTX_CLI, "--spec-json", str(_spec(tmp_path, {"slides": []})), "--out", str(tmp_path / "d.pptx"))
+    assert proc.returncode == 3 and json.loads(proc.stdout)["missing"] == ["project_title"]
+
+
+def test_branding_refuses_client_files_and_styles_generated_ones(tmp_path: Path) -> None:
+    prof = tmp_path / "brand.json"
+    prof.write_text(json.dumps({"company_name_en": "Engineer Co", "header_tagline": "Confidential"}), encoding="utf-8")
+    client = tmp_path / "client.xlsx"
+    wb = openpyxl.Workbook()
+    wb.active.append(["Item", "Rate"])
+    wb.save(client)
+    before = client.read_bytes()
+    proc = _cli(BRAND_CLI, "--profile", str(prof), "--xlsx", str(client))
+    assert proc.returncode == 2 and "never restyled" in proc.stderr and client.read_bytes() == before
+    gen = tmp_path / "gen.xlsx"
+    wb = openpyxl.Workbook()
+    wb.active.append(["Item", "Rate"])
+    wb.create_sheet("Provenance")
+    wb.save(gen)
+    proc = _cli(BRAND_CLI, "--profile", str(prof), "--xlsx", str(gen))
+    assert proc.returncode == 0, proc.stderr
+    ws = openpyxl.load_workbook(gen).worksheets[0]
+    assert ws["A1"].fill.fgColor.rgb.endswith("0E1B2C") and ws.oddHeader.left.text == "Engineer Co"
+    prof.write_text(json.dumps({"primary_hex": "0E1B2C"}), encoding="utf-8")
+    assert _cli(BRAND_CLI, "--profile", str(prof), "--xlsx", str(gen)).returncode == 3  # company name never invented

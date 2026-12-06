@@ -657,6 +657,7 @@ def test_pdf_math_trap_docx_redlines_pptx_and_branding(tmp_path: Path) -> None:
         json.dumps(
             {
                 "title": "Commercial Qualifications & Contract Redlines",
+                "author": "Engineer-confirmed company name",
                 "sections": [
                     {
                         "heading": "Particular Conditions Amendments",

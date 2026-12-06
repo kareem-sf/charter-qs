@@ -289,6 +289,7 @@ def _write_sanitized_rfq_workbook(
     ui_labels: dict[str, str],
 ) -> None:
     wb = openpyxl.Workbook()
+    wb.properties.keywords = "CharterQS generated"  # ours, so company-branding may style it (never a client file)
     ws_cov = wb.active
     ws_cov.title = "Instructions_&_Attendance"
     ws_cov.append([ui_labels.get("package_code", "Package Code"), pkg_code])

@@ -20,13 +20,22 @@ from pptx.dml.color import RGBColor
 from pptx.util import Inches, Pt
 
 
+# Layout settings (not commercial facts): a slide with more bullets or characters than this is flagged for splitting.
+DENSE_MAX_BULLETS = 8
+DENSE_MAX_CHARS = 950
+
+
 def build_deck(spec_json: Path, out_pptx: Path) -> dict[str, Any]:
     spec = json.loads(spec_json.read_text(encoding="utf-8-sig"))
+    if not str(spec.get("project_title") or "").strip():
+        # The deck title names the project as written in the tender; it is never invented.
+        return {"status": "needs_engineer", "missing": ["project_title"],
+                "detail": "Ask the Engineer for the project title as written in the tender"}
     prs = Presentation()
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
 
-    navy = RGBColor(0x1B, 0x36, 0x5D)
+    navy = RGBColor(0x0E, 0x1B, 0x2C)  # brand/OUTPUTS.md primary_hex 0E1B2C
     overflow_warnings: list[str] = []
 
     # Title Slide
@@ -35,13 +44,14 @@ def build_deck(spec_json: Path, out_pptx: Path) -> dict[str, Any]:
     tf = tb.text_frame
     tf.word_wrap = True
     p = tf.paragraphs[0]
-    p.text = spec.get("project_title", "Tender Adjudication Review")
+    p.text = spec["project_title"]
     p.font.size = Pt(34)
     p.font.bold = True
     p.font.color.rgb = navy
-    p2 = tf.add_paragraph()
-    p2.text = spec.get("subtitle", "Main Contractor Commercial & Dry Cost Summary")
-    p2.font.size = Pt(18)
+    if spec.get("subtitle"):
+        p2 = tf.add_paragraph()
+        p2.text = spec["subtitle"]
+        p2.font.size = Pt(18)
 
     for idx, slide_cfg in enumerate(spec.get("slides") or [], start=2):
         sl = prs.slides.add_slide(prs.slide_layouts[6])
@@ -53,7 +63,7 @@ def build_deck(spec_json: Path, out_pptx: Path) -> dict[str, Any]:
         hp.font.color.rgb = navy
 
         bullets = slide_cfg.get("bullets") or []
-        if len(bullets) > 8 or sum(len(b) for b in bullets) > 950:
+        if len(bullets) > DENSE_MAX_BULLETS or sum(len(b) for b in bullets) > DENSE_MAX_CHARS:
             overflow_warnings.append(f"Slide {idx} ('{slide_cfg['title']}') exceeds dense-text threshold; consider splitting.")
 
         body_box = sl.shapes.add_textbox(Inches(0.7), Inches(1.4), Inches(11.8), Inches(5.5))
