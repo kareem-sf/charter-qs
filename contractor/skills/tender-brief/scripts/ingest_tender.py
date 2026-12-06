@@ -47,6 +47,12 @@ from qs_graph_db import (  # noqa: E402
     stream_parse_ifc,
 )
 from qs_pdf_vision import parse_pdf_boq_with_schema, triage_and_extract_pdf  # noqa: E402
+from qs_qto_engine import (  # noqa: E402
+    IFC_ELEMENT_CLASSES,
+    IFC_MEASURED_SPATIAL_CLASSES,
+    normalize_bim_node_quantities,
+    read_ifc_project_units,
+)
 from qs_schedule_engine import schedule_to_graph_entities  # noqa: E402
 
 
@@ -793,22 +799,30 @@ def ingest_path(
             )
 
         elif ext == ".dxf":
-            dm = dxf_meta.get(fpath.name) or {}
-            disc = str(dm.get("discipline", "General"))
-            sys_id = _ensure_system_node(disc)
-            d_nodes, d_edges = parse_dxf_drawing(
-                fpath, discipline=disc, drawing_code=str(dm.get("drawing_code", fpath.stem))
-            )
-            for dn in d_nodes:
-                dn.system_code = sys_id
-                dn.first_seen_rev = eff_rev_code
-                dn.last_modified_rev = eff_rev_code
-                d_edges.append(GraphEdge(source_id=doc_node_id, target_id=dn.node_id, edge_type="CONTAINS_ITEM", reason="CAD Modelspace"))
-                d_edges.append(GraphEdge(source_id=dn.node_id, target_id=sys_id, edge_type="BELONGS_TO_SYSTEM", reason=f"Drawing in {disc}"))
-            db.upsert_nodes(list(system_nodes_map.values()) + d_nodes)
-            db.upsert_edges(d_edges)
-            db.record_manifest(fpath, combined_sha, ext, "OK", revision_code=eff_rev_code, change_type=f_change)
-            processed.append({"file": fpath.name, "type": "CAD_DXF", "drawings_indexed": len(d_nodes)})
+            try:
+                dm = dxf_meta.get(fpath.name) or {}
+                disc = str(dm.get("discipline", "General"))
+                sys_id = _ensure_system_node(disc)
+                d_nodes, d_edges = parse_dxf_drawing(
+                    fpath, discipline=disc, drawing_code=str(dm.get("drawing_code", fpath.stem))
+                )
+                for dn in d_nodes:
+                    dn.system_code = sys_id
+                    dn.first_seen_rev = eff_rev_code
+                    dn.last_modified_rev = eff_rev_code
+                    d_edges.append(GraphEdge(source_id=doc_node_id, target_id=dn.node_id, edge_type="CONTAINS_ITEM", reason="CAD Modelspace"))
+                    d_edges.append(GraphEdge(source_id=dn.node_id, target_id=sys_id, edge_type="BELONGS_TO_SYSTEM", reason=f"Drawing in {disc}"))
+                db.upsert_nodes(list(system_nodes_map.values()) + d_nodes)
+                db.upsert_edges(d_edges)
+                db.record_manifest(fpath, combined_sha, ext, "OK", revision_code=eff_rev_code, change_type=f_change)
+                processed.append({"file": fpath.name, "type": "CAD_DXF", "drawings_indexed": len(d_nodes)})
+            except Exception as exc:  # one unreadable file must never abort the whole tender ingestion
+                db.record_manifest(fpath, combined_sha, ext, "PARSE_FAILED", str(exc)[:300], revision_code=eff_rev_code, change_type=f_change)
+                manual_action_flags.append({
+                    "file": fpath.name,
+                    "flag": "CAD_DXF_UNREADABLE",
+                    "eitl_prompt": f"DXF drawing '{fpath.name}' could not be parsed ({str(exc)[:160]}). Ask the Engineer for a clean re-export.",
+                })
 
         elif ext == ".dwg":
             dwg2dxf = shutil.which("dwg2dxf")
@@ -840,21 +854,36 @@ def ingest_path(
                 )
 
         elif ext == ".ifc":
-            im = ifc_meta.get(fpath.name) or {}
-            disc = str(im.get("discipline", "General"))
-            sys_id = _ensure_system_node(disc)
-            cls_set = {str(c).upper() for c in im["include_ifc_classes"]} if im.get("include_ifc_classes") else None
-            b_nodes = list(stream_parse_ifc(fpath, discipline=disc, include_ifc_classes=cls_set))
-            b_edges: list[GraphEdge] = []
-            for bn in b_nodes:
-                bn.system_code = sys_id
-                bn.first_seen_rev = eff_rev_code
-                bn.last_modified_rev = eff_rev_code
-                b_edges.append(GraphEdge(source_id=bn.node_id, target_id=sys_id, edge_type="BELONGS_TO_SYSTEM", reason=f"BIM element in {disc}"))
-            db.upsert_nodes(list(system_nodes_map.values()) + b_nodes)
-            db.upsert_edges(b_edges)
-            db.record_manifest(fpath, combined_sha, ext, "OK", f"{len(b_nodes)} IFC elements", revision_code=eff_rev_code, change_type=f_change)
-            processed.append({"file": fpath.name, "type": "BIM_IFC", "elements_indexed": len(b_nodes)})
+            try:
+                im = ifc_meta.get(fpath.name) or {}
+                disc = str(im.get("discipline", "General"))
+                sys_id = _ensure_system_node(disc)
+                # Default to real building elements + spaces (schema-defined), not every STEP entity class.
+                cls_set = (
+                    {str(c).upper() for c in im["include_ifc_classes"]}
+                    if im.get("include_ifc_classes")
+                    else set(IFC_ELEMENT_CLASSES | IFC_MEASURED_SPATIAL_CLASSES)
+                )
+                b_nodes = list(stream_parse_ifc(fpath, discipline=disc, include_ifc_classes=cls_set))
+                # stream_parse_ifc reports raw project units; rescale to SI from the file's IfcUnitAssignment.
+                normalize_bim_node_quantities(b_nodes, read_ifc_project_units(fpath))
+                b_edges: list[GraphEdge] = []
+                for bn in b_nodes:
+                    bn.system_code = sys_id
+                    bn.first_seen_rev = eff_rev_code
+                    bn.last_modified_rev = eff_rev_code
+                    b_edges.append(GraphEdge(source_id=bn.node_id, target_id=sys_id, edge_type="BELONGS_TO_SYSTEM", reason=f"BIM element in {disc}"))
+                db.upsert_nodes(list(system_nodes_map.values()) + b_nodes)
+                db.upsert_edges(b_edges)
+                db.record_manifest(fpath, combined_sha, ext, "OK", f"{len(b_nodes)} IFC elements", revision_code=eff_rev_code, change_type=f_change)
+                processed.append({"file": fpath.name, "type": "BIM_IFC", "elements_indexed": len(b_nodes)})
+            except Exception as exc:  # one unreadable file must never abort the whole tender ingestion
+                db.record_manifest(fpath, combined_sha, ext, "PARSE_FAILED", str(exc)[:300], revision_code=eff_rev_code, change_type=f_change)
+                manual_action_flags.append({
+                    "file": fpath.name,
+                    "flag": "BIM_IFC_UNREADABLE",
+                    "eitl_prompt": f"IFC model '{fpath.name}' could not be parsed ({str(exc)[:160]}). Ask the Engineer for a clean re-export.",
+                })
 
         elif ext == ".rvt":
             db.record_manifest(fpath, combined_sha, ext, "PROPRIETARY_RVT_NEEDS_IFC_EXPORT", revision_code=eff_rev_code, change_type=f_change)
@@ -867,26 +896,36 @@ def ingest_path(
             )
 
         elif ext in (".xer", ".xml"):
-            sys_id = _ensure_system_node("Project Controls & Planning")
-            sched_info, s_nodes, s_edges = schedule_to_graph_entities(fpath, rev_code=eff_rev_code)
-            for sn in s_nodes:
-                sn.system_code = sys_id
-                s_edges.append(GraphEdge(source_id=doc_node_id, target_id=sn.node_id, edge_type="CONTAINS_ITEM", reason="Schedule Activity"))
-                s_edges.append(GraphEdge(source_id=sn.node_id, target_id=sys_id, edge_type="BELONGS_TO_SYSTEM", reason="Schedule Scope"))
-            db.upsert_nodes(list(system_nodes_map.values()) + s_nodes)
-            db.upsert_edges(s_edges)
-            dcma = sched_info["dcma_14_health"]
-            db.record_manifest(
-                fpath, combined_sha, ext, "OK",
-                f"{sched_info['total_activities']} activities, DCMA={'PASS' if dcma['dcma_compliant'] else 'ISSUES'}",
-                revision_code=eff_rev_code, change_type=f_change,
-            )
-            processed.append({
-                "file": fpath.name,
-                "type": sched_info["format"],
-                "activities_indexed": len(s_nodes),
-                "dcma_14_health": dcma,
-            })
+            try:
+                sys_id = _ensure_system_node("Project Controls & Planning")
+                sched_info, s_nodes, s_edges = schedule_to_graph_entities(fpath, rev_code=eff_rev_code)
+                for sn in s_nodes:
+                    sn.system_code = sys_id
+                    s_edges.append(GraphEdge(source_id=doc_node_id, target_id=sn.node_id, edge_type="CONTAINS_ITEM", reason="Schedule Activity"))
+                    s_edges.append(GraphEdge(source_id=sn.node_id, target_id=sys_id, edge_type="BELONGS_TO_SYSTEM", reason="Schedule Scope"))
+                db.upsert_nodes(list(system_nodes_map.values()) + s_nodes)
+                db.upsert_edges(s_edges)
+                dcma = sched_info["dcma_14_health"]
+                for warn in sched_info.get("integrity_warnings") or []:
+                    manual_action_flags.append({"file": fpath.name, "flag": "SCHEDULE_FILE_INCOMPLETE", "eitl_prompt": warn})
+                db.record_manifest(
+                    fpath, combined_sha, ext, "OK",
+                    f"{sched_info['total_activities']} activities, DCMA={'PASS' if dcma['dcma_compliant'] else 'ISSUES'}",
+                    revision_code=eff_rev_code, change_type=f_change,
+                )
+                processed.append({
+                    "file": fpath.name,
+                    "type": sched_info["format"],
+                    "activities_indexed": len(s_nodes),
+                    "dcma_14_health": dcma,
+                })
+            except Exception as exc:  # one unreadable file must never abort the whole tender ingestion
+                db.record_manifest(fpath, combined_sha, ext, "PARSE_FAILED", str(exc)[:300], revision_code=eff_rev_code, change_type=f_change)
+                manual_action_flags.append({
+                    "file": fpath.name,
+                    "flag": "SCHEDULE_UNREADABLE_OR_NOT_A_SCHEDULE",
+                    "eitl_prompt": f"Schedule file '{fpath.name}' could not be parsed ({str(exc)[:160]}). Ask the Engineer for a clean re-export.",
+                })
 
         elif ext == ".docx":
             import docx
