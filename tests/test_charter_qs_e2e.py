@@ -475,6 +475,8 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                 "package_code": "WP-23",
                 "base_currency": fact("SAR", "Form_of_Tender.pdf", "Page 1, tender currency"),
                 "plug_rate_strategy": eng("MAX_PEER", "How should unpriced lines be filled?"),
+                # Only CoolAir priced the ductwork: no peer rule applies, so the plug for that line is its own Fact.
+                "custom_plug_rates": {mep_ids[1]: eng(30, "Ductwork: only CoolAir priced it; what plug rate for the others?")},
                 "selected_winner": "CoolAir_MEP",
                 "boq_items": [
                     {"master_boq_id": mep_ids[0], "item_code": "02.01", "description": "FCU 3.5 TR", "unit": "Nr", "quantity": 8},

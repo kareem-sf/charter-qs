@@ -821,10 +821,10 @@ Converts inconsistent subcontractor and supplier quotations into a verified, app
 ## Steps
 
 1. **Ingest & Audit Raw Quotations:**
-   - Returned `RFQ_*.xlsx` files: run `scripts/extract_returned_rfq_quotes.py --baseline-rfq <RFQ.xlsx> --vendor "<Name>=<returned.xlsx>" --package-code <WP> --out-json <quotes.json>`. It reads rates exactly as typed: a blank supply or install rate, a zero rate or text in a rate cell is flagged (`extraction_flags`), never read as `0`; changed units, quantities or descriptions are listed by exact comparison. It does not invent currency, FX or VAT.
+   - Returned `RFQ_*.xlsx` files: run `scripts/extract_returned_rfq_quotes.py --baseline-rfq <RFQ.xlsx> --vendor "<Name>=<returned.xlsx>" --package-code <WP> --out-json <quotes.json> [--layout-json <layouts.json>]`. An RFQ issued by `boq-packager` is read by its own layout; any other layout (a bidder's own template, a client form) needs a `--layout-json` entry per file: `{"<file>": {"sheet", "first_data_row", "columns": {"master_boq_id" or "item_code", "description", "unit", "quantity", "supply_rate" / "install_rate" / "combined_rate", "amount", "brand"}}}`. Without it the script exits `3` and asks which sheet and columns hold the pricing (sheets listed as options); it never falls back to the active sheet. It reads rates exactly as typed: a blank supply or install rate, a zero rate or text in a rate cell is flagged (`extraction_flags`), never read as `0`. Every change against the issued RFQ is flagged with both cells: description, unit, quantity, item code, deleted / added / duplicated rows, rows hidden or un-hidden, issued formulas typed over, hidden columns and hidden sheets holding numbers. It does not invent currency, FX or VAT.
    - `.pdf` quotes (vector or scanned): run `scripts/pdf_triage_and_crop.py triage --pdf "<quote.pdf>"`. For scanned pages read the 300-DPI crops and run `verify-math` (exact comparison; any rounding or tolerance must be a sourced Fact).
 
-2. **Build the levelling config as Facts.** Every commercial input is `{"value", "source"}` cited to the bidder's quotation or the tender, or confirmed by the Engineer: `base_currency`, `plug_rate_strategy` (`MAX_PEER` | `AVG_PEER` | `CUSTOM`), and per bidder `currency`, `fx_to_base` (only when the currency differs from the base), `prices_include_vat` (+ `vat_rate_pct`), `confirmed_exclusions_loading`, `confirmed_financing_loading`, and `quote_units_match_boq` / `unit_conversion_divisor` when units differ. Optional: `outlier_flag_threshold_pct` (without it, outliers are reported as `NOT_EVALUATED`).
+2. **Build the levelling config as Facts.** Every commercial input is `{"value", "source"}` cited to the bidder's quotation or the tender, or confirmed by the Engineer: `base_currency`, and per bidder `currency`, `fx_to_base` (only when the currency differs from the base), `prices_include_vat` (+ `vat_rate_pct`), `confirmed_exclusions_loading`, `confirmed_financing_loading`, and `quote_units_match_boq` / `unit_conversion_divisor` when units differ. Optional: `outlier_flag_threshold_pct` (without it, outliers are reported as `NOT_EVALUATED`). The plug rule is asked only where it applies: `plug_rate_strategy` (`MAX_PEER` | `AVG_PEER` | `CUSTOM`) when a bidder left a line unpriced that two or more other bidders priced; `custom_plug_rates.<line>` when fewer than two peers priced it (the single peer's normalised rate is shown as an option, never taken silently). No gap, no plug question.
 
 3. **Run and ask one question at a time:**
 
@@ -834,7 +834,7 @@ Converts inconsistent subcontractor and supplier quotations into a verified, app
 
    Exit `3` returns a `NEEDS_ENGINEER` envelope with one `ask_now` question (for example the FX rate of one bidder, or what a text entry such as "Incl." means for one line). Ask it, record the answer as a Fact and re-run. Never pick a strategy, rate or loading on the Engineer's behalf.
 
-4. **Winner selection for the Dry Cost handoff:** show the `Raw` vs. `Leveled` ranking, the exact-compare flags (quantity changes, arithmetic differences, unit differences, plugged lines) and the `Provenance` sheet, then ask the Engineer which bidder (or split award) to lock into `tender_graph.db` for `dry-cost-builder`.
+4. **Winner selection for the Dry Cost handoff:** show the `Raw` vs. `Leveled` ranking, the exact-compare flags (quantity changes, arithmetic differences, unit differences, plugged lines, and `rfq_changes_flagged` / the `RFQ_Changes_Flagged` sheet) and the `Provenance` sheet, then ask the Engineer which bidder (or split award) to lock into `tender_graph.db` for `dry-cost-builder`.
 
 ## Gotchas
 
@@ -895,7 +895,7 @@ Adapts dynamically to any BOQ layout or language via Two-Pass Agentic Schema-Bin
 
 ## Gotchas
 
-- `generate_rfq_packages.py` requires `--schema-json` and a sourced `attendance_matrix` Fact inside `--plan-json` whenever an RFQ is issued, and blocks execution (`exit 3/4`) if even 1 measured item is unassigned or duplicated.
+- `generate_rfq_packages.py` requires `--schema-json` and a sourced `attendance_matrix` Fact inside `--plan-json` whenever an RFQ is issued, and stops with a `NEEDS_ENGINEER` question (exit `3`) if even 1 measured item is unassigned (`unassigned_measured_items`) or in two packages (`package_assignment[<id>]`), a package lists a row that is not priceable scope, or a procurement mode is unknown. The bill's own contradictions (stated amount vs amount column, unit families) are asked before any RFQ is written.
 
 === contractor/skills/commercial-closer/SKILL.md ===
 ---
@@ -917,13 +917,13 @@ Converts confirmed `Dry Cost` into final commercial `Selling Rates` and populate
 
 Read `references/commercial-closure-guide.md` first. Every input that moves the tender sum is a **Fact**: `{"value", "source"}` where the source is a tender document citation (`{"type":"document","file","locator"}`) or an Engineer confirmation (`{"type":"engineer","question","answer","confirmed_at"}`). A bare number is refused. There are no defaults: no S-curve shape, no retention release split, no OH&P base, no payment timing and no rounding rule is assumed.
 
-The script reads the Facts in a fixed order and, when one is missing or unsourced, stops with exit code `3` and a `NEEDS_ENGINEER` envelope whose `ask_now` is **one** question. Ask that question (in the Engineer's language, `--language ar|en`), record the answer as a Fact, and run again. Order of questions:
+The script reads every Fact and, when one is missing or unsourced, stops with exit code `3` and a `NEEDS_ENGINEER` envelope whose `ask_now` is **one** question, the decisive one first (each question carries `impact`: DECISIVE, MATERIAL or PRESENTATION; rounding is PRESENTATION). Ask that question (in the Engineer's language, `--language ar|en`), record the answer as a Fact, and run again. With `--client-boq` and `--schema-json`, the markup and contingency questions list the client bill's own percentage lines (a `%` unit, a percentage-of-base line, or a description stating a %) as cited options, so the Engineer sees where the bill carries them. Order of questions:
 
-1. `dry_cost_items` (table, cited to the Master Dry Cost Workbook), `duration_months`, `preliminaries` (table).
-2. `risk_contingency_pct` (+ `risk_base`, and whether risk is a cash outflow), `ohp_markup_pct` (+ `ohp_base`), `markup_spread_method` (+ `discipline_markup_weights`).
+1. DECISIVE: `risk_contingency_pct` (+ `risk_base`), `ohp_markup_pct` (+ `ohp_base`), `dry_cost_items` (table, cited to the Master Dry Cost Workbook), `percentage_extension_rule` for "%" lines.
+2. MATERIAL: `duration_months`, `preliminaries` (table), whether risk is a cash outflow, `markup_spread_method` (+ `discipline_markup_weights`).
 3. `cashflow_terms`: `progress_profile_pct` (one % per month, adding to exactly 100), `cost_payment_lag_months`, `advance_payment_pct` (+ base, month, recovery % and start), `retention_pct` (+ limit and `retention_release_schedule`), `payment_lag_months`, `annual_cost_of_capital_pct` (+ `interest_method`).
-4. `rate_rounding_decimals` / `rate_rounding_mode`, `amount_rounding_mode` (+ decimals), `rounding_drift_policy`.
-5. Per-item and conditional Facts only when the data needs them: a row's `row_kind` / `quantity` / `dry_unit_rate`, a provisional sum's `dry_amount`, `percentage_extension_rule` for "%" lines, `provisional_sums_in_cashflow`, `preliminaries_outflow_profile`, `advance_unrecovered_balance_treatment`.
+4. PRESENTATION: `rate_rounding_decimals` / `rate_rounding_mode`, `amount_rounding_mode` (+ decimals), `rounding_drift_policy`.
+5. Per-item and conditional Facts only when the data needs them: a row's `row_kind` / `quantity` / `dry_unit_rate`, a provisional sum's `dry_amount`, `provisional_sums_in_cashflow`, `preliminaries_outflow_profile`, `advance_unrecovered_balance_treatment`. Measured rows of the client bill with no dry-cost line, or a dry-cost table with no measured cost, are asked (exit `3`), never written back at `0`.
 
 ## Workflow
 
@@ -1095,7 +1095,9 @@ Builds a complete, formula-linked Main Contractor `Master_Dry_Cost_Workbook.xlsx
    - `material_net` and `wastage_pct` (covering cutting, laps/chairs, or bulking).
    - Labour: `labor_unit_rate`, or `gang_daily_cost` and `gang_daily_output` (output above zero).
    - `plant_unit_rate` and `specific_other_rate` (a confirmed `0` where there is none).
-   `SUBCONTRACT`, `PROVISIONAL_SUM` and `BUDGETARY_PLUG` lines need a sourced `unit_rate`. A blank component is never read as zero: the script stops with exit `3` and asks for that one component.
+   `SUBCONTRACT`, `PROVISIONAL_SUM` and `BUDGETARY_PLUG` lines need a sourced `unit_rate`; a provisional sum the bill states only as an amount carries a sourced `amount` instead (no quantity needed). A blank component is never read as zero: the script stops with exit `3` and asks for that one component.
+
+   Seeding from the graph: `scripts/export_dry_cost_seed.py --db .tender/tender_graph.db --out seed.json` carries only values that sit in a cell it can cite: bill quantities, rates and provisional-sum amounts cite their bill cell; a leveled subcontract rate cites the `Commercial_Leveling` cell the leveler wrote it to, and that cell is re-read and compared before the rate is carried. Anything else is left open with `rfi_flag: NOT_CARRIED: <reason>` and listed in `values_not_carried_untraceable` (for example a provisional sum stated as an amount for several units with no rate in the bill).
 
 3. **EITL Gate 2 - Zero-Blank Gate for Unquoted Items:**
    If any BOQ line still lacks a confirmed rate or card, present the exact list to the Engineer to assign an explicit `BUDGETARY_PLUG` rate (tagged visibly in red for commercial review) and confirm the pricing assumption text for open RFIs.

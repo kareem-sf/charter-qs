@@ -52,4 +52,4 @@ Adapts dynamically to any BOQ layout or language via Two-Pass Agentic Schema-Bin
 
 ## Gotchas
 
-- `generate_rfq_packages.py` requires `--schema-json` and a sourced `attendance_matrix` Fact inside `--plan-json` whenever an RFQ is issued, and blocks execution (`exit 3/4`) if even 1 measured item is unassigned or duplicated.
+- `generate_rfq_packages.py` requires `--schema-json` and a sourced `attendance_matrix` Fact inside `--plan-json` whenever an RFQ is issued, and stops with a `NEEDS_ENGINEER` question (exit `3`) if even 1 measured item is unassigned (`unassigned_measured_items`) or in two packages (`package_assignment[<id>]`), a package lists a row that is not priceable scope, or a procurement mode is unknown. The bill's own contradictions (stated amount vs amount column, unit families) are asked before any RFQ is written.

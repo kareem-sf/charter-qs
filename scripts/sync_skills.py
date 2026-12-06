@@ -24,6 +24,9 @@ SKILL_SHARED_MAP: dict[str, list[str]] = {
     "contractor/skills/commercial-closer": ["qs_graph_db.py", "qs_excel_engine.py", "qs_eitl.py"],
     "contractor/skills/xlsx": ["qs_excel_engine.py", "qs_eitl.py"],
     "contractor/skills/pdf": ["qs_excel_engine.py", "qs_pdf_vision.py", "qs_eitl.py"],
+    "contractor/skills/docx": ["qs_eitl.py"],
+    "contractor/skills/pptx": ["qs_eitl.py"],
+    "contractor/skills/company-branding": ["qs_eitl.py"],
     # Consultant / PQS (4 skills)
     "consultant/skills/cost-plan-nrm": ["qs_excel_engine.py", "qs_eitl.py"],
     "consultant/skills/pte-and-boq-auditor": ["qs_excel_engine.py", "qs_eitl.py"],

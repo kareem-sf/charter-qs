@@ -3,11 +3,19 @@
 # requires-python = ">=3.11"
 # dependencies = ["openpyxl>=3.1.2"]
 # ///
-"""Extract Returned Subcontractor RFQ `.xlsx` Workbooks & Detect Stealth Quote Tampering.
+"""Extract returned subcontractor RFQ workbooks and flag every change a bidder made to the issued RFQ.
 
-Reads returned subcontractor RFQ Excel files produced by `generate_rfq_packages.py`,
-compares `Description`, `Unit` and `Quantity` exactly against the baseline RFQ (any difference is flagged),
-extracts `Supply Rate + Install Rate` and `Proposed Brand`, and emits the quotes for `audit_and_level_bids.py`.
+Layout is read, never guessed:
+- An RFQ issued by `generate_rfq_packages.py` is recognised by its own definition (sheet `RFQ_BOQ_Pricing` whose
+  first header cell is `Master_BOQ_ID`, columns in the order the packager writes them).
+- Any other layout (a bidder's own template, a re-saved file, a client RFQ form) is read only through a declared
+  `--layout-json` entry for that file: sheet, first data row and the column of each field. A file whose layout is
+  neither declared nor the issued one stops with exit 3 and one question (which sheet / columns hold the pricing),
+  listing the workbook's sheets as options.
+
+Every returned quote is compared EXACTLY with the issued RFQ: description, unit, quantity, item code, rows deleted,
+rows added, rows hidden or un-hidden, hidden columns and hidden sheets holding numbers, and issued formulas the bidder
+typed over. Each difference is a flag with both cells cited (the leveler and the Engineer decide what it means).
 
 It never invents commercial facts: currency, FX, VAT basis, loadings and the plug rule are left for the Agent to
 cite from each quotation (or confirm with the Engineer) in the leveling config. A line whose rate cannot be read
@@ -25,132 +33,287 @@ from pathlib import Path
 from typing import Any
 
 import openpyxl
+from openpyxl.utils import column_index_from_string, get_column_letter
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+from qs_eitl import NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
 from qs_excel_engine import to_decimal as _to_decimal_config  # noqa: E402
 
+ISSUED_SHEET = "RFQ_BOQ_Pricing"
+ISSUED_FIRST_HEADER = "Master_BOQ_ID"
+# The column order `generate_rfq_packages.py` writes (a definition of the issued file, not a guess about others).
+ISSUED_LAYOUT = {
+    "sheet": ISSUED_SHEET, "header_row": 1, "first_data_row": 2,
+    "columns": {"master_boq_id": 1, "item_code": 2, "description": 3, "unit": 4, "quantity": 5, "supply_rate": 6,
+                "install_rate": 7, "combined_rate": 8, "amount": 9, "brand": 10},
+}
+FIELDS = ("master_boq_id", "item_code", "description", "unit", "quantity", "supply_rate", "install_rate",
+          "combined_rate", "amount", "brand")
 
-def to_decimal(val):  # noqa: F811
+
+def to_decimal(val: Any) -> Decimal | None:
     """Cell value from an external workbook. Numeric cells are exact; a number typed as text is parsed only when its
     decimal mark is unambiguous ("auto"): '1.250' or '1,250' returns None and is reported, never read as 1.25 or 1250."""
     return _to_decimal_config(val, None, "auto")
+
+
+def _col(v: Any) -> int:
+    if isinstance(v, int):
+        return v
+    s = str(v or "").strip()
+    return int(s) if s.isdigit() else (column_index_from_string(s.upper()) if s else 0)
+
+
+def _layout_question(path: Path, role: str, wb: Any) -> Question:
+    opts = []
+    for ws in wb.worksheets:
+        first = next((" | ".join(str(c) for c in row if c is not None)[:80]
+                      for row in ws.iter_rows(min_row=1, max_row=min(ws.max_row or 1, 30), values_only=True)
+                      if any(c is not None for c in row)), "")
+        opts.append({"value": ws.title, "label": f"{ws.sheet_state}; first filled row: {first}",
+                     "source": {"type": "document", "file": path.name, "locator": f"sheet '{ws.title}'"}})
+    return Question(
+        f"rfq_layout[{path.name}]",
+        f"The {role} '{path.name}' is not in the issued RFQ layout, so its pricing columns cannot be read without a "
+        "declaration (reading the wrong column would level the wrong prices).",
+        f"Which sheet of '{path.name}' holds the {role} pricing, and which columns hold the line key (Master BOQ ID or "
+        "item code), description, unit, quantity and rate(s)? (The Agent records it in --layout-json.)",
+        f"أي ورقة في '{path.name}' تحتوي التسعير، وما الأعمدة التي تحمل مفتاح البند (رقم البند) والوصف والوحدة والكمية "
+        "والسعر؟ (يسجلها الوكيل في --layout-json.)",
+        opts,
+        "DECISIVE",
+    )
+
+
+def _resolve_layout(path: Path, role: str, declared: dict[str, Any] | None, wb_f: Any) -> dict[str, Any]:
+    """The declared layout of this file, or the issued layout when the file is the issued format; else exit 3."""
+    if declared:
+        cols = {k: _col(v) for k, v in (declared.get("columns") or {}).items() if k in FIELDS and v}
+        sheet = declared.get("sheet")
+        missing = [k for k in ("description", "unit", "quantity") if not cols.get(k)]
+        if not cols.get("master_boq_id") and not cols.get("item_code"):
+            missing.append("master_boq_id or item_code")
+        if not any(cols.get(k) for k in ("supply_rate", "install_rate", "combined_rate")) and role != "issued RFQ":
+            missing.append("a rate column")
+        if sheet not in wb_f.sheetnames or not declared.get("first_data_row") or missing:
+            q = _layout_question(path, role, wb_f)
+            raise NeedsEngineer([{"field": q.field, "question": q.as_dict(),
+                                  "reason": f"'{q.field}' declaration is incomplete (sheet {sheet!r}, first_data_row "
+                                            f"{declared.get('first_data_row')!r}, missing {missing})"}])
+        return {"sheet": sheet, "first_data_row": int(declared["first_data_row"]),
+                "last_data_row": int(declared["last_data_row"]) if declared.get("last_data_row") else None,
+                "columns": cols, "declared": True}
+    if ISSUED_SHEET in wb_f.sheetnames and str(wb_f[ISSUED_SHEET].cell(1, 1).value or "").strip() == ISSUED_FIRST_HEADER:
+        return {**ISSUED_LAYOUT, "last_data_row": None, "declared": False}
+    q = _layout_question(path, role, wb_f)
+    raise NeedsEngineer([{"field": q.field, "question": q.as_dict(),
+                          "reason": f"'{q.field}' is not declared and the file is not in the issued RFQ layout"}])
+
+
+def _read_lines(layout: dict[str, Any], wb_v: Any, wb_f: Any) -> dict[str, Any]:
+    ws_v = wb_v[layout["sheet"]]
+    ws_f = wb_f[layout["sheet"]]
+    cols = layout["columns"]
+    last = layout.get("last_data_row") or ws_v.max_row
+    lines: list[dict[str, Any]] = []
+    for r in range(int(layout["first_data_row"]), last + 1):
+        def v(fld: str, _r: int = r) -> Any:
+            c = cols.get(fld)
+            return ws_v.cell(_r, c).value if c else None
+
+        def f(fld: str, _r: int = r) -> Any:
+            c = cols.get(fld)
+            return ws_f.cell(_r, c).value if c else None
+
+        mid = str(v("master_boq_id") or "").strip()
+        code = str(v("item_code") or "").strip()
+        key = mid or (code if not cols.get("master_boq_id") else "")
+        if not key:
+            continue
+        rd = ws_f.row_dimensions.get(r)
+        lines.append({
+            "row": r, "key": key, "master_boq_id": mid, "item_code": code,
+            "description": str(v("description") or "").strip(), "unit": str(v("unit") or "").strip(),
+            "quantity": to_decimal(v("quantity")),
+            "supply": v("supply_rate"), "install": v("install_rate"), "combined": v("combined_rate"),
+            "combined_formula": f("combined_rate"), "amount": v("amount"), "amount_formula": f("amount"),
+            "brand": str(v("brand") or "").strip(), "hidden": bool(rd and rd.hidden),
+        })
+    hidden_cols: list[int] = []
+    for key_c, dim in ws_f.column_dimensions.items():
+        if dim.hidden:
+            lo = int(dim.min or column_index_from_string(key_c))
+            hidden_cols.extend(range(lo, int(dim.max or lo) + 1))
+    hidden_col_numbers = []
+    for c in sorted(set(hidden_cols)):
+        for r in range(1, (ws_v.max_row or 0) + 1):
+            val = ws_v.cell(r, c).value
+            if isinstance(val, (int, float)) and not isinstance(val, bool) and val != 0:
+                hidden_col_numbers.append(f"{layout['sheet']}!{get_column_letter(c)}{r}={val}")
+    hidden_sheets = []
+    for ws in wb_v.worksheets:
+        if ws.sheet_state != "visible":
+            nums = sum(1 for row in ws.iter_rows(values_only=True) for x in row
+                       if isinstance(x, (int, float)) and not isinstance(x, bool) and x != 0)
+            hidden_sheets.append({"sheet": ws.title, "state": ws.sheet_state, "non_zero_numbers": nums})
+    return {"lines": lines, "hidden_column_numbers": hidden_col_numbers, "hidden_sheets": hidden_sheets}
 
 
 def extract_quotes(
     master_rfq_xlsx: Path,
     vendor_files: list[tuple[str, Path]],
     package_code: str,
+    layouts: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    layouts = layouts or {}
     wb_m = openpyxl.load_workbook(str(master_rfq_xlsx), data_only=True)
-    if "RFQ_BOQ_Pricing" not in wb_m.sheetnames:
-        print(f"[FAIL] Baseline RFQ '{master_rfq_xlsx.name}' missing 'RFQ_BOQ_Pricing' sheet.", file=sys.stderr)
-        sys.exit(2)
-    ws_m = wb_m["RFQ_BOQ_Pricing"]
+    wb_mf = openpyxl.load_workbook(str(master_rfq_xlsx), data_only=False)
+    try:
+        base_layout = _resolve_layout(master_rfq_xlsx, "issued RFQ", layouts.get(master_rfq_xlsx.name), wb_mf)
+        base = _read_lines(base_layout, wb_m, wb_mf)
+    finally:
+        wb_m.close()
+        wb_mf.close()
 
     boq_items: list[dict[str, Any]] = []
-    baseline_by_id: dict[str, dict[str, Any]] = {}
+    baseline_by_key: dict[str, dict[str, Any]] = {}
     lines_without_quantity: list[str] = []
-    for r in range(2, ws_m.max_row + 1):
-        mid = str(ws_m.cell(r, 1).value or "").strip()
-        if not mid:
+    for ln in base["lines"]:
+        baseline_by_key[ln["key"]] = ln
+        if ln["quantity"] is None:
+            lines_without_quantity.append(ln["key"])  # rate-only line: reported, cannot be levelled on a total
             continue
-        code = str(ws_m.cell(r, 2).value or "").strip()
-        desc = str(ws_m.cell(r, 3).value or "").strip()
-        unit = str(ws_m.cell(r, 4).value or "").strip()
-        qty = to_decimal(ws_m.cell(r, 5).value)
-        if qty is None:
-            lines_without_quantity.append(mid)  # rate-only line: reported, cannot be levelled on a total
-            continue
-        item_d = {
-            "master_boq_id": mid,
-            "item_code": code,
-            "description": desc,
-            "unit": unit,
-            "quantity": str(qty),
-        }
-        boq_items.append(item_d)
-        baseline_by_id[mid] = item_d
-    wb_m.close()
+        boq_items.append({"master_boq_id": ln["key"], "item_code": ln["item_code"], "description": ln["description"],
+                          "unit": ln["unit"], "quantity": str(ln["quantity"])})
 
     bidders: list[dict[str, Any]] = []
-    stealth_tampering_log: list[dict[str, Any]] = []
+    log: list[dict[str, Any]] = []
+    b_sheet = base_layout["sheet"]
+    b_cols = base_layout["columns"]
+
+    def bcell(fld: str, row: int) -> str:
+        c = b_cols.get(fld)
+        return f"{master_rfq_xlsx.name} {b_sheet}!{get_column_letter(c)}{row}" if c else f"{master_rfq_xlsx.name} {b_sheet}!R{row}"
 
     for v_name, v_path in vendor_files:
-        wb_v = openpyxl.load_workbook(str(v_path), data_only=True)
         wb_vf = openpyxl.load_workbook(str(v_path), data_only=False)
-        ws_v = wb_v["RFQ_BOQ_Pricing"] if "RFQ_BOQ_Pricing" in wb_v.sheetnames else wb_v.active
-        ws_vf = wb_vf[ws_v.title]
+        wb_v = openpyxl.load_workbook(str(v_path), data_only=True)
+        try:
+            v_layout = _resolve_layout(v_path, f"returned quote of {v_name}",
+                                       layouts.get(v_path.name) or layouts.get(v_name), wb_vf)
+            got = _read_lines(v_layout, wb_v, wb_vf)
+        finally:
+            wb_v.close()
+            wb_vf.close()
+        v_sheet, v_cols = v_layout["sheet"], v_layout["columns"]
 
-        quoted_items: list[dict[str, Any]] = []
-        for r in range(2, ws_v.max_row + 1):
-            mid = str(ws_v.cell(r, 1).value or "").strip()
-            if mid not in baseline_by_id:
+        def vcell(fld: str, row: int, _s: str = v_sheet, _c: dict[str, int] = v_cols, _p: Path = v_path) -> str:
+            c = _c.get(fld)
+            return f"{_p.name} {_s}!{get_column_letter(c)}{row}" if c else f"{_p.name} {_s}!R{row}"
+
+        def alert(kind: str, key: str, _v: str = v_name, **kw: Any) -> None:
+            log.append({"bidder": _v, "master_boq_id": key, "type": kind, **kw})
+
+        by_key: dict[str, dict[str, Any]] = {}
+        for ln in got["lines"]:
+            if ln["key"] in by_key:
+                alert("ROW_DUPLICATED", ln["key"], vendor_cells=[vcell("description", by_key[ln["key"]]["row"]),
+                                                                  vcell("description", ln["row"])])
                 continue
-            base = baseline_by_id[mid]
-            v_desc = str(ws_v.cell(r, 3).value or "").strip()
-            v_unit = str(ws_v.cell(r, 4).value or "").strip()
-            v_qty = to_decimal(ws_v.cell(r, 5).value)
-            sup_r = to_decimal(ws_v.cell(r, 6).value)
-            ins_r = to_decimal(ws_v.cell(r, 7).value)
-            comb_r = to_decimal(ws_v.cell(r, 8).value)
-            prt_amt = to_decimal(ws_v.cell(r, 9).value)
-            brand = str(ws_v.cell(r, 10).value or "").strip()
-
+            by_key[ln["key"]] = ln
+        for key, b in baseline_by_key.items():
+            if key not in by_key:
+                alert("ROW_DELETED", key, baseline_cell=bcell("description", b["row"]),
+                      detail="The issued line is missing from the returned quote.")
+        quoted_items: list[dict[str, Any]] = []
+        for key, ln in by_key.items():
+            b = baseline_by_key.get(key)
+            if b is None:
+                alert("ROW_ADDED", key, vendor_cell=vcell("description", ln["row"]),
+                      detail=f"Line not in the issued RFQ: {ln['description'][:80]!r}")
+                continue
             # Exact comparisons; they only flag (the Engineer decides what a difference means).
-            if v_unit != base["unit"]:
-                stealth_tampering_log.append({"bidder": v_name, "master_boq_id": mid, "type": "UNIT_TAMPERED", "baseline": base["unit"], "vendor": v_unit})
-            if v_desc != base["description"]:
-                stealth_tampering_log.append({"bidder": v_name, "master_boq_id": mid, "type": "DESCRIPTION_TAMPERED"})
-            if v_qty is None or v_qty != Decimal(base["quantity"]):
-                stealth_tampering_log.append({"bidder": v_name, "master_boq_id": mid, "type": "QTY_TAMPERED", "baseline": base["quantity"], "vendor": None if v_qty is None else str(v_qty)})
+            if ln["unit"] != b["unit"]:
+                alert("UNIT_TAMPERED", key, baseline=b["unit"], vendor=ln["unit"],
+                      baseline_cell=bcell("unit", b["row"]), vendor_cell=vcell("unit", ln["row"]))
+            if ln["description"] != b["description"]:
+                alert("DESCRIPTION_TAMPERED", key, baseline=b["description"], vendor=ln["description"],
+                      baseline_cell=bcell("description", b["row"]), vendor_cell=vcell("description", ln["row"]),
+                      whitespace_only=" ".join(ln["description"].split()) == " ".join(b["description"].split()))
+            if b["quantity"] is not None and (ln["quantity"] is None or ln["quantity"] != b["quantity"]):
+                alert("QTY_TAMPERED", key, baseline=str(b["quantity"]),
+                      vendor=None if ln["quantity"] is None else str(ln["quantity"]),
+                      baseline_cell=bcell("quantity", b["row"]), vendor_cell=vcell("quantity", ln["row"]))
+            if b["item_code"] and v_cols.get("item_code") and ln["item_code"] != b["item_code"]:
+                alert("ITEM_CODE_CHANGED", key, baseline=b["item_code"], vendor=ln["item_code"],
+                      baseline_cell=bcell("item_code", b["row"]), vendor_cell=vcell("item_code", ln["row"]))
+            if ln["hidden"] != b["hidden"]:
+                alert("ROW_HIDDEN_IN_QUOTE" if ln["hidden"] else "ROW_UNHIDDEN_IN_QUOTE", key,
+                      vendor_cell=vcell("description", ln["row"]), baseline_cell=bcell("description", b["row"]))
+            if isinstance(b["amount_formula"], str) and b["amount_formula"].startswith("=") and not (
+                    isinstance(ln["amount_formula"], str) and ln["amount_formula"].startswith("=")) \
+                    and ln["amount"] is not None:
+                alert("ISSUED_FORMULA_OVERTYPED", key, baseline=b["amount_formula"], vendor=ln["amount"],
+                      vendor_cell=vcell("amount", ln["row"]))
 
-            # Column H is the issued `=F+G` formula; only a value the vendor typed over it is a quoted rate.
-            comb_formula = ws_vf.cell(r, 8).value
-            comb_typed = not (isinstance(comb_formula, str) and comb_formula.startswith("="))
-            raw_cell = ws_v.cell(r, 8).value if (sup_r is None and ins_r is None and comb_typed) else None
+            sup_r, ins_r = to_decimal(ln["supply"]), to_decimal(ln["install"])
+            comb_r = to_decimal(ln["combined"])
+            comb_typed = not (isinstance(ln["combined_formula"], str) and ln["combined_formula"].startswith("="))
+            raw_cell = ln["combined"] if (sup_r is None and ins_r is None and comb_typed) else None
             raw_rate: Decimal | str | None = None
             flags: list[str] = []
             if sup_r is not None and ins_r is not None:
                 raw_rate = sup_r + ins_r
             elif sup_r is not None or ins_r is not None:
-                flags.append("SUPPLY_RATE_BLANK" if sup_r is None else "INSTALL_RATE_BLANK")
+                if v_cols.get("supply_rate") and v_cols.get("install_rate"):
+                    flags.append("SUPPLY_RATE_BLANK" if sup_r is None else "INSTALL_RATE_BLANK")
+                else:
+                    raw_rate = sup_r if sup_r is not None else ins_r  # the declared layout has one rate column
             elif comb_typed and comb_r is not None:
                 raw_rate = comb_r
             elif raw_cell not in (None, ""):
                 raw_rate = str(raw_cell)  # text such as "Incl." / "N/A": the leveler asks what it means
-            texts = [str(ws_v.cell(r, c).value).strip() for c in (6, 7)
-                     if isinstance(ws_v.cell(r, c).value, str) and str(ws_v.cell(r, c).value).strip()
-                     and to_decimal(ws_v.cell(r, c).value) is None]
+            texts = [str(x).strip() for x in (ln["supply"], ln["install"])
+                     if isinstance(x, str) and x.strip() and to_decimal(x) is None]
             if texts:
                 # "Incl." typed in the supply or install column: the leveler asks for the rate, never reads it as 0
                 raw_rate = None
                 flags = [f"NON_NUMERIC_RATE_TEXT: {' | '.join(texts)}"]
             if isinstance(raw_rate, Decimal) and raw_rate == 0:
                 flags.append("ZERO_RATE")
-
+            prt_amt = to_decimal(ln["amount"])
             item = {
-                "master_boq_id": mid,
-                "quoted_unit": v_unit,
-                "quoted_qty": None if v_qty is None else str(v_qty),
+                "master_boq_id": key,
+                "quoted_item_code": ln["item_code"],
+                "quoted_description": ln["description"],
+                "quoted_unit": ln["unit"],
+                "quoted_qty": None if ln["quantity"] is None else str(ln["quantity"]),
                 "raw_rate": None if raw_rate is None else str(raw_rate),
                 "supply_rate": None if sup_r is None else str(sup_r),
                 "install_rate": None if ins_r is None else str(ins_r),
                 "printed_amount": None if prt_amt is None else str(prt_amt),
-                "printed_amount_is_formula": isinstance(ws_vf.cell(r, 9).value, str) and str(ws_vf.cell(r, 9).value).startswith("="),
-                "proposed_brand": brand,
+                "printed_amount_is_formula": isinstance(ln["amount_formula"], str) and ln["amount_formula"].startswith("="),
+                "proposed_brand": ln["brand"],
+                "source_cell": vcell("description", ln["row"]),
+                "hidden_row": ln["hidden"],
             }
             if flags:
                 item["extraction_flags"] = flags
             quoted_items.append(item)
-        wb_v.close()
-        wb_vf.close()
+        for cell in got["hidden_column_numbers"]:
+            alert("HIDDEN_COLUMN_WITH_NUMBERS", "", vendor_cell=f"{v_path.name} {cell}")
+        for hs in got["hidden_sheets"]:
+            if hs["non_zero_numbers"]:
+                alert("HIDDEN_SHEET_WITH_NUMBERS", "", vendor_cell=f"{v_path.name} sheet '{hs['sheet']}' ({hs['state']})",
+                      detail=f"{hs['non_zero_numbers']} non-zero numbers")
 
         # currency / fx_to_base / prices_include_vat / loadings are Facts the Agent cites from this quotation.
         bidders.append({
             "name": v_name,
             "source_file": v_path.name,
+            "layout": {"sheet": v_sheet, "declared": v_layout["declared"]},
             "quoted_items": quoted_items,
         })
 
@@ -158,17 +321,21 @@ def extract_quotes(
         "package_code": package_code,
         "boq_items": boq_items,
         "bidders": bidders,
-        "stealth_rfq_tampering_alerts": stealth_tampering_log,
+        "stealth_rfq_tampering_alerts": log,
         "lines_without_quantity_not_levelled": lines_without_quantity,
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extract returned subcontractor RFQ .xlsx files into leveling JSON.")
-    parser.add_argument("--baseline-rfq", required=True, help="Original unpriced RFQ .xlsx issued by boq-packager")
+    parser.add_argument("--baseline-rfq", required=True, help="RFQ .xlsx as issued (from boq-packager or the client)")
     parser.add_argument("--vendor", action="append", required=True, help="VendorName=path/to/returned_rfq.xlsx (repeatable)")
     parser.add_argument("--package-code", required=True)
     parser.add_argument("--out-json", required=True)
+    parser.add_argument("--layout-json", help="Declared layout per file name (or vendor name): sheet, first_data_row, "
+                                              "columns {master_boq_id|item_code, description, unit, quantity, "
+                                              "supply_rate, install_rate, combined_rate, amount, brand}")
+    parser.add_argument("--language", choices=["en", "ar"], help="Engineer's language for the NEEDS_ENGINEER envelope")
     args = parser.parse_args()
 
     v_list: list[tuple[str, Path]] = []
@@ -178,12 +345,20 @@ def main() -> None:
             sys.exit(2)
         nm, p_s = v_arg.split("=", 1)
         v_list.append((nm.strip(), Path(p_s.strip())))
+    layouts = json.loads(Path(args.layout_json).read_text(encoding="utf-8-sig")) if args.layout_json else {}
 
-    payload = extract_quotes(Path(args.baseline_rfq), v_list, args.package_code)
+    try:
+        payload = extract_quotes(Path(args.baseline_rfq), v_list, args.package_code, layouts)
+    except NeedsEngineer as err:
+        emit_needs_engineer(err, language=args.language)
     out_p = Path(args.out_json)
     out_p.parent.mkdir(parents=True, exist_ok=True)
     out_p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps({"status": "ok", "leveling_json": str(out_p), "vendors_parsed": len(v_list), "tampering_alerts": len(payload["stealth_rfq_tampering_alerts"])}, indent=2))
+    alerts = payload["stealth_rfq_tampering_alerts"]
+    print(json.dumps({"status": "ok", "leveling_json": str(out_p), "vendors_parsed": len(v_list),
+                      "tampering_alerts": len(alerts),
+                      "alerts_by_type": {t: sum(1 for a in alerts if a["type"] == t) for t in sorted({a["type"] for a in alerts})}},
+                     indent=2))
 
 
 if __name__ == "__main__":

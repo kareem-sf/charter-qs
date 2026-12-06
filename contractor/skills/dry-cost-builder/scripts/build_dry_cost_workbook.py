@@ -57,7 +57,7 @@ def _component(item: dict[str, Any], key: str, fb: FactBook, why: str, en: str, 
     """A rate component as a Fact, or a bare value covered by the line's own `rate_card_source`."""
     mid = str(item.get("master_boq_id"))
     field = f"boq_cost_items[{mid}].{key}"
-    q = Question(field, why, en, ar, [])
+    q = Question(field, why, en, ar, [], "MATERIAL")
     raw = item.get(key)
     if isinstance(raw, dict) and "value" in raw:
         val = FactBook({key: raw}).get(key, q, kind="decimal", minimum=Decimal("0"))
@@ -89,17 +89,28 @@ def _price_items(items: list[dict[str, Any]], fb: FactBook) -> list[dict[str, An
         if route not in ROUTES:
             fb._miss(Question(f"boq_cost_items[{mid}].cost_route", "Decides how the line is priced.",  # noqa: SLF001
                               f"How is line {mid} priced?", f"كيف يُسعّر البند {mid}؟",
-                              [{"value": r} for r in ROUTES]), f"must be one of {list(ROUTES)} ({route!r})", None)
+                              [{"value": r} for r in ROUTES], "MATERIAL"), f"must be one of {list(ROUTES)} ({route!r})", None)
             continue
         qty = to_decimal(item.get("quantity"))
-        if qty is None:
+        # A provisional sum the bill states only as an amount is carried as that amount (quantity not needed).
+        ps_amount_only = route == "PROVISIONAL_SUM" and item.get("amount") is not None and item.get("unit_rate") is None
+        if qty is None and not ps_amount_only:
             fb._miss(Question(f"boq_cost_items[{mid}].quantity", "A line's cost is quantity x rate.",  # noqa: SLF001
-                              f"What is the BOQ quantity of line {mid}?", f"ما كمية البند {mid} في المقايسة؟"),
-                     "is blank", None)
-        if not str(item.get("unit") or "").strip():
+                              f"What is the BOQ quantity of line {mid}?", f"ما كمية البند {mid} في المقايسة؟", [],
+                              "MATERIAL"), "is blank", None)
+        if not str(item.get("unit") or "").strip() and not ps_amount_only:
             fb._miss(Question(f"boq_cost_items[{mid}].unit", "The rate is per this unit.",  # noqa: SLF001
-                              f"What is the BOQ unit of line {mid}?", f"ما وحدة البند {mid} في المقايسة؟"), "is blank", None)
+                              f"What is the BOQ unit of line {mid}?", f"ما وحدة البند {mid} في المقايسة؟", [],
+                              "MATERIAL"), "is blank", None)
         comp: dict[str, Decimal | None] = {}
+        amount = None
+        if ps_amount_only:
+            amount = _component(item, "amount", fb, "Provisional sum amount stated in the bill.",
+                                f"What amount does the bill state for provisional sum {mid}?",
+                                f"ما المبلغ المذكور في المقايسة للمبلغ الاحتياطي {mid}؟")
+            priced.append({"item": item, "mid": mid, "route": route, "qty": qty, "rate": None, "comp": comp,
+                           "amount": amount})
+            continue
         if route == "FIRST_PRINCIPLES":
             comp["material_net"] = _component(item, "material_net", fb, "Material cost per BOQ unit before waste.",
                                               f"What net material rate applies to {mid} (cite the supplier quote)?",
@@ -115,7 +126,8 @@ def _price_items(items: list[dict[str, Any]], fb: FactBook) -> list[dict[str, An
                 if g_out is not None and g_out == 0:
                     fb._miss(Question(f"boq_cost_items[{mid}].gang_daily_output", "Output per day divides the gang cost.",  # noqa: SLF001
                                       f"Gang output for {mid} is 0; what is the real daily output?",
-                                      f"إنتاجية الفرقة للبند {mid} صفر؛ ما الإنتاجية الفعلية؟"), "must be > 0", None)
+                                      f"إنتاجية الفرقة للبند {mid} صفر؛ ما الإنتاجية الفعلية؟", [], "MATERIAL"),
+                             "must be > 0", None)
                     g_out = None
                 comp["labour"] = None if g_cost is None or g_out is None else g_cost / g_out
             else:
@@ -136,7 +148,7 @@ def _price_items(items: list[dict[str, Any]], fb: FactBook) -> list[dict[str, An
             rate = _component(item, key, fb, f"{route} rate per BOQ unit.",
                               f"What {route.lower().replace('_', ' ')} rate applies to {mid} (cite the leveled bid / tender)?",
                               f"ما السعر ({route}) للبند {mid} (اذكر المصدر)؟")
-        priced.append({"item": item, "mid": mid, "route": route, "qty": qty, "rate": rate, "comp": comp})
+        priced.append({"item": item, "mid": mid, "route": route, "qty": qty, "rate": rate, "comp": comp, "amount": None})
     return priced
 
 
@@ -153,7 +165,7 @@ def build_dry_cost(
     if cfg.get("pareto_cutoff_pct") is not None:
         pareto_cut = fb.get("pareto_cutoff_pct", Question(
             "pareto_cutoff_pct", "Where the cost-driver list is cut.", "At what cumulative % is the Pareto list cut?",
-            "عند أي نسبة تراكمية تُقطع قائمة باريتو؟", []), kind="percent")
+            "عند أي نسبة تراكمية تُقطع قائمة باريتو؟", [], "PRESENTATION"), kind="percent")
     priced = _price_items(items, fb)
     fb.require_complete()
 
@@ -245,13 +257,16 @@ def build_dry_cost(
 
     for idx, pr in enumerate(priced, start=2):
         item, mid, route, qty_dec, py_rate = pr["item"], pr["mid"], pr["route"], pr["qty"], pr["rate"]
-        if route == "FIRST_PRINCIPLES":
+        if pr.get("amount") is not None:
+            rate_cell_val = None
+            rate_font = FONT_INPUT
+        elif route == "FIRST_PRINCIPLES":
             rate_cell_val: Any = f"=Rate_Analysis_Cards!I{card_row_map[mid]}"
             rate_font = FONT_LINK
         else:
             rate_cell_val = float(py_rate)
             rate_font = FONT_INPUT
-        py_tot = qty_dec * py_rate
+        py_tot = pr["amount"] if pr.get("amount") is not None else qty_dec * py_rate
         grand_dec += py_tot
         route_totals[route] += py_tot
         computed_item_totals.append(
@@ -260,7 +275,7 @@ def build_dry_cost(
                 "item_code": item.get("item_code", ""),
                 "description": item.get("description", ""),
                 "cost_route": route,
-                "unit_rate": str(py_rate),
+                "unit_rate": None if py_rate is None else str(py_rate),
                 "total_dry_cost": str(py_tot),
             }
         )
@@ -272,10 +287,10 @@ def build_dry_cost(
                 item.get("item_code", ""),
                 item.get("description", ""),
                 route,
-                item["unit"],
-                float(qty_dec),
+                item.get("unit") or "",
+                None if qty_dec is None else float(qty_dec),
                 rate_cell_val,
-                f"=G{idx}*H{idx}",
+                float(py_tot) if pr.get("amount") is not None else f"=G{idx}*H{idx}",
                 item.get("rfi_flag", ""),
             ]
         )

@@ -162,14 +162,32 @@ def main() -> None:
     v_p = sub.add_parser("validate")
     v_p.add_argument("--docx", required=True)
 
+    b_p.add_argument("--language", choices=["en", "ar"], help="Engineer's language for the NEEDS_ENGINEER envelope")
     args = parser.parse_args()
     if args.cmd == "build":
         res = build_from_json(Path(args.spec_json), Path(args.out))
     else:
         res = validate_docx_ooxml(Path(args.docx))
+    if res["status"] == "needs_engineer":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from qs_eitl import NeedsEngineer, Question, emit_needs_engineer
+
+        asks = {
+            "title": ("The document title is printed on the deliverable; it is never invented.",
+                      "What is the title of this document as the company issues it?",
+                      "ما عنوان هذه الوثيقة كما تصدرها الشركة؟"),
+            "author": ("Tracked changes carry the name of the party proposing them; it is never invented.",
+                       "Under which company name are these tracked changes proposed?",
+                       "باسم أي شركة تُقترح هذه التعديلات المتتبعة؟"),
+        }
+        emit_needs_engineer(NeedsEngineer([
+            {"field": k, "reason": f"'{k}' is not in the spec",
+             "question": Question(k, *asks[k], [], "PRESENTATION").as_dict()} for k in res["missing"]]),
+            language=getattr(args, "language", None))
     print(json.dumps(res, ensure_ascii=False, indent=2))
     if res["status"] != "ok":
-        sys.exit(3)
+        # A broken spec or a file that is not valid OOXML: an input error, not a decision.
+        sys.exit(2)
 
 
 if __name__ == "__main__":
