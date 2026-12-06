@@ -156,7 +156,7 @@ BILL_CONTRACT = {"pricing": {
     "total_cells": [{"sheet_name": "Bill 3", "cell": "F7"}]}}
 
 
-def test_quotation_vat_inclusive_lump_sum_ps_and_percentage_reconcile(tmp_path: Path) -> None:
+def test_quotation_vat_inclusive_lump_sum_ps_and_percentage_reconcile(tmp_path: Path, recalc_status: str) -> None:
     rfq = _bill_wb(tmp_path / "bill.xlsx")
     contract = _json(tmp_path, "c.json", BILL_CONTRACT)
     aud = json.loads(_cli(AUDIT, ["--rfq", str(rfq), "--schema-json", str(contract)]).stdout)
@@ -177,7 +177,7 @@ def test_quotation_vat_inclusive_lump_sum_ps_and_percentage_reconcile(tmp_path: 
     pct = c2(Decimal("250000") * Decimal("0.125"))
     expected = mob + cable + Decimal("250000.00") + pct
     assert res["total_quotation_incl_tax"] == str(expected)
-    assert res["formula_verification"]["status"] == "ok"
+    assert res["formula_verification"]["status"] == recalc_status
     assert [str(r).split(" ")[0] for r in res["rate_only_items_priced_not_extended"]] == ["3.03"]
     ws = openpyxl.load_workbook(out)["Bill 3"]
     assert ws["F7"].value == "=SUM(F2:F6)" and ws["E5"].value == 250000
@@ -231,7 +231,7 @@ PAY_CFG = {
 }
 
 
-def test_payment_application_matches_hand_valuation_and_libreoffice(tmp_path: Path) -> None:
+def test_payment_application_matches_hand_valuation_and_libreoffice(tmp_path: Path, recalc_status: str) -> None:
     out = tmp_path / "pa.xlsx"
     res = json.loads(_cli(PAY, ["--config-json", str(_json(tmp_path, "pa.json", PAY_CFG)), "--out", str(out)]).stdout)
     t = res["totals"]
@@ -252,7 +252,7 @@ def test_payment_application_matches_hand_valuation_and_libreoffice(tmp_path: Pa
     assert res["exposure"]["unagreed_variations_not_applied"] == "9000.00"
     assert res["exposure"]["disputed_contra_charges_not_deducted"] == "7000.00"
     assert res["warnings"], "over-measure of line 3 (12 of 10) must be flagged"
-    assert res["formula_verification"]["status"] == "ok"
+    assert res["formula_verification"]["status"] == recalc_status
 
 
 @pytest.mark.parametrize("drop", ["vat_pct", "previously_certified_net", "include_variation_statuses"])

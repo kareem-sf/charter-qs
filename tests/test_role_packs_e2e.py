@@ -199,7 +199,7 @@ SUB_SCHEMA = {
 }
 
 
-def test_subcontractor_audit_and_markup_vs_gross_margin(tmp_path: Path) -> None:
+def test_subcontractor_audit_and_markup_vs_gross_margin(tmp_path: Path, recalc_status: str) -> None:
     rfq = _rfq_workbook(tmp_path / "RFQ_WP07.xlsx")
     # A non-native layout without an agent schema must stop (Two-Pass: probe, then contract).
     _cli(SUB_AUDIT, ["--rfq", str(rfq)], 4)
@@ -227,7 +227,7 @@ def test_subcontractor_audit_and_markup_vs_gross_margin(tmp_path: Path) -> None:
     assert gm20["total_quotation_excl_tax"] == mu25["total_quotation_excl_tax"] == "1250.00"
     assert mu20["total_quotation_excl_tax"] == "1200.00"
     assert gm20["pricing_basis"].startswith("GROSS_MARGIN") and mu25["pricing_basis"].startswith("MARKUP")
-    assert gm20["formula_verification"]["status"] == "ok"
+    assert gm20["formula_verification"]["status"] == recalc_status
     ws = openpyxl.load_workbook(tmp_path / "gm20.xlsx")["RFQ_BOQ_Pricing"]
     assert (ws["F2"].value, ws["G2"].value, ws["J2"].value) == (100.0, 25.0, "Gyproc")
 

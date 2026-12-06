@@ -105,7 +105,7 @@ def test_cpm_engine_refuses_missing_scheduling_options_and_loops(tmp_path: Path)
         cpm.schedule(loop)
 
 
-def test_tia_fragnet_delay_and_float_absorption(tmp_path: Path) -> None:
+def test_tia_fragnet_delay_and_float_absorption(tmp_path: Path, recalc_status: str) -> None:
     xer = _xer(tmp_path / "p.xer")
     probe = json.loads(_cli(TIA, ["--xer", str(xer), "--probe"]).stdout)
     assert probe["p6_reproduction"]["mismatched_values"] == 0
@@ -125,7 +125,7 @@ def test_tia_fragnet_delay_and_float_absorption(tmp_path: Path) -> None:
     # X2 (24 h) sits on F's 40 h of float: absorbed.
     assert by["Individual: EV2"]["delay_working_days"] == "0.00"
     assert by["Cumulative: all fragnets"]["key_early_finish"] == "2026-01-14 17:00"
-    assert res["formula_verification"]["status"] == "ok"
+    assert res["formula_verification"]["status"] == recalc_status
     bad = dict(contract, fragnets=[dict(contract["fragnets"][0], citation="")])
     _cli(TIA, ["--xer", str(xer), "--contract-json", str(_json(tmp_path, "bad.json", bad))], 3)
 
@@ -147,7 +147,7 @@ def _inp(v: str) -> dict:
     return {"value": v, "citation": "[home_office_overhead.pdf - Page 6]"}
 
 
-def test_quantum_reproduces_cmaa_printed_eichleay_and_hudson(tmp_path: Path) -> None:
+def test_quantum_reproduces_cmaa_printed_eichleay_and_hudson(tmp_path: Path, recalc_status: str) -> None:
     cfg = {"currency": "USD", "methods": [
         {"method": "Eichleay", "inputs": {"cb": _inp("76866128"), "tb": _inp("381095333"), "oh": _inp("28918417"),
                                           "days": _inp("655"), "delay": _inp("235")},
@@ -164,7 +164,7 @@ def test_quantum_reproduces_cmaa_printed_eichleay_and_hudson(tmp_path: Path) -> 
     by = {m["method"]: m for m in res["methods"]}
     assert (by["Eichleay"]["steps"]["alloc"], by["Eichleay"]["steps"]["daily"], by["Eichleay"]["result"]) == ("5832787", "8905", "2092675")
     assert (by["Hudson"]["steps"]["daily"], by["Hudson"]["result"]) == ("13137", "3087195")
-    assert res["formula_verification"]["status"] == "ok"
+    assert res["formula_verification"]["status"] == recalc_status
 
 
 @pytest.mark.parametrize("mutate", ["uncited", "unknown_ref", "div_zero"])
@@ -180,7 +180,7 @@ def test_quantum_gates(tmp_path: Path, mutate: str) -> None:
 # --------------------------------------------------------------------------------------------
 # Notices and time bars
 # --------------------------------------------------------------------------------------------
-def test_notice_register_calendar_and_working_day_deadlines(tmp_path: Path) -> None:
+def test_notice_register_calendar_and_working_day_deadlines(tmp_path: Path, recalc_status: str) -> None:
     cfg = {
         "as_of_date": "2026-02-01",
         "calendars": {"SUN_THU": {"weekend_isoweekdays": [5, 6], "holidays": ["2026-01-20"], "citation": "[Particular Conditions 1.1]"}},
@@ -201,7 +201,7 @@ def test_notice_register_calendar_and_working_day_deadlines(tmp_path: Path) -> N
     assert rows[("E1", "N2")]["deadline"] == "2026-01-25" and rows[("E1", "N2")]["status"] == "OVERDUE"
     assert (rows[("E2", "N1")]["deadline"], rows[("E2", "N1")]["days_remaining"]) == ("2026-02-22", 21)
     assert res["time_barred"] == ["E1 / N1"]
-    assert res["formula_verification"]["status"] == "ok"
+    assert res["formula_verification"]["status"] == recalc_status
     nodays = json.loads(json.dumps(cfg))
     nodays["rules"][0].pop("period")
     _cli(NOTICE, ["--config-json", str(_json(tmp_path, "bad.json", nodays)), "--out", str(tmp_path / "b.xlsx")], 3)
