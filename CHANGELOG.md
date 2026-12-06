@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Added
+- **Agentic real-project evaluation** (`evals/agentic/`): agents run the skills on real, published tender documents and grade every figure against oracles outside CharterQS (printed totals, LibreOffice, IfcOpenShell, MPXJ, independent recomputation), with ratcheting tiers T1 to T5+. Each agent records its corpus with source URL and SHA-256; raw third-party files are never committed.
+- **Consultant / PQS** (4 -> 6): `interim-valuation-certifier` (IPC with retention limit, advance recovery, materials on site, applied-vs-certified register) and `variation-and-final-account`.
+- **Client / Employer** (3 -> 5): `change-control-board` (delegated authority, contingency drawdown, growth cap, split changes) and `drawdown-and-retention-ledger`.
+- **Subcontractor** (3 -> 5): `subcontract-terms-risk-review` and `subcontract-payment-application`.
+- **Claims & Disputes role pack** (new, 4 skills): `claims-router`, `delay-analysis-tia` (P6 time impact analysis, CPM verified against P6 stored dates), `delay-quantum`, `notice-time-bar-tracker`.
+- **New identity** (`brand/`): datum-target mark and bilingual lockups, design tokens with role colours, WCAG 2.2-checked palette (150/150 pairs), colour-blind-safe chart palette, restyled offline `tender-map.html` (light/dark, Arabic RTL, 0 axe violations), README rewrite, `BRAND.md` and `OUTPUTS.md`.
+- **Excel / PDF engine**: legacy `.xls` through read-only LibreOffice conversion; `word_rows` / `table_settings` for column-ruled PDF Schedules of Quantities; `row_semantics` keys for heading, provisional-sum and percentage rows.
+- `scripts/build_llms_full.py` regenerates `llms-full.txt` and gates drift in CI.
+
+### Changed
+- Skill counts, role lists and installer/release role packs are discovered from `marketplace.json` and the `SKILL.md` files on disk instead of hard-coded numbers.
+- Wording: "source-available" instead of "open-source" (the licence is non-commercial) and no "Chartered-grade" claim; unverifiable benchmark badges were removed from the README.
+
+### Fixed (found by real-project evals)
+- **Main Contractor** (19 defects): hidden bound bills skipped, far-right formula columns invisible, narrative rows counted as items, text quantities silently dropped, local currency prefixes (R, Rs, KShs) unparsed, a provisional sum without an amount carried at zero (now an EITL stop), column-ruled PDF pages collapsed into one row, next-line descriptions dropped, hidden measured rows vanishing from RFQs, an empty PDF extraction reported as ready to price, and more (see `evals/agentic/rounds/round-01/A1.md`).
+- **Consultant / Client**: tender evaluation crashed without a pre-tender estimate, silently merged duplicate item codes and ignored percentage and owner-fixed items; the NRM1 add-on order was hard-coded (24,462.92 short on a real cost plan); the CapEx S-curve was hard-coded and released retention in one month; the award gate applied default thresholds silently.
+- **Subcontractor / Schedules**: the attendance auditor crashed on PDF schedules and returned note rows as line items on a real BOQ; the quotation filler crashed on a hard-coded key; progressed P6 activities used the wrong start date and a missing options table silently fell back to defaults.
+
 ### Changed
 - **License**: relicensed from MIT to the PolyForm Noncommercial License 1.0.0. Personal, educational and non-commercial use stays free; commercial use by companies requires a paid commercial license. Version 0.0.1 remains under MIT.
 

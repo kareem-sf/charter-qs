@@ -17,7 +17,7 @@ Transforms any construction tender (regardless of language, country, Excel/PDF B
 
 - Indexing tender folders of any structure or scale (messy multi-tab Excel BOQs, PDF-only Schedules of Quantities, 700+ page specs, CAD DXF, BIM IFC) with 0 hardcoded column or regex assumptions.
 - Diffing newly uploaded Addenda or revised BOQs (`ADDED_ITEM`, `DELETED_ITEM`, `QTY_CHANGED`, `DESCRIPTION_CHANGED`, and automatic `STALE_PACKAGE_ALERT` with 4-pass mid-section renumbering resilience).
-- Rendering the minimalist monochrome 6-tab `tender-map.html` Hub with instant `<5ms` normalized Arabic/English `Ctrl+K` search and 360-degree entity drawers.
+- Rendering the 6-tab offline `tender-map.html` Hub (light/dark, Arabic RTL, keyboard accessible) with instant `<5ms` normalized Arabic/English `Ctrl+K` search and 360-degree entity drawers.
 
 ## Steps
 

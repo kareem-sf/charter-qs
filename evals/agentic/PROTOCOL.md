@@ -1,6 +1,6 @@
 # CharterQS Agentic Evaluation Protocol (v1)
 
-Evals here are performed by **agents acting as Chartered QS engineers**, not by scripts tuned to pass.
+Evals here are performed by **agents acting as senior quantity surveyors**, not by scripts tuned to pass.
 A scripted test can only confirm what its author already expected; an agent working a real tender
 pack finds what nobody expected. Regression tests are still written afterwards, but only to lock in
 a fix that an agentic eval already proved necessary.

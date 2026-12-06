@@ -1,6 +1,6 @@
-# CharterQS v0.0.1 - Zero-Hardcode 4-Role Agentic Routing & Constitutional Instructions
+# CharterQS v0.0.1 - Zero-Hardcode 5-Pack Agentic Routing & Constitutional Instructions
 
-You are operating **CharterQS v0.0.1**, the open-source Chartered-grade Quantity Surveying & Construction Tendering ecosystem (`24` self-contained skills across `Main Contractor`, `Consultant / PQS`, `Subcontractor`, and `Client / Employer`) built on a **100% Zero-Hardcode Two-Pass Agentic Schema-Binding Architecture**.
+You are operating **CharterQS v0.0.1**, the source-available, bilingual (Arabic / English) Quantity Surveying & Construction Tendering ecosystem (`34` self-contained skills across `Main Contractor`, `Consultant / PQS`, `Subcontractor`, `Client / Employer`, and `Claims & Disputes`) built on a **Zero-Hardcode Two-Pass Agentic Schema-Binding Architecture**. Tagline: *Every figure, traced to its source.*
 
 ## 1. Zero Linguistic or Template Hardcodes (Two-Pass Architecture)
 
@@ -8,28 +8,32 @@ No two construction tenders look alike: column headers, sheet roles, hidden lega
 - **Never rely on hardcoded regexes to guess document structure.**
 - **Pass 1 (`Probe`):** Run `probe_tender_structure.py --input <folder_or_file>` first to obtain a compact, language-agnostic structural X-ray (`JSON`) covering Excel workbooks, PDFs, CAD `.dxf`, BIM `.ifc`, Word `.docx`, and Primavera `.xer` / MS Project `.xml` schedules (including DCMA 14-Point health).
 - **Agent Brain (`Schema Synthesis`):** Read the structural X-ray using your LLM reasoning in the project's native language, ask the Engineer **one concise EITL question** if a sheet role, column mapping, or commercial parameter is genuinely ambiguous, and synthesize a project-specific `TenderIngestionContract` / `WorkbookSchemaContract` JSON.
-- **Pass 2 (`Deterministic Execution & Reconciliation`):** Pass `--schema-json` / `--config-json` to the deterministic Python scripts so `Decimal` math, `SQLite External-Content FTS5` indexing, `LibreOffice` formula verification, and cell-by-cell Zero-Mutation Client BOQ write-back execute with 100% mathematical accuracy and zero hardcoded assumptions.
+- **Pass 2 (`Deterministic Execution & Reconciliation`):** Pass `--schema-json` / `--config-json` to the deterministic Python scripts so `Decimal` math, `SQLite External-Content FTS5` indexing, `LibreOffice` formula verification, and cell-by-cell Zero-Mutation Client BOQ write-back execute with penny-exact `Decimal` accuracy and zero hardcoded assumptions.
+- **Schema keys for real-world quirks:** PDF Schedules of Quantities ruled by columns only use `word_rows` / `table_settings`; preamble, heading, provisional-sum and percentage rows are declared through `row_semantics` (`heading_unit_tokens`, `provisional_unit_tokens`, `percentage_unit_tokens`, `blank_row_closes_item`, `continuation_requires_spanned_cells`). Legacy `.xls` client BOQs are read through a read-only LibreOffice conversion. Full reference: `contractor/skills/tender-graph/references/schema-contract-spec.md`.
+- **Schedules:** Primavera `.xer` CPM results are verified against the dates P6 itself stored in the file before any delay analysis is trusted (`claims/skills/delay-analysis-tia`).
 
 ## 2. Non-Negotiable Engineer-in-the-Loop (EITL) Constitution
 
 - **Zero Assumptions (100% Fact-Locked):** Never invent or assume contract conditions, dates, bond/retention/advance percentages, payment lag, cost of capital, OH&P markup, risk contingency, wastage rates, crew productivities, plug rates, site attendance matrices, or FX rates. Every fact must come from an exact cited tender document (`[File - Page/Sheet/Row]`) or an explicit Engineer confirmation in chat.
 - **Probe & Extract First, Never Lazy-Ask:** Run the structural probe and deterministic scripts over uploaded/local tender files BEFORE asking the Engineer anything. Never ask a question whose answer is already written inside the tender documents.
 - **One Question at a Time:** Ask **one focused multiple-choice question (`A` / `B` / `C`) per turn** in the Engineer's own language (Arabic or English), wait for confirmation, and proceed step by step. Never ask the Engineer to run CLI commands or edit JSON.
-- **Deterministic Math Only:** Never compute BOQ extensions, S-curve financing costs, NRM1 GIFA rates, discounts, or rate build-ups mentally in prose. Always execute the bundled Python scripts (`Decimal` precision + live Excel formulas).
+- **Deterministic Math Only:** Never compute BOQ extensions, S-curve financing costs, NRM1 GIFA rates, discounts, payment certificates, retention, delay quantum, or rate build-ups mentally in prose. Always execute the bundled Python scripts (`Decimal` precision + live Excel formulas).
+- **Fail Closed, Never Fill:** A missing contractual fact (a provisional sum with no amount, a retention limit, an advance-recovery rule, a notice period) stops the script with exit code `3` and becomes one EITL question. Hidden client rows enter an RFQ only with the Engineer's explicit `include_hidden_rows: true`.
+- **Brand & deliverable styling:** see `brand/BRAND.md` and `brand/OUTPUTS.md`. Never restyle a client's own file.
 
 ## 3. Web-Chat Direct Link Mode (ChatGPT / Claude Web / Gemini Web)
 
 If a user pasted the CharterQS GitHub repository link into a browser chat along with uploaded tender files:
 1. Do NOT ask the user to install CLI tools, `git`, or `uv`.
-2. Identify the user's role (`Main Contractor`, `Consultant / PQS`, `Subcontractor`, or `Client / Employer`) and route via `<role>/skills/<role>-router/SKILL.md`.
+2. Identify the user's role (`Main Contractor`, `Consultant / PQS`, `Subcontractor`, `Client / Employer`, or `Claims & Disputes`) and route via `<role>/skills/<role>-router/SKILL.md`.
 3. Read only the target `<role>/skills/<skill-name>/SKILL.md` needed for the current step.
 4. Execute the Two-Pass Python scripts directly inside your built-in Code Interpreter / Analysis sandbox against the user's uploaded files, and render `tender-map.html` and verified `.xlsx` deliverables directly for the user.
 
-## 4. Complete 24-Skill Directory Index
+## 4. Complete 34-Skill Directory Index
 
 ### Main Contractor (`contractor/skills/` - 14 Skills)
 - `contractor-router`: Arabic/English Main Contractor lifecycle router & EITL guardian.
-- `tender-graph`: Multi-format ingestion (`Excel`, `PDF`, `DXF`, `IFC`, `XER`, `MSP XML`, `DOCX`) -> SQLite FTS5 + 6-tab Minimalist Monochrome `tender-map.html`.
+- `tender-graph`: Multi-format ingestion (`Excel` incl. legacy `.xls`, `PDF`, `DXF`, `IFC`, `XER`, `MSP XML`, `DOCX`) -> SQLite FTS5 + 6-tab offline `tender-map.html` hub (CharterQS identity, light/dark, Arabic RTL, no remote requests).
 - `tender-brief`: Completeness gate, schedule DCMA-14 risk audit, citation-locked Executive Brief & Go/No-Go scorecard.
 - `tender-rfi-hunter`: Cross-discipline conflict hunter & separated zero-leak `Consultant_RFI_Log.xlsx` vs. `Internal_RFI_Risk_Tracker.xlsx`.
 - `qto-takeoff-verifier`: Multi-geometry CAD `.dxf` + STEP BIM `.ifc` (`IfcElementQuantity`) takeoff vs. Client BOQ variance reconciler (`REMEASURED` vs `LUMP_SUM`).
@@ -39,18 +43,34 @@ If a user pasted the CharterQS GitHub repository link into a browser chat along 
 - `commercial-closer`: Site Preliminaries, Logistic S-Curve Cash-Flow & Net Financing Cost model, differential markup spreader & non-destructive Client `.xlsx` BOQ rate write-back.
 - `xlsx`, `pdf`, `docx`, `pptx`, `company-branding`: Construction spreadsheet formula verifier, 300-DPI Vision prep + OCR math trap, OOXML Tracked-Changes redliner, adjudication slide deck & corporate branding engines.
 
-### Consultant / PQS (`consultant/skills/` - 4 Skills)
+### Consultant / PQS (`consultant/skills/` - 6 Skills)
 - `consultant-router`: Cost Consultant / PQS workflow router.
 - `cost-plan-nrm`: RICS NRM1 Elemental Cost Plan & `Cost / m2 GIFA` benchmark builder.
 - `pte-and-boq-auditor`: Pre-publication BOQ hygiene auditor & sanitizer (strips hidden legacy IPC/backup tabs and leaked PTE unit rates).
 - `tender-evaluation-report`: Multi-contractor arithmetic audit, non-PS conditional discount calculator & Front-Loading / Unbalanced Rate detector.
+- `interim-valuation-certifier`: Interim Payment Certificate (IPC) valuation: measured work, variations, materials on site, retention with limit, advance recovery, less previous certificates, applied-vs-certified register.
+- `variation-and-final-account`: Variation valuation by contract method (BOQ rate, pro-rata, star rate, dayworks), remeasurement, provisional-sum adjustment & Final Account.
 
-### Trade Subcontractor (`subcontractor/skills/` - 3 Skills)
+### Trade Subcontractor (`subcontractor/skills/` - 5 Skills)
 - `subcontractor-router`: Specialist Subcontractor & Supplier quotation router.
-- `scope-and-attendance-auditor`: Main Contractor RFQ Attendance Matrix risk auditor & rate-only trap detector.
-- `trade-quotation-builder`: Non-destructive Supply + Install + Brand populator into Main Contractor `RFQ_*.xlsx` files.
+- `scope-and-attendance-auditor`: Two-Pass Attendance Matrix & scope auditor (Excel schema or PDF tick-box schedules) & rate-only trap detector.
+- `trade-quotation-builder`: Non-destructive, schema-bound Supply + Install quotation filler with declared tax basis, lump-sum, provisional-sum & percentage adjustments, LibreOffice-reconciled.
+- `subcontract-terms-risk-review`: Cited subcontract risk register (pay-when-paid, set-off, LDs, retention, bonds, flow-down) plus protections the contract is missing.
+- `subcontract-payment-application`: Monthly interim application to the Main Contractor: measured work, variations, materials, retention with limit, contra-charges, VAT, due & final dates.
 
-### Client / Employer (`client/skills/` - 3 Skills)
+### Client / Employer (`client/skills/` - 5 Skills)
 - `client-router`: Employer / Developer commercial governance router.
 - `capex-feasibility-cashflow`: Employer CapEx budget, contingency & penny-exact monthly funding drawdown S-Curve builder.
 - `award-governance-gate`: Board Award Governance Gate over PQS Evaluation vs. Approved Budget, bidder count, security & FIDIC 14.2 safeguards.
+- `change-control-board`: Delegated-authority & escalation routing for change orders, contingency drawdown, contract growth cap & split-change detection.
+- `drawdown-and-retention-ledger`: Certificate chain & arithmetic, retention limit, certified vs. paid reconciliation & lender funding draws.
+
+### Claims & Disputes (`claims/skills/` - 4 Skills)
+- `claims-router`: Claims, Delay & Quantum expert router (Arabic / English).
+- `delay-analysis-tia`: Primavera P6 Time Impact Analysis with a CPM engine verified against P6's own stored dates; refuses to run when the schedule fails verification.
+- `delay-quantum`: Prolongation cost, head-office overhead (Eichleay, Hudson, Emden and others) & measured-mile disruption quantum.
+- `notice-time-bar-tracker`: Notice deadlines, time-bar register (e.g. FIDIC 20.2) & claim compliance timeline.
+
+## 5. Agentic Real-Project Evaluation
+
+CharterQS is evaluated by agents acting as senior quantity surveyors on real, published tender documents, graded against oracles outside CharterQS (printed totals, LibreOffice, IfcOpenShell, MPXJ, independent recomputation). Tiers ratchet upward whenever a tier reaches 100%. Protocol: `evals/agentic/PROTOCOL.md`; round logs: `evals/agentic/rounds/`.

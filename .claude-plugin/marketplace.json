@@ -5,7 +5,7 @@
     "url": "https://github.com/kareem-sf/charter-qs"
   },
   "metadata": {
-    "description": "Chartered-grade Quantity Surveying & Construction Tendering Ecosystem across Role Packs (Contractor, Consultant/PQS, Subcontractor, Client/Developer, Claims & Disputes)",
+    "description": "Bilingual (Arabic/English) quantity surveying & construction tendering skills across 5 role packs: Contractor, Consultant/PQS, Subcontractor, Client/Developer, Claims & Disputes",
     "version": "0.0.1"
   },
   "plugins": [
@@ -19,7 +19,7 @@
     {
       "name": "consultant",
       "source": "./consultant",
-      "description": "Cost Consultant & PQS 4-Skill Suite (NRM1 Cost Plans, Pre-Issue BOQ Sanitizer & Tender Evaluation)",
+      "description": "Cost Consultant & PQS 6-Skill Suite (NRM1 Cost Plans, Pre-Issue BOQ Sanitizer, Tender Evaluation, Interim Payment Certificates, Variations & Final Account)",
       "version": "0.0.1",
       "category": "engineering"
     },
@@ -33,7 +33,7 @@
     {
       "name": "client",
       "source": "./client",
-      "description": "Employer & Developer 3-Skill Commercial Governance & CapEx Drawdown Suite",
+      "description": "Employer & Developer 5-Skill Commercial Governance Suite (CapEx Drawdown, Award Gate, Change Control Board, Payment & Retention Ledger)",
       "version": "0.0.1",
       "category": "engineering"
     },
