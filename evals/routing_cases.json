@@ -132,6 +132,70 @@
         "capex-feasibility-cashflow",
         "client-router"
       ]
+    },
+    {
+      "id": "R19",
+      "prompt": "Certify the monthly interim payment certificate: value measured work and change order work, apply retention with its limit, and recover the advance payment.",
+      "expected_top_skills": [
+        "interim-valuation-certifier",
+        "consultant-router"
+      ]
+    },
+    {
+      "id": "R20",
+      "prompt": "اعتماد المستخلص الشهري للمقاول وحساب المحتجزات واسترداد الدفعة المقدمة وشهادة الدفع المرحلية",
+      "expected_top_skills": [
+        "interim-valuation-certifier",
+        "consultant-router"
+      ]
+    },
+    {
+      "id": "R21",
+      "prompt": "Value the variations by star rate and dayworks, remeasure the final quantities and settle the contractor's Final Account.",
+      "expected_top_skills": [
+        "variation-and-final-account",
+        "consultant-router"
+      ]
+    },
+    {
+      "id": "R22",
+      "prompt": "تقييم الأوامر التغييرية وتسوية الحساب الختامي للمقاول وإعادة قياس الكميات النهائية",
+      "expected_top_skills": [
+        "variation-and-final-account",
+        "consultant-router"
+      ]
+    },
+    {
+      "id": "R23",
+      "prompt": "Which authority must approve this change order under our delegation matrix, and how much owner contingency is left before the growth cap?",
+      "expected_top_skills": [
+        "change-control-board",
+        "client-router"
+      ]
+    },
+    {
+      "id": "R24",
+      "prompt": "صلاحيات اعتماد الأوامر التغييرية لدى المالك والسحب من احتياطي الطوارئ ونسبة الزيادة التراكمية في قيمة العقد",
+      "expected_top_skills": [
+        "change-control-board",
+        "client-router"
+      ]
+    },
+    {
+      "id": "R25",
+      "prompt": "Reconcile what the lender drew and the owner paid against each certified pay application, and check retainage against its limit.",
+      "expected_top_skills": [
+        "drawdown-and-retention-ledger",
+        "client-router"
+      ]
+    },
+    {
+      "id": "R26",
+      "prompt": "مطابقة الدفعات المدفوعة فعلا مع الشهادات المعتمدة وطلبات السحب من الممول والمحتجزات",
+      "expected_top_skills": [
+        "drawdown-and-retention-ledger",
+        "client-router"
+      ]
     }
   ]
 }
