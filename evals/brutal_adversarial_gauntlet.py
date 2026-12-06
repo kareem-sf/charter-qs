@@ -1082,11 +1082,13 @@ def run_pillar_6_pqs_and_ter(runner: GauntletRunner, tmp: Path) -> None:
     doc = {"type": "document", "file": "Tender_Docs.pdf", "locator": "Form of Tender"}
     na = {"value": "not_applied", "source": {"type": "engineer", "question": "Apply an unbalanced-rate / front-loading test?",
                                              "answer": "Not for this package", "confirmed_at": "2026-12-06T10:00:00Z"}}
+    # Rule-type facts cite the clause that states the rule in words (a rule read off printed figures is refused).
+    rule = {"type": "document", "file": "Tender_Docs.pdf", "locator": "Instructions to Tenderers, Clause 31.3"}
     base_ter = {
-        "rounding": {"minor_unit_decimals": {"value": 2, "source": doc}, "mode": {"value": "half_up", "source": doc}},
-        "extension_rounding": {"value": "line", "source": doc},
+        "rounding": {"minor_unit_decimals": {"value": 2, "source": doc}, "mode": {"value": "half_up", "source": rule}},
+        "extension_rounding": {"value": "line", "source": rule},
         "provisional_sum_total": {"value": "1000", "source": doc},
-        "unbalanced_reference": {"value": "pte", "source": doc},
+        "unbalanced_reference": {"value": "pte", "source": rule},
         "unbalanced_rate_ratio_limit": na,
         "unbalanced_low_ratio_limit": na,
         "frontload_share_delta_limit_pct": na,

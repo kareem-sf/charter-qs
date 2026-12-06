@@ -32,6 +32,20 @@ contingency remains and how close the contract is to its growth cap. Read `refer
   policy, statute or board resolution. A "generally" figure in a policy is not a project Fact until confirmed.
 - `delegated_authority` (each role cited, with `max_single_change` or `unlimited: true`) and `escalation_rules` (an empty
   list is a valid, cited answer). The growth cap is tested on the unrounded percentage.
+- Bands and rules are rule-type records: cite the policy clause or add a `quote` of its words. A locator that only points at
+  a log row or a printed figure is refused (a rule inferred from printed figures is not a document fact).
+- Ceilings ("X or less shall be approved by ...") use `max_single_change` only. Value bands ("between 15,000 and 50,000")
+  add `min_single_change`; record `min_inclusive` / `max_inclusive` from the words ("or less", "not less than" = true;
+  "below", "exceeding", "in excess of" = false). A change in a GAP between bands or in an OVERLAP held by different roles
+  is a DOCUMENT_CONFLICT question showing the cited bands; a change exactly on an edge whose inclusiveness is unstated is
+  asked. Record the ruling on the change as `required_authority_ruling` (a Fact) and re-run. Never pick a band yourself.
+- Escalation conditions: `cumulative_exceeds_contingency`, `changes_completion_date`, `material_scope_change`,
+  `out_of_project_scope` (with a `role`, or `action: "separately_procured"` when the policy says such work is bid
+  separately). Scope conditions need a cited `scope_classification` (`within_scope`, `material_scope_change`,
+  `out_of_project_scope`) on every approved or pending change.
+- `near_limit_band_pct` (a sourced percentage, or `not_applied`): approvals within it below the approver's limit are
+  flagged `APPROVED_JUST_UNDER_LIMIT`; two or more sharing `scope_ref` or `approved_on` are `POSSIBLE_SPLIT_CHANGE_NEAR_LIMIT`.
+  Policies that forbid splitting rarely give a figure, so cite one or record the Engineer's.
 - Each change request is cited and needs `status` (`APPROVED`, `PENDING`, `REJECTED`, `WITHDRAWN`), a PQS-valued amount for
   approved or pending items, and `time_impact_days` when a `changes_completion_date` escalation rule exists.
 
@@ -40,7 +54,8 @@ contingency remains and how close the contract is to its growth cap. Read `refer
 1. Build the change register in decision order from the change-order log or pay applications.
 2. Run `scripts/run_change_control_board.py --config-json <ccb.json> --out Change_Control_Register.xlsx`.
 3. Review `required_authority`, `contingency_remaining`, `contract_growth_pct`, `growth_limit_headroom` and `flags`
-   (`AUTHORITY_EXCEEDED`, `APPROVER_NOT_RECORDED`, `POSSIBLE_SPLIT_CHANGE`, `CONTINGENCY_EXHAUSTED`,
+   (`AUTHORITY_EXCEEDED`, `APPROVED_OUTSIDE_OWN_BAND`, `APPROVER_NOT_RECORDED`, `POSSIBLE_SPLIT_CHANGE`,
+   `APPROVED_JUST_UNDER_LIMIT`, `OUT_OF_PROJECT_SCOPE_APPROVED_AS_CHANGE`, `OUT_OF_PROJECT_SCOPE_CHANGE`, `CONTINGENCY_EXHAUSTED`,
    `PENDING_EXCEEDS_CONTINGENCY`, `CUMULATIVE_GROWTH_LIMIT_BREACH`, `QUOTE_ABOVE_VALUATION`), then
    `formula_reconciliation.status == "ok"`.
 4. Ask the PQS to value disputed changes (Consultant pack, `variation-and-final-account`) before approval.

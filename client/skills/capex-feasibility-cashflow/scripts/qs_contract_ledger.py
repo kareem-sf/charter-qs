@@ -33,6 +33,9 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from qs_eitl import EXIT_NEEDS_ENGINEER, FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
 from qs_excel_engine import find_soffice, to_decimal  # noqa: E402
+from qs_rule_facts import (  # noqa: E402
+    CARRY, ROUND, check_rule_record, conflict, get_rule, raise_conflict, read_stage, rule_source_problem,
+)
 
 ROUNDING_MODES = {
     "half_up": ROUND_HALF_UP,
@@ -46,19 +49,24 @@ EXIT_ZERO_ASSUMPTION = EXIT_NEEDS_ENGINEER  # kept for callers written before th
 __all__ = [
     "EXIT_NEEDS_ENGINEER", "FactBook", "Money", "NOT_APPLIED", "NeedsEngineer", "Question", "ROUNDING_MODES",
     "add_provenance_sheet", "ask", "check_source", "dec", "gap", "money_from_facts", "pct", "reconcile_formulas",
-    "rule_or_not_applied", "run_engine", "source_text", "stop",
+    "rule_or_not_applied", "run_engine", "source_text", "stop", "get_rule", "conflict", "raise_conflict", "check_rule_record",
+    "rule_source_problem", "ROUND", "CARRY",
 ]
 
 
 # --------------------------------------------------------------------------------------------- questions and gaps
-def ask(field: str, en: str, ar: str, why: str = "", options: Iterable[dict[str, Any]] | None = None) -> Question:
-    """A bilingual EITL question. Options may only carry values found in the documents, each with its citation."""
-    return Question(field, why or "needed to compute the result", en, ar, list(options or []))
+def ask(field: str, en: str, ar: str, why: str = "", options: Iterable[dict[str, Any]] | None = None,
+        impact: str = "MATERIAL") -> Question:
+    """A bilingual EITL question. Options may only carry values found in the documents, each with its citation.
+    `impact` is DECISIVE (changes who wins / what is due / who must approve), MATERIAL (changes a figure) or
+    PRESENTATION (rounding, display)."""
+    return Question(field, why or "needed to compute the result", en, ar, list(options or []), impact)
 
 
-def gap(field: str, reason: str, en: str, ar: str, *, why: str = "", options: Iterable[dict[str, Any]] | None = None) -> NeedsEngineer:
+def gap(field: str, reason: str, en: str, ar: str, *, why: str = "", options: Iterable[dict[str, Any]] | None = None,
+        impact: str = "MATERIAL") -> NeedsEngineer:
     """A single missing or unreadable Fact found while reading line records (raise it; the CLI prints the envelope)."""
-    q = ask(field, en, ar, why, options)
+    q = ask(field, en, ar, why, options, impact)
     return NeedsEngineer([{"field": field, "reason": f"'{field}' {reason}", "question": q.as_dict()}])
 
 
@@ -103,14 +111,23 @@ def check_source(fb: FactBook, field: str, source: Any, en: str, ar: str) -> boo
     return ok
 
 
-def rule_or_not_applied(fb: FactBook, path: str, q: Question, **kw: Any) -> Any:
-    """A threshold or optional contract rule: either a sourced value or a sourced decision that it does not apply."""
+def rule_or_not_applied(fb: FactBook, path: str, q: Question, *, rule: bool = True, **kw: Any) -> Any:
+    """A threshold or optional contract rule: either a sourced value or a sourced decision that it does not apply.
+    With `rule=True` (thresholds, limits) a document source must cite the words of the rule (qs_rule_facts); pass
+    `rule=False` for an optional figure (for example a bid amount read from a report)."""
+    if not rule:
+        raw0 = fb.cfg
+        for part in path.split("."):
+            raw0 = raw0.get(part) if isinstance(raw0, dict) else None
+        if isinstance(raw0, dict) and raw0.get("value") == NOT_APPLIED:
+            return fb.get(path, q, kind="enum", choices=[NOT_APPLIED])
+        return fb.get(path, q, **kw)
     raw = fb.cfg
     for part in path.split("."):
         raw = raw.get(part) if isinstance(raw, dict) else None
     if isinstance(raw, dict) and raw.get("value") == NOT_APPLIED:
-        return fb.get(path, q, kind="enum", choices=[NOT_APPLIED])
-    return fb.get(path, q, **kw)
+        return get_rule(fb, path, q, kind="enum", choices=[NOT_APPLIED])
+    return get_rule(fb, path, q, **kw)
 
 
 def source_text(src: Any) -> str:
@@ -125,9 +142,14 @@ def source_text(src: Any) -> str:
 
 # --------------------------------------------------------------------------------------------- money
 class Money:
-    """Currency quantiser bound to the contract's minor unit and rounding rule. Both are Facts; there is no default."""
+    """Currency quantiser bound to the contract's minor unit and rounding rule. Both are Facts; there is no default.
 
-    def __init__(self, decimals: int, rounding: str) -> None:
+    `stages` maps a rounding stage ("line_amounts", "subtotals", "percentage_amounts") to "round" or
+    "carry_unrounded" (rule-type Facts read by `money_from_facts(..., stages=...)` or `Money.need_stage`). `at()`
+    applies a stage; asking `at()` for a stage that was never read is a programming error, not a silent choice."""
+
+    def __init__(self, decimals: int, rounding: str, stages: dict[str, str] | None = None) -> None:
+        self.stages: dict[str, str] = dict(stages or {})
         if rounding not in ROUNDING_MODES:
             raise gap("rounding.mode", f"must be one of {sorted(ROUNDING_MODES)} ({rounding!r})",
                       "Which rounding rule does the contract / tender use for money?", "ما قاعدة تقريب المبالغ في العقد / المناقصة؟")
@@ -140,6 +162,28 @@ class Money:
 
     def q(self, value: Decimal) -> Decimal:
         return value.quantize(self.quantum, rounding=ROUNDING_MODES[self.rounding])
+
+    def at(self, stage: str, value: Decimal) -> Decimal:
+        """Round `value` if the cited convention rounds at this stage, else carry it unrounded."""
+        if stage not in self.stages:
+            raise KeyError(f"rounding stage {stage!r} was not read as a Fact")
+        return self.q(value) if self.stages[stage] == ROUND else value
+
+    def xl_at(self, stage: str, expr: str) -> str:
+        """The same stage as an Excel formula fragment."""
+        if stage not in self.stages:
+            raise KeyError(f"rounding stage {stage!r} was not read as a Fact")
+        return self.excel_round(expr) if self.stages[stage] == ROUND else f"({expr})"
+
+    def need_stage(self, fb: FactBook, stage: str, prefix: str = "rounding") -> bool:
+        """Read a stage only when the calculation reaches it. Returns False (and records the question) if missing."""
+        if stage in self.stages:
+            return True
+        v = read_stage(fb, prefix, stage)
+        if v is None:
+            return False
+        self.stages[stage] = v
+        return True
 
     def excel_round(self, expr: str) -> str:
         """Excel formula that rounds like Money.q (ROUND is half away from zero, matching half_up for money)."""
@@ -154,21 +198,24 @@ class Money:
         return "#,##0" if self.decimals == 0 else "#,##0." + "0" * self.decimals
 
 
-def money_from_facts(fb: FactBook, prefix: str = "rounding") -> Money | None:
-    """Read the currency minor unit and rounding mode as Facts (no default). Returns None when either is missing."""
+def money_from_facts(fb: FactBook, prefix: str = "rounding", stages: Iterable[str] = ()) -> Money | None:
+    """Read the currency minor unit and rounding mode as Facts (no default). Returns None when either is missing.
+    The rounding mode and every requested rounding stage are rule-type Facts: cited to the words that state them or
+    confirmed by the Engineer, never deduced from how a printed total was rounded."""
     d = fb.get(f"{prefix}.minor_unit_decimals", ask(
         f"{prefix}.minor_unit_decimals",
         "How many decimal places does the contract currency use for money (for example 2 for cents, 0 for whole units, 3 for fils)?",
         "كم عدد الخانات العشرية للمبالغ بعملة العقد (مثلا 2 للسنتات، 0 للوحدات الصحيحة، 3 للفلس)؟",
         "every money figure is rounded to the contract's minor unit"), kind="int", minimum=Decimal("0"), maximum=Decimal("4"), impact="PRESENTATION")
-    mode = fb.get(f"{prefix}.mode", ask(
+    mode = get_rule(fb, f"{prefix}.mode", ask(
         f"{prefix}.mode",
         "Which rounding rule applies to money: half_up (0.005 -> 0.01), half_even (banker's), down or up?",
         "ما قاعدة التقريب للمبالغ: half_up (0.005 تقرب لأعلى)، half_even (تقريب بنكي)، down أو up؟",
         "rounding changes every extended amount"), kind="enum", choices=sorted(ROUNDING_MODES), impact="PRESENTATION")
-    if d is None or mode is None:
+    read = {st: read_stage(fb, prefix, st) for st in stages}
+    if d is None or mode is None or any(v is None for v in read.values()):
         return None
-    return Money(int(d), str(mode))
+    return Money(int(d), str(mode), read)
 
 
 # --------------------------------------------------------------------------------------------- provenance

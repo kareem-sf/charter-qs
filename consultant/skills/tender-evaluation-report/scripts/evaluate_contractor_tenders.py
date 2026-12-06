@@ -8,8 +8,15 @@ unbalanced-rate and front-loading detection, ranking, and a live-formula evaluat
 
 Strict EITL: every rule that changes money or a decision is a Fact read through qs_eitl.FactBook, cited from the
 Instructions to Bidders / tender documents or confirmed by the Engineer:
-- money rounding (`rounding.minor_unit_decimals`, `rounding.mode`) and `extension_rounding` ("line" | "total_only");
-- `arithmetic_correction_rule` ("unit_rate_governs" | "amount_governs") whenever stated extensions are supplied;
+- money rounding (`rounding.minor_unit_decimals`, `rounding.mode`) and the rounding stages `rounding.line_amounts`,
+  `rounding.subtotals`, `rounding.percentage_amounts` ("round" | "carry_unrounded"); `extension_rounding` ("line" =
+  every stage rounds, "total_only" = none does) is accepted as a cited shorthand for the stages not given one by one.
+  A stage is a rule: it is cited to the words that state it or confirmed, never deduced from how a total was printed;
+- `arithmetic_correction_rule` ("unit_rate_governs" | "amount_governs" | "error_is_major_deviation") is asked
+  (DECISIVE) only when a bidder's rate x quantity actually differs from its stated amount;
+- `words_figures_rule` ("words_govern" | "figures_govern") is asked (DECISIVE) only when an amount or rate written in
+  words (`total_in_words`, `submitted_rates_in_words`, `submitted_amounts_in_words`) reads differently from its figures;
+  the words are read exactly by qs_number_words (English / Arabic) and an unreadable phrase is asked, never guessed;
 - `provisional_sum_total` (0 is a Fact too) and `unbalanced_reference` ("pte" | "median_of_bidders");
 - every detection threshold (`unbalanced_rate_ratio_limit`, `unbalanced_low_ratio_limit`, `frontload_share_delta_limit_pct`,
   `abnormally_low_pct_of_pte`) is a sourced value or a sourced "not_applied" decision - there is no conventional default;
@@ -32,14 +39,19 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_contract_ledger import (  # noqa: E402
-    NOT_APPLIED, FactBook, Money, add_provenance_sheet, ask, check_source, gap, load_config, money_from_facts, recalc_cell_values,
-    rule_or_not_applied, run_engine,
+    NOT_APPLIED, FactBook, Money, NeedsEngineer, add_provenance_sheet, ask, check_source, gap, get_rule, load_config, money_from_facts,
+    recalc_cell_values, rule_or_not_applied, run_engine, source_text,
 )
+from qs_number_words import amount_in_words  # noqa: E402
+from qs_rule_facts import CARRY, ROUND, read_stage  # noqa: E402
 from qs_excel_engine import FILL_ALERT, FILL_BEST, FILL_NAVY, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx, to_decimal  # noqa: E402
 
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
 BASES = ("fixed_amount", "measured", "pct_of_measured_subtotal")
+CORRECTION_RULES = ["amount_governs", "error_is_major_deviation", "unit_rate_governs"]
+WORDS_RULES = ["figures_govern", "words_govern"]
+SHORTHAND = {"line": ROUND, "total_only": CARRY}
 
 
 def _median(vals: list[Decimal]) -> Decimal | None:
@@ -65,22 +77,36 @@ def _ids_fact(fb: FactBook, path: str, en: str, ar: str) -> set[str] | None:
 def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
     fb = FactBook(cfg)
     f: dict[str, Any] = {"money": money_from_facts(fb)}
-    f["rounding"] = fb.get("extension_rounding", ask(
-        "extension_rounding", "Does the tender round each line extension to the currency minor unit (line), or only the totals (total_only)?",
-        "هل تقرب المناقصة كل حاصل ضرب بند على حدة (line) أم الإجماليات فقط (total_only)؟", "rounding convention of the bid tab"),
-        kind="enum", choices=["line", "total_only"])
+    short = None
+    if cfg.get("extension_rounding") is not None:
+        short = get_rule(fb, "extension_rounding", ask(
+            "extension_rounding", "Does the tender state that each line extension is rounded to the currency minor unit (line), or only the totals "
+            "(total_only)? Cite the words; a rounding rule is never deduced from the printed totals.",
+            "هل تنص المناقصة على تقريب كل حاصل ضرب بند (line) أم الإجماليات فقط (total_only)؟ اذكر النص؛ لا تستنتج القاعدة من الأرقام المطبوعة.",
+            "rounding convention of the bid tab", impact="PRESENTATION"), kind="enum", choices=["line", "total_only"], impact="PRESENTATION")
+    pte_items_cfg = cfg.get("pte_items") or []
+    discounted = any(to_decimal(c.get("discount_pct")) not in (None, ZERO) for c in (cfg.get("contractors") or []))
+    needed = ["line_amounts"]
+    if discounted or any(it.get("pricing_basis") == "pct_of_measured_subtotal" for it in pte_items_cfg):
+        needed += ["subtotals", "percentage_amounts"]
+    rounding_cfg = cfg.get("rounding") if isinstance(cfg.get("rounding"), dict) else {}
+    stages: dict[str, str | None] = {}
+    for st in needed:
+        if rounding_cfg.get(st) is not None or short is None:
+            stages[st] = read_stage(fb, "rounding", st)
+            if short is not None and stages[st] is not None and stages[st] != SHORTHAND[short]:
+                fb.missing.append(gap(f"rounding.{st}", f"is {stages[st]!r} but extension_rounding {short!r} says {SHORTHAND[short]!r}",
+                                      f"The rounding stage '{st}' ({stages[st]}) contradicts extension_rounding ({short}). Which does the tender state?",
+                                      f"مرحلة التقريب '{st}' تخالف extension_rounding. أيهما تنص عليه المناقصة؟", impact="PRESENTATION").missing[0])
+        else:
+            stages[st] = SHORTHAND[short]
+    f["stages"] = stages
+    f["rounding"] = short
     f["ps"] = fb.get("provisional_sum_total", ask(
         "provisional_sum_total", "What total of Provisional Sums / owner allowances outside the measured items does every bidder carry (0 if none)?",
         "ما إجمالي المبالغ الاحتياطية / مخصصات المالك خارج البنود المقاسة التي يحملها كل عطاء (0 إن لم توجد)؟", "added to every corrected total"), minimum=ZERO)
     contractors = cfg.get("contractors") or []
-    if any(c.get("submitted_amounts") for c in contractors):
-        f["rule"] = fb.get("arithmetic_correction_rule", ask(
-            "arithmetic_correction_rule", "When a bidder's rate x quantity differs from its stated amount, what do the Instructions to Bidders say governs: the unit rate or the amount?",
-            "عند اختلاف حاصل ضرب السعر في الكمية عن المبلغ المكتوب، ماذا تنص تعليمات المناقصين: السعر هو المعتمد أم المبلغ؟", "arithmetic correction"),
-            kind="enum", choices=["amount_governs", "unit_rate_governs"])
-    else:
-        f["rule"] = None
-    f["reference"] = fb.get("unbalanced_reference", ask(
+    f["reference"] = get_rule(fb, "unbalanced_reference", ask(
         "unbalanced_reference", "Against what are unbalanced rates judged: the Pre-Tender Estimate rates, or the median of the other bidders' rates?",
         "بماذا تقارن الأسعار غير المتوازنة: بأسعار التقدير الاسترشادي، أم بوسيط أسعار المتقدمين الآخرين؟", "unbalanced-rate benchmark"),
         kind="enum", choices=["median_of_bidders", "pte"])
@@ -114,10 +140,10 @@ def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
         check_source(fb, f"contractors[{name}].source", c.get("source"), f"Where is the priced bid of {name} (file and page)?", f"أين العطاء المسعر للمتقدم {name} (الملف والصفحة)؟")
         if "discount_pct" not in c:
             fb.missing.append(gap(f"contractors[{name}].discount_pct", "is not stated (0 only when the form of bid offers none)",
-                                  f"Does the form of bid of {name} offer a discount? Give the percentage, or 0.", f"هل يتضمن نموذج عطاء {name} خصما؟ اذكر النسبة أو 0.").missing[0])
+                                  f"Does the form of bid of {name} offer a discount? Give the percentage, or 0.", f"هل يتضمن نموذج عطاء {name} خصما؟ اذكر النسبة أو 0.", impact="DECISIVE").missing[0])
         elif to_decimal(c.get("discount_pct")) not in (None, ZERO) and not isinstance(c.get("discount_applies_to_provisional_sum"), bool):
             fb.missing.append(gap(f"contractors[{name}].discount_applies_to_provisional_sum", "is not stated",
-                                  f"Does the discount of {name} apply to Provisional Sums and fixed allowances too?", f"هل يسري خصم {name} على المبالغ الاحتياطية والمخصصات الثابتة أيضا؟").missing[0])
+                                  f"Does the discount of {name} apply to Provisional Sums and fixed allowances too?", f"هل يسري خصم {name} على المبالغ الاحتياطية والمخصصات الثابتة أيضا؟", impact="DECISIVE").missing[0])
     return fb, f
 
 
@@ -129,7 +155,53 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     fb, f = read_facts(cfg)
     fb.require_complete()
     m: Money = f["money"]
-    rounding, rule, reference = f["rounding"], f["rule"], f["reference"]
+    m.stages.update({k: v for k, v in f["stages"].items() if v is not None})
+    reference = f["reference"]
+    lazy: dict[str, Any] = {}
+
+    def need_rule(path: str, en: str, ar: str, choices: list[str], why: str) -> str | None:
+        """A DECISIVE governing rule read only when the bids actually contain the discrepancy it governs."""
+        if path not in lazy:
+            lazy[path] = get_rule(fb, path, ask(path, en, ar, why, impact="DECISIVE"), kind="enum", choices=choices, impact="DECISIVE")
+        return lazy[path]
+
+    def correction_rule(example: str) -> str | None:
+        return need_rule(
+            "arithmetic_correction_rule",
+            f"A bidder's rate x quantity differs from its stated amount ({example}). What do the Instructions to Bidders say: the unit rate governs, "
+            "the amount governs, or an arithmetic error is a major deviation (the tender as read out is final and the bid is non-responsive)?",
+            f"يختلف حاصل ضرب السعر في الكمية عن المبلغ المكتوب ({example}). ماذا تنص تعليمات المناقصين: السعر هو المعتمد، أم المبلغ، أم يعد الخطأ الحسابي انحرافا جوهريا يستبعد العطاء؟",
+            CORRECTION_RULES, "decides each corrected total and whether the bid stays responsive")
+
+    def words_rule(example: str) -> str | None:
+        return need_rule(
+            "words_figures_rule",
+            f"An amount in words differs from the same amount in figures ({example}). What do the bidding documents say governs: the words or the figures?",
+            f"يختلف المبلغ بالحروف عن المبلغ بالأرقام ({example}). ماذا تنص وثائق المناقصة: الحروف هي المعتمدة أم الأرقام؟",
+            WORDS_RULES, "decides the tender sum and can change the ranking")
+
+    def read_words(entry: Any, field: str, bid_src: Any) -> tuple[Decimal | None, str, Any]:
+        """(value read from the words, the words as written, their source). An unreadable phrase is asked."""
+        if isinstance(entry, dict):
+            text, src = str(entry.get("text") or ""), entry.get("source") or bid_src
+            minor = tuple(str(w) for w in (entry.get("minor_unit_words") or []))
+            if entry.get("reading") is not None:  # the Engineer's reading of a phrase the reader could not parse
+                sub = FactBook({"r": entry.get("reading")})
+                v = sub.get("r", ask(f"{field}.reading", f"What amount do the words '{text}' state?", f"ما المبلغ الذي تذكره العبارة '{text}'؟",
+                                     impact="DECISIVE"), kind="decimal")
+                fb.missing.extend(sub.missing)
+                fb.used.extend({**u, "field": f"{field}.reading"} for u in sub.used)
+                return v, text, src
+        else:
+            text, src, minor = str(entry or ""), bid_src, ()
+        v = amount_in_words(text, m.decimals, minor)
+        if v is None:
+            fb.missing.append(gap(f"{field}.reading", f"cannot be read exactly as a number ({text!r})",
+                                  f"What amount do the words '{text}' state ({source_text(src)})? Record it as the Engineer's reading.",
+                                  f"ما المبلغ الذي تذكره العبارة '{text}' ({source_text(src)})؟", impact="DECISIVE").missing[0])
+        return v, text, src
+
+    rule = None
     provisional_sum = m.q(f["ps"])
     hi_limit = None if f["hi"] == NOT_APPLIED else f["hi"]
     lo_limit = None if f["lo"] == NOT_APPLIED else f["lo"]
@@ -138,7 +210,13 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     early_ids: set[str] = f["early"]
 
     def ext(q: Decimal, r: Decimal) -> Decimal:
-        return m.q(q * r) if rounding == "line" else q * r
+        return m.at("line_amounts", q * r)
+
+    def subtotal(x: Decimal) -> Decimal:
+        return m.at("subtotals", x) if "subtotals" in m.stages else x
+
+    def pct_amt(x: Decimal) -> Decimal:
+        return m.at("percentage_amounts", x) if "percentage_amounts" in m.stages else x
 
     seen_ids: dict[str, int] = {}
     for it in pte_items:
@@ -214,10 +292,31 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         line_amounts: dict[str, Decimal] = {}
         missing_items: list[str] = []
         corrections: list[dict[str, Any]] = []
+        non_responsive: list[str] = []
+        rw_words = c.get("submitted_rates_in_words") or {}
+        aw_words = c.get("submitted_amounts_in_words") or {}
         for mi in measured:
             mid = mi["id"]
             sr = pb["rates"].get(mid)
             sa = pb["amounts"].get(mid)
+            for kind_w, words_map, fig in (("RATE", rw_words, sr), ("AMOUNT", aw_words, sa)):
+                if mid not in words_map:
+                    continue
+                wv, wtext, wsrc = read_words(words_map[mid], f"contractors[{cname}].submitted_{kind_w.lower()}s_in_words.{mid}", c.get("source"))
+                if wv is None:
+                    continue
+                if fig is None or m.q(wv) != m.q(fig):
+                    wr = words_rule(f"{cname} item {mid}: {kind_w.lower()} in words '{wtext}' = {wv}, in figures {fig}") if fig is not None else "words_govern"
+                    if wr is None:
+                        continue
+                    use = wv if wr == "words_govern" else fig
+                    corrections.append({"contractor": cname, "item": mid, "type": f"WORDS_FIGURES_{kind_w}_DISCREPANCY", "stated_amount": str(fig),
+                                        "words": wtext, "words_value": str(wv), "corrected_amount": str(use), "rule": wr,
+                                        "delta": str(use - fig) if fig is not None else None})
+                    if kind_w == "RATE":
+                        sr = use
+                    else:
+                        sa = use
             if sr is None and sa is None:
                 missing_items.append(mid)
                 continue
@@ -227,22 +326,31 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
                 corrections.append({"contractor": cname, "item": mid, "type": "RATE_DERIVED_FROM_AMOUNT", "stated_amount": str(sa), "derived_rate": str(sr)})
             amt = ext(mi["qty_dec"], sr)
             if sa is not None and m.q(sa) != m.q(mi["qty_dec"] * sr):
-                if rule == "amount_governs":
+                rule = correction_rule(f"{cname} item {mid}: {mi['qty_dec']} x {sr} = {m.q(mi['qty_dec'] * sr)}, stated {sa}")
+                if rule is None:
+                    corrected_rates[mid] = sr
+                    line_amounts[mid] = amt
+                    continue
+                if rule == "error_is_major_deviation":
+                    non_responsive.append(mid)
+                    corrections.append({"contractor": cname, "item": mid, "type": "ARITHMETIC_ERROR_MAJOR_DEVIATION", "stated_rate": str(sr),
+                                        "stated_amount": str(sa), "corrected_amount": str(m.q(sa)), "delta": "0"})
+                    sr, amt = sa / mi["qty_dec"] if mi["qty_dec"] != 0 else sr, m.at("line_amounts", sa)
+                elif rule == "amount_governs":
                     new_rate = sa / mi["qty_dec"] if mi["qty_dec"] != 0 else sr
                     corrections.append({"contractor": cname, "item": mid, "type": "EXTENSION_ERROR_AMOUNT_GOVERNS", "stated_rate": str(sr), "stated_amount": str(sa),
                                         "corrected_rate": str(new_rate), "corrected_amount": str(m.q(sa)), "delta": "0"})
-                    sr, amt = new_rate, (m.q(sa) if rounding == "line" else sa)
+                    sr, amt = new_rate, m.at("line_amounts", sa)
                 else:
                     corrections.append({"contractor": cname, "item": mid, "type": "EXTENSION_ERROR_RATE_GOVERNS", "stated_rate": str(sr), "stated_amount": str(sa),
                                         "corrected_amount": str(m.q(amt)), "delta": str(m.q(amt) - m.q(sa))})
             corrected_rates[mid] = sr
             line_amounts[mid] = amt
         raw_measured = sum(line_amounts.values(), ZERO)
-        measured_sub = m.q(raw_measured) if rounding == "line" else raw_measured
+        measured_sub = subtotal(raw_measured)
         pct_amounts: dict[str, Decimal] = {}
         for pi in pct_items:
-            val = pi["pct_dec"] * measured_sub / HUNDRED
-            val = m.q(val) if rounding == "line" else val
+            val = pct_amt(pi["pct_dec"] * measured_sub / HUNDRED)
             pct_amounts[pi["id"]] = val
             stated = pb["amounts"].get(pi["id"], pb["rates"].get(pi["id"]))
             if stated is not None and m.q(stated) != m.q(val):
@@ -261,10 +369,26 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         allowances = sum(fixed_amounts.values(), ZERO) + provisional_sum
         net_disc = discountable * disc_factor
         net_allow = allowances * disc_factor if pb["disc_ps"] else allowances
-        if rounding == "line":
-            net_disc = m.q(net_disc)
-            net_allow = m.q(net_allow)
+        if disc_pct != ZERO:
+            net_disc = pct_amt(net_disc)
+            net_allow = pct_amt(net_allow)
         corrected_net_total = m.q(net_disc + net_allow)
+        # Tender sum in words vs figures (the read-out total): the governing rule comes from the bidding documents.
+        words_total = None
+        if c.get("total_in_words") is not None:
+            wv, wtext, wsrc = read_words(c.get("total_in_words"), f"contractors[{cname}].total_in_words", c.get("source"))
+            if wv is not None:
+                words_total = wv
+                if stated_readout_total is None:
+                    stated_readout_total = wv
+                elif m.q(wv) != m.q(stated_readout_total):
+                    wr = words_rule(f"{cname} tender sum: words '{wtext}' = {wv}, figures {stated_readout_total}")
+                    if wr is not None:
+                        gov = wv if wr == "words_govern" else stated_readout_total
+                        corrections.append({"contractor": cname, "item": "TENDER_SUM", "type": "WORDS_FIGURES_TOTAL_DISCREPANCY",
+                                            "stated_amount": str(stated_readout_total), "words": wtext, "words_value": str(wv),
+                                            "corrected_amount": str(gov), "rule": wr, "delta": str(gov - stated_readout_total)})
+                        stated_readout_total = gov
         arith_correction = (corrected_net_total - stated_readout_total) if stated_readout_total is not None else ZERO
 
         # Unbalanced rates vs reference (thresholds are sourced Facts; an unsourced check is simply not run)
@@ -312,12 +436,18 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
             ],
             "missing_unpriced_items": missing_items,
             "priced_completeness": "COMPLETE" if not missing_items else "INCOMPLETE_UNPRICED_ITEMS",
+            "responsive": not non_responsive,
+            "non_responsive_reason": (f"arithmetic errors on {non_responsive} are a major deviation under the cited rule; the tender sum as read out "
+                                      "is final and is not corrected") if non_responsive else None,
+            "tender_sum_in_words": None if words_total is None else str(words_total),
             "_early": early_share_pct,
             "_line": line_amounts,
             "_rates": corrected_rates,
             "_disc_ps": pb["disc_ps"],
         })
         corrections_all.extend(corrections)
+    if fb.missing:  # a governing rule or a reading of words is needed before any bid can be ranked
+        raise NeedsEngineer(fb.missing)
 
     # Front-loading reference share: PTE share, else the median early share of the other complete bidders.
     for e in evaluations:
@@ -340,6 +470,10 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         e["variance_vs_pte_pct"] = str(((tot - pte_grand_total) / pte_grand_total * HUNDRED).normalize()) if pte_grand_total else None
         e["abnormally_low_tender"] = None if (al_pct is None or not pte_grand_total) else bool(tot < pte_grand_total * al_pct / HUNDRED)
 
+    for e in evaluations:
+        if not e["responsive"]:
+            # Under a 'major deviation' rule the read-out sum is final: the bid is listed, never corrected or ranked.
+            e["priced_completeness"] = "NON_RESPONSIVE_ARITHMETIC_ERROR"
     evaluations.sort(key=lambda x: (x["priced_completeness"] != "COMPLETE", Decimal(x["corrected_net_total"])))
     complete = [e for e in evaluations if e["priced_completeness"] == "COMPLETE"]
     lowest_total = Decimal(complete[0]["corrected_net_total"]) if complete else None
@@ -367,8 +501,10 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         wi.cell(1, cc).font = FONT_HEADER
         wi.cell(1, cc).fill = FILL_NAVY
 
-    def ext_formula(expr: str) -> str:
-        return "=" + m.excel_round(expr) if rounding == "line" else f"={expr}"
+    def ext_formula(expr: str, stage: str = "line_amounts") -> str:
+        if stage not in m.stages:
+            return f"={expr}"
+        return "=" + m.xl_at(stage, expr)
 
     r0 = 2
     for k, mi in enumerate(measured):
@@ -382,10 +518,10 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         wi.append(row)
     m_last = r0 + len(measured) - 1
     sub_r = m_last + 1
-    row = ["MEASURED SUBTOTAL", "", "", "", ext_formula(f"SUM(E{r0}:E{max(m_last, r0)})")]
+    row = ["MEASURED SUBTOTAL", "", "", "", ext_formula(f"SUM(E{r0}:E{max(m_last, r0)})", "subtotals")]
     for j in range(len(evaluations)):
         ac = get_column_letter(7 + 2 * j)
-        row += ["", ext_formula(f"SUM({ac}{r0}:{ac}{max(m_last, r0)})")]
+        row += ["", ext_formula(f"SUM({ac}{r0}:{ac}{max(m_last, r0)})", "subtotals")]
     wi.append(row)
     for cc in range(5, len(hdr_i) + 1):
         wi.cell(sub_r, cc).font = FONT_FORMULA_BOLD
@@ -394,10 +530,10 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     for pi in pct_items:
         rr += 1
         pct_rows.append(rr)
-        row = [pi["id"], "pct_of_measured_subtotal", float(pi["pct_dec"]), "", ext_formula(f"E{sub_r}*C{rr}/100")]
+        row = [pi["id"], "pct_of_measured_subtotal", float(pi["pct_dec"]), "", ext_formula(f"E{sub_r}*C{rr}/100", "percentage_amounts")]
         for j in range(len(evaluations)):
             ac = get_column_letter(7 + 2 * j)
-            row += ["", ext_formula(f"{ac}{sub_r}*C{rr}/100")]
+            row += ["", ext_formula(f"{ac}{sub_r}*C{rr}/100", "percentage_amounts")]
         wi.append(row)
     fixed_rows = []
     for fi in fixed_items:
@@ -430,8 +566,8 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         allow_factor = f"(1-F{r}/100)" if ev["_disc_ps"] else "1"
         disc_part = f"(C{r}+D{r})*(1-F{r}/100)"
         allow_part = f"(E{r}+G{r})*{allow_factor}"
-        if rounding == "line":
-            total_f = "=" + m.excel_round(m.excel_round(disc_part) + "+" + m.excel_round(allow_part))
+        if Decimal(ev["discount_pct"]) != ZERO and "percentage_amounts" in m.stages:
+            total_f = "=" + m.excel_round(m.xl_at("percentage_amounts", disc_part) + "+" + m.xl_at("percentage_amounts", allow_part))
         else:
             total_f = "=" + m.excel_round(f"{disc_part}+{allow_part}")
         flag_txt = "NOT_TESTED" if ev["front_loading_flagged"] is None else ("FRONT_LOADED_RISK" if ev["front_loading_flagged"] else "BALANCED")
@@ -488,8 +624,11 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     return {
         "status": "ok",
         "evaluation_workbook": str(out_xlsx),
-        "extension_rounding": rounding,
-        "arithmetic_correction_rule": rule,
+        "extension_rounding": f["rounding"],
+        "rounding_stages": dict(m.stages),
+        "arithmetic_correction_rule": lazy.get("arithmetic_correction_rule"),
+        "words_figures_rule": lazy.get("words_figures_rule"),
+        "non_responsive_bidders": [e["contractor"] for e in evaluations if e["priced_completeness"] == "NON_RESPONSIVE_ARITHMETIC_ERROR"],
         "unbalanced_reference": reference,
         "pte_grand_total": str(pte_grand_total) if pte_grand_total is not None else None,
         "pte_early_works_share_pct": str(pte_early_share_pct.normalize()) if pte_early_share_pct is not None else None,

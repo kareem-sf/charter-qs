@@ -62,6 +62,21 @@ COMPANION_CLI_VENDORS = [
     ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "consultant/skills/tender-evaluation-report/scripts/qs_contract_ledger.py"),
     ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "client/skills/capex-feasibility-cashflow/scripts/qs_contract_ledger.py"),
     ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "client/skills/award-governance-gate/scripts/qs_contract_ledger.py"),
+    # Rule-type Facts (no rule inferred from printed figures), document conflicts and rounding stages
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_rule_facts.py", "consultant/skills/variation-and-final-account/scripts/qs_rule_facts.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_rule_facts.py", "consultant/skills/cost-plan-nrm/scripts/qs_rule_facts.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_rule_facts.py", "consultant/skills/pte-and-boq-auditor/scripts/qs_rule_facts.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_rule_facts.py", "consultant/skills/tender-evaluation-report/scripts/qs_rule_facts.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_rule_facts.py", "client/skills/change-control-board/scripts/qs_rule_facts.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_rule_facts.py", "client/skills/drawdown-and-retention-ledger/scripts/qs_rule_facts.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_rule_facts.py", "client/skills/capex-feasibility-cashflow/scripts/qs_rule_facts.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_rule_facts.py", "client/skills/award-governance-gate/scripts/qs_rule_facts.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_rule_facts.py", "subcontractor/skills/scope-and-attendance-auditor/scripts/qs_rule_facts.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_rule_facts.py", "subcontractor/skills/trade-quotation-builder/scripts/qs_rule_facts.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_rule_facts.py", "subcontractor/skills/subcontract-payment-application/scripts/qs_rule_facts.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_rule_facts.py", "subcontractor/skills/subcontract-terms-risk-review/scripts/qs_rule_facts.py"),
+    # Words-versus-figures reader (canonical copy in tender-evaluation-report)
+    ("consultant/skills/tender-evaluation-report/scripts/qs_number_words.py", "subcontractor/skills/subcontract-terms-risk-review/scripts/qs_number_words.py"),
     # Subcontractor: schema-bound RFQ reader and LibreOffice value reconciler (canonical copy lives in the owning skill)
     ("subcontractor/skills/trade-quotation-builder/scripts/qs_rfq_contract.py", "subcontractor/skills/scope-and-attendance-auditor/scripts/qs_rfq_contract.py"),
     ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "subcontractor/skills/trade-quotation-builder/scripts/qs_commercial_xlsx.py"),

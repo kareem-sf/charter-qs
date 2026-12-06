@@ -414,6 +414,20 @@ contingency remains and how close the contract is to its growth cap. Read `refer
   policy, statute or board resolution. A "generally" figure in a policy is not a project Fact until confirmed.
 - `delegated_authority` (each role cited, with `max_single_change` or `unlimited: true`) and `escalation_rules` (an empty
   list is a valid, cited answer). The growth cap is tested on the unrounded percentage.
+- Bands and rules are rule-type records: cite the policy clause or add a `quote` of its words. A locator that only points at
+  a log row or a printed figure is refused (a rule inferred from printed figures is not a document fact).
+- Ceilings ("X or less shall be approved by ...") use `max_single_change` only. Value bands ("between 15,000 and 50,000")
+  add `min_single_change`; record `min_inclusive` / `max_inclusive` from the words ("or less", "not less than" = true;
+  "below", "exceeding", "in excess of" = false). A change in a GAP between bands or in an OVERLAP held by different roles
+  is a DOCUMENT_CONFLICT question showing the cited bands; a change exactly on an edge whose inclusiveness is unstated is
+  asked. Record the ruling on the change as `required_authority_ruling` (a Fact) and re-run. Never pick a band yourself.
+- Escalation conditions: `cumulative_exceeds_contingency`, `changes_completion_date`, `material_scope_change`,
+  `out_of_project_scope` (with a `role`, or `action: "separately_procured"` when the policy says such work is bid
+  separately). Scope conditions need a cited `scope_classification` (`within_scope`, `material_scope_change`,
+  `out_of_project_scope`) on every approved or pending change.
+- `near_limit_band_pct` (a sourced percentage, or `not_applied`): approvals within it below the approver's limit are
+  flagged `APPROVED_JUST_UNDER_LIMIT`; two or more sharing `scope_ref` or `approved_on` are `POSSIBLE_SPLIT_CHANGE_NEAR_LIMIT`.
+  Policies that forbid splitting rarely give a figure, so cite one or record the Engineer's.
 - Each change request is cited and needs `status` (`APPROVED`, `PENDING`, `REJECTED`, `WITHDRAWN`), a PQS-valued amount for
   approved or pending items, and `time_impact_days` when a `changes_completion_date` escalation rule exists.
 
@@ -422,7 +436,8 @@ contingency remains and how close the contract is to its growth cap. Read `refer
 1. Build the change register in decision order from the change-order log or pay applications.
 2. Run `scripts/run_change_control_board.py --config-json <ccb.json> --out Change_Control_Register.xlsx`.
 3. Review `required_authority`, `contingency_remaining`, `contract_growth_pct`, `growth_limit_headroom` and `flags`
-   (`AUTHORITY_EXCEEDED`, `APPROVER_NOT_RECORDED`, `POSSIBLE_SPLIT_CHANGE`, `CONTINGENCY_EXHAUSTED`,
+   (`AUTHORITY_EXCEEDED`, `APPROVED_OUTSIDE_OWN_BAND`, `APPROVER_NOT_RECORDED`, `POSSIBLE_SPLIT_CHANGE`,
+   `APPROVED_JUST_UNDER_LIMIT`, `OUT_OF_PROJECT_SCOPE_APPROVED_AS_CHANGE`, `OUT_OF_PROJECT_SCOPE_CHANGE`, `CONTINGENCY_EXHAUSTED`,
    `PENDING_EXCEEDS_CONTINGENCY`, `CUMULATIVE_GROWTH_LIMIT_BREACH`, `QUOTE_ABOVE_VALUATION`), then
    `formula_reconciliation.status == "ok"`.
 4. Ask the PQS to value disputed changes (Consultant pack, `variation-and-final-account`) before approval.
@@ -616,7 +631,13 @@ certificate workbook whose live formulas are recalculated in LibreOffice and rec
 ## Required Facts (Contract Data / Particular Conditions, never assumed)
 
 Read `references/ipc-rules-guide.md` first.
-1. `rounding.minor_unit_decimals` and `rounding.mode` of the contract currency; `contract.original_contract_sum`.
+1. `rounding.minor_unit_decimals` and `rounding.mode` of the contract currency; `contract.original_contract_sum`. Rounding
+   stages, each `round` or `carry_unrounded`: `rounding.line_amounts` (each quantity x rate line), `rounding.percentage_amounts`
+   (retention, materials, advance recovery) and, when either carries, `rounding.subtotals` (lines D1..D4). Printed lines D,
+   E, F, G3 and I are always amounts in the currency unit.
+   Rounding mode and stages, retention rate / basis / limit and the advance rule are rule-type Facts: cite the clause that
+   states them in words (or add a `quote`), or ask. A locator that points only at a certificate line or a printed figure
+   is refused: a rule reverse-engineered from printed figures is not a document fact.
 2. Retention `rate_pct`, `basis` (`incremental` or `cumulative`), `limit.type` (`none`, `fixed_amount`,
    `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum`) and `limit.value`; `previous_retention_held` for the
    incremental basis; `materials_rate_pct` and `previous_materials_value` when materials on site are valued; releases.
@@ -625,6 +646,11 @@ Read `references/ipc-rules-guide.md` first.
 4. `vat`: `not_applied` or `rate_pct`. `overrun_alert_pct`: the Engineer's quantity-overrun alert level or `not_applied`.
 5. `previous_certificates_total`, taken from the last issued certificate. Other additions state `retainable` true/false;
    materials on site state `eligible_pct`.
+6. When the previous certificate is in the pack, add `previous_certificate` (`net_cumulative_certified`, optional
+   `retention_held`, `retainable_value`, `advance_recovered_to_date`, and its `source`) and/or `previous_payments` (list of
+   cited payments). A mismatch with this certificate's "less previous" figures is a DOCUMENT_CONFLICT question showing both
+   cited values (often a certificate between them is missing). Once the Engineer rules, record the ruling as an engineer
+   Fact on this certificate's figure; the mismatch is then reported in `previous_certificate_checks`.
 
 ## Workflow
 
@@ -721,9 +747,19 @@ front-loading, unbalanced and abnormally low rates. Read `references/evaluation-
 
 ## Required Facts (cite the Instructions to Bidders or the Engineer)
 
-- `rounding.*`, `extension_rounding` (`line` or `total_only`, as the tender's own sheets show), `provisional_sum_total`.
-- `arithmetic_correction_rule` (`unit_rate_governs` or `amount_governs`) when stated extensions are entered as
-  `submitted_amounts`. Each correction is logged in `item_corrections`.
+- `rounding.*` with the stages `rounding.line_amounts`, and, when a percentage item or a discount exists,
+  `rounding.subtotals` and `rounding.percentage_amounts` (each `round` or `carry_unrounded`); `extension_rounding` (`line`
+  = all stages round, `total_only` = none) is a cited shorthand for stages not given one by one. Every rounding fact is a
+  rule: cite the words that state it, or ask. Never deduce it from how the tender's printed totals came out.
+- `provisional_sum_total`.
+- `arithmetic_correction_rule` (`unit_rate_governs`, `amount_governs`, or `error_is_major_deviation` where the ITT says
+  the read-out sum is final and an arithmetic error makes the bid non-responsive) is asked, DECISIVE, only when a stated
+  amount differs from rate x quantity. Each correction is logged in `item_corrections`.
+- Words versus figures: enter the tender sum in words as `total_in_words` (`{"text", "minor_unit_words": ["cents"]}`)
+  beside `opening_readout_total`, and rates / amounts in words as `submitted_rates_in_words` / `submitted_amounts_in_words`.
+  The engine reads the words exactly (English or Arabic). A difference asks `words_figures_rule` (`words_govern` or
+  `figures_govern`, DECISIVE, cited from the ITB) before anything else; a phrase it cannot read asks for the Engineer's
+  `reading`. Never transcribe words as a number yourself.
 - `unbalanced_reference` (`pte` or `median_of_bidders`); `unbalanced_rate_ratio_limit`, `unbalanced_low_ratio_limit`,
   `frontload_share_delta_limit_pct` and `abnormally_low_pct_of_pte`, each a sourced number or `not_applied`. A test that
   is `not_applied` is reported as not tested, never as passed. `early_stage_item_ids` when the front-loading test applies.
@@ -739,7 +775,8 @@ front-loading, unbalanced and abnormally low rates. Read `references/evaluation-
    `front_loading_flagged`, `unbalanced_check_applied`), `tie_for_lowest`, `item_corrections`, `provenance` and
    `formula_reconciliation.status`.
 4. Bids with unpriced items are `INCOMPLETE_UNPRICED_ITEMS`, listed in `incomplete_bidders_not_rankable`, and never returned
-   as `lowest_corrected_bidder`.
+   as `lowest_corrected_bidder`. Under `error_is_major_deviation` a bid with an arithmetic error is
+   `NON_RESPONSIVE_ARITHMETIC_ERROR` and listed in `non_responsive_bidders`.
 
 === consultant/skills/variation-and-final-account/SKILL.md ===
 ---

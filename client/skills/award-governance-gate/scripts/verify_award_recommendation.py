@@ -21,7 +21,7 @@ from typing import Any
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from qs_contract_ledger import NOT_APPLIED, FactBook, ask, load_config, rule_or_not_applied, run_engine  # noqa: E402
+from qs_contract_ledger import NOT_APPLIED, FactBook, ask, get_rule, load_config, rule_or_not_applied, run_engine  # noqa: E402
 
 ZERO = Decimal("0")
 
@@ -38,13 +38,13 @@ def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
     f["bidders"] = fb.get("compliant_bidders_count", ask(
         "compliant_bidders_count", "How many bids were found compliant in the tender evaluation report?",
         "كم عدد العطاءات المستوفية للشروط في تقرير تقييم العطاءات؟", "competition test"), kind="int", minimum=ZERO)
-    f["min_bidders"] = fb.get("min_compliant_bidders", ask(
+    f["min_bidders"] = get_rule(fb, "min_compliant_bidders", ask(
         "min_compliant_bidders", "What minimum number of compliant bids does the Employer's procurement policy require before award?",
         "ما الحد الأدنى لعدد العطاءات المستوفية الذي تشترطه سياسة المشتريات لدى المالك قبل الترسية؟", "competition threshold"), kind="int", minimum=ZERO)
     f["security"] = fb.get("performance_security_pct", ask(
         "performance_security_pct", "What performance security percentage does the recommended bidder provide (from the contract / bid)?",
         "ما نسبة ضمان حسن التنفيذ التي يقدمها المتقدم الموصى به (من العقد / العطاء)؟", "security test"), kind="percent")
-    f["min_security"] = fb.get("min_performance_security_pct", ask(
+    f["min_security"] = get_rule(fb, "min_performance_security_pct", ask(
         "min_performance_security_pct", "What minimum performance security percentage do the ITB / conditions of contract require?",
         "ما الحد الأدنى لنسبة ضمان حسن التنفيذ المطلوب في تعليمات المناقصين / شروط العقد؟", "security threshold"), kind="percent")
     f["front_loaded"] = fb.get("front_loading_flagged", ask(
@@ -55,7 +55,10 @@ def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
         "كم عدد الأسعار غير المتوازنة التي أوردها تقرير التقييم للعطاء الموصى به؟", "unbalanced-bid safeguard"), kind="int", minimum=ZERO)
     f["lowest"] = rule_or_not_applied(fb, "lowest_compliant_bid_amount", ask(
         "lowest_compliant_bid_amount", "What is the lowest compliant corrected bid in the evaluation report (or does the award not follow a lowest-price rule)?",
-        "ما أقل عطاء مستوف مصحح في تقرير التقييم (أم أن الترسية لا تتبع قاعدة أقل سعر)؟", "value-for-money test"), minimum=ZERO)
+        "ما أقل عطاء مستوف مصحح في تقرير التقييم (أم أن الترسية لا تتبع قاعدة أقل سعر)؟", "value-for-money test"), rule=False, minimum=ZERO)
+    # This is an approve / refer gate: every fact here decides the board's decision, so each question is DECISIVE.
+    for m in fb.missing:
+        m["question"]["impact"] = "DECISIVE"
     return fb, f
 
 
