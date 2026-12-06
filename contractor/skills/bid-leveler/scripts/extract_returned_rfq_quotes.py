@@ -177,6 +177,16 @@ def extract_quotes(
         wb_m.close()
         wb_mf.close()
 
+    dup_keys = sorted({ln["key"] for ln in base["lines"] if sum(1 for x in base["lines"] if x["key"] == ln["key"]) > 1})
+    if dup_keys:
+        # Lines are paired by their key; a key that repeats (item numbers restarting per bill) cannot pair them.
+        q = _layout_question(master_rfq_xlsx, "issued RFQ", openpyxl.load_workbook(str(master_rfq_xlsx), read_only=False))
+        q.field = f"rfq_layout[{master_rfq_xlsx.name}].key"
+        q.en = (f"The line key of '{master_rfq_xlsx.name}' repeats ({', '.join(dup_keys[:8])}), so returned lines cannot be "
+                "paired one-to-one. Which column holds a key that is unique per line (e.g. Master_BOQ_ID)?")
+        q.ar = f"مفتاح البنود في '{master_rfq_xlsx.name}' مكرر ({', '.join(dup_keys[:8])}). أي عمود يحمل مفتاحاً فريداً لكل بند؟"
+        raise NeedsEngineer([{"field": q.field, "question": q.as_dict(),
+                              "reason": f"'{q.field}' repeats for {len(dup_keys)} keys"}])
     boq_items: list[dict[str, Any]] = []
     baseline_by_key: dict[str, dict[str, Any]] = {}
     lines_without_quantity: list[str] = []
@@ -242,7 +252,7 @@ def extract_quotes(
                 alert("DESCRIPTION_TAMPERED", key, baseline=b["description"], vendor=ln["description"],
                       baseline_cell=bcell("description", b["row"]), vendor_cell=vcell("description", ln["row"]),
                       whitespace_only=" ".join(ln["description"].split()) == " ".join(b["description"].split()))
-            if b["quantity"] is not None and (ln["quantity"] is None or ln["quantity"] != b["quantity"]):
+            if ln["quantity"] != b["quantity"]:  # includes a quantity written on a line issued without one
                 alert("QTY_TAMPERED", key, baseline=str(b["quantity"]),
                       vendor=None if ln["quantity"] is None else str(ln["quantity"]),
                       baseline_cell=bcell("quantity", b["row"]), vendor_cell=vcell("quantity", ln["row"]))

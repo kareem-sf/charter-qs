@@ -173,7 +173,9 @@ def level_bids(input_json: Path, out_xlsx: Path, db_path: Path | None = None) ->
             checks = (("quoted_description", "description", "DESCRIPTION_TAMPERED"),
                       ("quoted_item_code", "item_code", "ITEM_CODE_CHANGED"))
             for q_key, l_key, kind in checks:
-                if qe.get(q_key) is not None and ln.get(l_key) is not None and str(qe[q_key]) != str(ln[l_key]) \
+                # Compared only when the quote carries the field (a bidder template without an item-code column
+                # has changed nothing by leaving it out).
+                if str(qe.get(q_key) or "").strip() and ln.get(l_key) is not None and str(qe[q_key]) != str(ln[l_key]) \
                         and (b.get("name"), mid, kind) not in seen_changes:
                     rfq_changes.append({"bidder": b.get("name"), "master_boq_id": mid, "type": kind,
                                         "baseline": ln[l_key], "vendor": qe[q_key]})

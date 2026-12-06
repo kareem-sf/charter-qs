@@ -110,10 +110,14 @@ def bill_percentage_lines(client_boq: Path | None, schema_json: Path | None,
             if r.row_kind not in ("MEASURED_ITEM", "RATE_ONLY", "PROVISIONAL_SUM"):
                 continue
             m = _PCT_TEXT_RE.search(r.raw_description or "")
-            if "PERCENTAGE_OF_BASE_ITEM" in r.anomalies or str(r.unit).strip() == "%" or m:
+            qty = to_decimal(r.quantity)
+            # A % written in a measured item's description is a specification (98% compaction), not a markup line:
+            # only provisional sums and single-unit / unquantified lines that state a % are candidates.
+            single = r.row_kind == "PROVISIONAL_SUM" or qty is None or qty == 1
+            if "PERCENTAGE_OF_BASE_ITEM" in r.anomalies or str(r.unit).strip() == "%" or (m and single):
                 seen.add(r.master_boq_id)
                 out.append({"value": None, "percentage_line": r.master_boq_id,
-                            "stated_pct": m.group(1) if m else None,
+                            "stated_pct": m.group(1) if (m and single) else None,
                             "label": f"{r.raw_description[:90]} [{r.unit}]",
                             "source": {"type": "document", "file": client_boq.name,
                                        "locator": f"{r.sheet_name}!R{r.row_number}"}})

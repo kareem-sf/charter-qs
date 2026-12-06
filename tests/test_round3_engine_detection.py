@@ -149,6 +149,24 @@ def test_hidden_leak_sheet_reports_every_row_and_hidden_bill_columns(tmp_path: P
     assert col["rows"] == ["H2=45.5", "H3=55"]
 
 
+def test_leak_copy_of_a_line_whose_quantity_is_text_is_still_found(tmp_path: Path) -> None:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Bill"
+    ws.append(["No", "Description", "Unit", "Qty", "Rate", "Amount"])
+    ws.append([1, "Lettering with black Japan paint of approved brand", "Per letter", "7000 letters", 6.15, None])
+    ws.append([2, "Granular sub-base", "cum", 120, 2924.85, None])
+    ipc = wb.create_sheet("IPC_Backup")
+    ipc.sheet_state = "hidden"
+    ipc.append(["1", "Lettering with black Japan", 7000, "Per letter", 6.15, 43050])  # cut-short text, qty as number
+    ipc.append(["2", "Granular sub-base", 120, "cum", 2924.85, 350982])
+    p = tmp_path / "t.xlsx"
+    wb.save(p)
+    rep = parse_boq_with_schema(p, {"sheets": [{**SHEET, "row_semantics": {"min_unquantified_preamble_len": 100000}}]})
+    leak = next(a for a in rep.formula_anomalies if a["type"] == "HIDDEN_SHEET_PRICED_COPY_OF_BILL")
+    assert [(x["hidden_cell_row"], x["matched_on"]) for x in leak["rows"]] == [(1, "description_start+rate"), (2, "description")]
+
+
 def test_declared_lump_sum_and_rate_only_amounts_reconcile_without_false_delta(tmp_path: Path) -> None:
     rows = [[1, "Excavation", "m3", 10, 5, 50], [2, "Mobilisation", "Sum", "Item", 1000, 1000],
             [3, "Dayworks labour", "hr", "Rate only", 20, 300], [None, "Total carried to summary", None, None, None, 1350]]

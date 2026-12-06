@@ -202,3 +202,30 @@ def test_closer_asks_markup_first_with_the_bills_percentage_lines(tmp_path: Path
     assert order.index("ohp_markup_pct") < order.index("duration_months") < order.index("rate_rounding_mode")
     impacts = {m["field"]: m["question"]["impact"] for m in env["missing"]}
     assert impacts["rate_rounding_mode"] == "PRESENTATION" and impacts["dry_cost_items"] == "DECISIVE"
+
+
+def test_extractor_refuses_a_repeating_line_key_and_flags_a_quantity_written_on_a_rate_only_line(tmp_path: Path) -> None:
+    base = tmp_path / "RFQ.xlsx"
+    _issued_rfq(base)
+    wb = openpyxl.load_workbook(base)
+    wb["RFQ_BOQ_Pricing"]["E4"] = None  # issued without a quantity (rate-only)
+    wb.save(base)
+    ret = openpyxl.load_workbook(base)
+    ret["RFQ_BOQ_Pricing"]["E4"] = 12
+    ret.save(tmp_path / "A.xlsx")
+    out = tmp_path / "q.json"
+    proc = _run(EXTRACT, "--baseline-rfq", str(base), "--vendor", f"A={tmp_path / 'A.xlsx'}", "--package-code", "WP",
+                "--out-json", str(out))
+    assert proc.returncode == 0
+    assert [(a["master_boq_id"], a["type"], a["vendor"]) for a in json.loads(out.read_text())["stealth_rfq_tampering_alerts"]] == [
+        ("X3", "QTY_TAMPERED", "12")]
+    # Item numbers restart per bill: a key that repeats cannot pair lines, so it is asked, never paired by order.
+    wb = openpyxl.load_workbook(base)
+    wb["RFQ_BOQ_Pricing"]["B3"] = "02.01"
+    wb.save(base)
+    layout = tmp_path / "l.json"
+    layout.write_text(json.dumps({"RFQ.xlsx": {"sheet": "RFQ_BOQ_Pricing", "first_data_row": 2,
+                                               "columns": {"item_code": "B", "description": "C", "unit": "D", "quantity": "E"}}}))
+    env = json.loads(_run(EXTRACT, "--baseline-rfq", str(base), "--vendor", f"A={tmp_path / 'A.xlsx'}", "--package-code",
+                          "WP", "--out-json", str(out), "--layout-json", str(layout)).stdout)
+    assert env["ask_now"]["field"] == "rfq_layout[RFQ.xlsx].key" and "02.01" in env["ask_now"]["question_en"]

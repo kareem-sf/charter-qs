@@ -1690,6 +1690,7 @@ def parse_boq_with_schema(
             "code": code_c, "description": desc_c, "unit": unit_c, "qty": qty_c, "rate": rate_c, "amount": amt_c,
             "currency_tokens": currency_tokens, "decimal_comma_mode": dec_comma_mode,
             "ditto_phrases": [str(t).strip().lower() for t in (sem.get("ditto_phrases") or []) if str(t).strip()],
+            "data_start_row": start_r, "data_end_row": end_r,
         }
         non_item_amounts: list[dict[str, Any]] = []
         sheet_measured_cnt = 0
@@ -2354,7 +2355,9 @@ def _hidden_sheet_findings(
       R2 description_start+quantity+rate: the row holds the item's own quantity AND rate (both non-zero, exact) and a
          text cell that begins the item's description (a copy whose description was cut short);
       R3 item_code+quantity: a cell equals an item code that is unique in the bill, another cell equals that item's
-         quantity exactly, and the row holds at least one more non-zero number (a rate or amount).
+         quantity exactly, and the row holds at least one more non-zero number (a rate or amount);
+      R4 description_start+rate: a text cell that begins the item's description and the item's exact non-zero rate
+         (a copy whose quantity the bill states as text or omits).
     The finding is a flag for the Engineer (a leaked estimate or a legacy IPC tab); nothing is excluded or priced.
     """
     findings: list[dict[str, Any]] = []
@@ -2377,7 +2380,13 @@ def _hidden_sheet_findings(
         "description": "R1: text cell equals the bill item's description (whitespace/case normalised) + a non-zero number",
         "description_start+quantity+rate": "R2: the item's exact quantity and rate + a text cell beginning its description",
         "item_code+quantity": "R3: a unique bill item code + that item's exact quantity + another non-zero number",
+        "description_start+rate": "R4: a text cell beginning the item's description + the item's exact non-zero rate",
     }
+    by_rate: dict[Decimal, list[ParsedBOQRow]] = {}
+    for r in parsed_rows:  # any bill line with a rate (a priced line whose quantity is text reads as narrative)
+        rt = to_decimal(r.rate)
+        if rt:
+            by_rate.setdefault(rt, []).append(r)
     for sname in wb_f.sheetnames:
         ws_f = wb_f[sname]
         if ws_f.sheet_state == "visible":
@@ -2430,6 +2439,14 @@ def _hidden_sheet_findings(
                     if qty_hits and others:
                         item, how = cand, "item_code+quantity"
                         break
+            if item is None and texts:
+                for _c, v in nums:
+                    for cand in by_rate.get(Decimal(str(v)), []):
+                        if any(len(t) > 1 and not t.isdigit() and cand.raw_description.strip().startswith(t) for t in texts):
+                            item, how = cand, "description_start+rate"
+                            break
+                    if item:
+                        break
             if item is not None:
                 copy_rows.append(
                     {
@@ -2472,11 +2489,11 @@ def _hidden_sheet_findings(
 
 
 def _hidden_column_findings(wb_v: Any, wb_f: Any, sheet_cells: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """Hidden columns inside a bound bill that hold numbers (a leaked estimate column, an old rate column).
-
-    Every non-empty numeric cell of every hidden column is listed with its cell reference; nothing is excluded."""
+    """Hidden columns inside a bound bill that hold numbers on the bill's data rows (a leaked estimate column, an old
+    rate column). Every non-zero numeric cell is listed with its reference; header numbering rows above the declared
+    first data row are not bill data and are not reported."""
     out: list[dict[str, Any]] = []
-    for sname in sheet_cells:
+    for sname, spec in sheet_cells.items():
         ws_f = wb_f[sname]
         ws_v = wb_v[sname]
         hidden_cols: set[int] = set()
@@ -2486,19 +2503,23 @@ def _hidden_column_findings(wb_v: Any, wb_f: Any, sheet_cells: dict[str, dict[st
             lo = int(dim.min or column_index_from_string(key))
             hi = int(dim.max or lo)
             hidden_cols.update(range(lo, min(hi, ws_f.max_column or hi) + 1))
+        r0 = int(spec.get("data_start_row") or 1)
+        r1 = int(spec.get("data_end_row") or ws_v.max_row or 0)
+        cells = []
         for c in sorted(hidden_cols):
-            cells = []
-            for r in range(1, (ws_v.max_row or 0) + 1):
+            for r in range(r0, r1 + 1):
                 v = ws_v.cell(r, c).value
                 if isinstance(v, (int, float, Decimal)) and not isinstance(v, bool) and v != 0:
                     cells.append(f"{get_column_letter(c)}{r}={v}")
-            if cells:
-                out.append({
-                    "sheet": sname, "type": "HIDDEN_COLUMN_WITH_NUMBERS", "cell": get_column_letter(c),
-                    "detail": (f"Column {get_column_letter(c)} of bill '{sname}' is hidden and holds {len(cells)} non-zero "
-                               "numbers (all listed). Rule: any non-zero numeric cell in a hidden column of a bound bill."),
-                    "rows": cells,
-                })
+        if cells:
+            cols = sorted({re.match(r"[A-Z]+", x).group(0) for x in cells}, key=column_index_from_string)
+            out.append({
+                "sheet": sname, "type": "HIDDEN_COLUMN_WITH_NUMBERS", "cell": ",".join(cols),
+                "detail": (f"Hidden column(s) {', '.join(cols)} of bill '{sname}' hold {len(cells)} non-zero numbers on "
+                           "the bill's data rows (all listed). Rule: any non-zero numeric cell in a hidden column of a "
+                           "bound bill, between its first and last data row."),
+                "rows": cells,
+            })
     return out
 
 
