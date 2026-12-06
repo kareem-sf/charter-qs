@@ -1018,6 +1018,7 @@ Check `.tender/tender_graph.db` if present in a local workspace, or inspect uplo
 
 ## Gotchas
 
+- A script that exits with code 3 (`status: NEEDS_ENGINEER`) is waiting for one Engineer answer: ask its `ask_now` question, store the answer as an engineer-sourced Fact (see `references/eitl-protocol.md`), and re-run. Never fill the gap with a typical value.
 - Never chain all 5 tendering stages autonomously in a single turn without Engineer checkpoints. Construction tendering decisions carry real commercial liability and require EITL sign-off at each gate.
 
 === contractor/skills/docx/SKILL.md ===
@@ -1219,20 +1220,51 @@ metadata:
 
 Extracts exact geometric quantities from CAD drawings (`.dxf` open lines, polylines, arcs, circles, closed areas, and block counts) and BIM models (`.ifc` `IfcElementQuantity` volumes, areas, lengths, weights, and counts) and reconciles them deterministically against Client BOQ quantities.
 
-## Constitutional Gate (Zero Assumptions)
+## Strict Rule (no default, no guess, no probability)
 
-Read `references/qto-reconciliation-rules.md` before interpreting variances:
-1. Confirm the contract measurement basis (`REMEASURED` vs `LUMP_SUM`) with the Engineer via a single EITL question if it is not stated in the contract.
-2. Units are never guessed. DXF quantities are converted to metres from the drawing's own `$INSUNITS`; IFC quantities to SI from the model's own `IfcUnitAssignment`. If the probe reports a unitless drawing or a unit plausibility warning, ask the Engineer and pass the answer as `confirmed_insunits` on that DXF entry. `unit_scale_factor` only converts the measured SI quantity into the BOQ unit (e.g. m3 to tonnes); never use it to fix drawing units.
-3. Every EITL status (`NO_MODEL_SOURCE`, `NOT_MEASURABLE`, `PARTIAL_MODEL_COVERAGE`, `AMBIGUOUS_QUANTITY_SET`, `UNIT_CHECK_REQUIRED`, `POSSIBLE_EXPLODED_BLOCK`, `UNREADABLE_SOURCE`) means the model cannot answer the item yet: ask the Engineer one question at a time; never report it as a variance.
-4. Never invent layer-to-BOQ mappings; inspect layers/classes via `probe_tender_structure.py` first and confirm ambiguous layer roles with the Engineer.
+Every value that changes a quantity, a variance or a status is a Fact: cited from a document
+(`{"value", "source": {"type": "document", "file", "locator"}}`) or confirmed by the Engineer
+(`{"type": "engineer", "question", "answer", "confirmed_at"}`). The script reads them through `qs_eitl.FactBook`;
+a missing Fact exits `3` with a `NEEDS_ENGINEER` envelope. Ask its `ask_now` question only (one per turn, in the
+Engineer's language), record the answer as an engineer-sourced Fact, and re-run. Search the tender documents first:
+never ask what the documents already state.
+
+## Facts the reconciler needs
+
+Read `references/qto-reconciliation-rules.md` for the full config contract.
+1. `contract_type` (`REMEASURED` | `LUMP_SUM`, cite the contract clause) and `tolerance_pct` (the variance limit;
+   cite the procedure or ask). Neither has a default.
+2. Per mapping: `mapping_source` (who confirmed that this layer / block / IFC class measures this BOQ item),
+   `boq_quantity` (cite the BOQ file, sheet and row; `0` only when the Engineer confirms the item is not billed)
+   and `unit_scale_factor` unless the BOQ unit is the measured SI unit itself (m, m2, m3, kg, nr).
+   `source_type`, `layer` / `metric`, `block_name`, `ifc_class` / `quantity_name` are required (no defaults).
+3. A DXF with no stated unit (`$INSUNITS` 0, absent or unknown) needs `confirmed_insunits`. An IFC whose
+   `IfcUnitAssignment` omits a unit type that a mapped quantity uses needs `confirmed_unit_scale_to_si.<TYPE>`.
+4. A quantity name that has different values in several quantity sets needs `quantity_set`; the envelope lists the
+   candidate sets with their totals.
+5. Optional `plausibility_envelopes` (`dxf_extent_m`, `ifc_median_length_m`, each `[min, max]` in metres) are Facts
+   too. Without them no plausibility judgement is made. With them, a file outside the envelope only gets a unit
+   question in the output; its quantities are never changed or blocked.
 
 ## Workflow
 
-1. Inspect CAD layers, blocks, and IFC quantity sets using `TenderGraphDB` or `probe_tender_structure.py`.
-2. Prepare the confirmed mapping JSON (`contract_type`, `tolerance_pct`, `dxf_files`, `ifc_files`, `mappings`).
-3. Run `scripts/reconcile_qto_vs_boq.py --config-json <qto.json> --out QTO_vs_BOQ_Reconciliation.xlsx --db .tender/tender_graph.db`.
-4. Review flagged `SIGNIFICANT_OVERRUN`, `SIGNIFICANT_UNDERRUN`, and `UNMEASURED_IN_BOQ` items and route Client clarifications to `tender-rfi-hunter`.
+1. Run `probe_tender_structure.py` and read the DXF `layer_qto_preview` (with raw drawing-unit values), `extents`,
+   `unexploded_inserts`, `blocks_defined_not_inserted` and the IFC `quantity_sets_by_class`,
+   `ambiguous_quantity_names`, `missing_unit_types`, `classes_without_any_quantity_set`.
+2. Propose each layer / class to BOQ item binding to the Engineer (or cite where a document defines it); never invent
+   one.
+3. Write the config JSON with the Facts above and run
+   `scripts/reconcile_qto_vs_boq.py --config-json <qto.json> --out QTO_vs_BOQ_Reconciliation.xlsx --db .tender/tender_graph.db`.
+4. On exit `3`, ask `ask_now`, add the Fact and re-run. On exit `0`, review `SIGNIFICANT_OVERRUN`,
+   `SIGNIFICANT_UNDERRUN` and `UNMEASURED_IN_BOQ` rows and any `unit_questions`, and route Client clarifications to
+   `tender-rfi-hunter`. The workbook has a `Provenance` sheet listing every Fact used.
+
+## Gotchas
+
+- EITL statuses (`NO_MODEL_SOURCE`, `NOT_MEASURABLE`, `PARTIAL_MODEL_COVERAGE`, `POSSIBLE_EXPLODED_BLOCK`,
+  `UNREADABLE_SOURCE`) are not variances: the measured quantity is blank, never a fabricated `0`.
+- Quantities and percentages are exact `Decimal`s; nothing is rounded. The workbook only formats them for display.
+- `unit_scale_factor` converts the measured SI quantity into the BOQ unit. Never use it to fix a drawing unit.
 
 === contractor/skills/tender-brief/SKILL.md ===
 ---
@@ -1248,49 +1280,60 @@ metadata:
 
 # Tender Brief & EITL Go/No-Go Adjudicator (ملخص كراسة الشروط وقرار دخول المناقصة)
 
-Probes any incoming tender structure without hardcoded template assumptions, verifies referenced annexes dynamically, extracts citation-locked contractual facts, and runs a one-question-at-a-time EITL Go/No-Go evaluation.
+Probes any incoming tender structure without hardcoded template assumptions, verifies referenced annexes against agent-declared file-name tokens, extracts citation-locked contractual facts, audits the tender schedule against the assessment standard the Engineer confirms, and runs a fact-gated Go/No-Go decision.
+
+## Strict Rule (no default, no guess, no probability)
+
+Every value that changes a number or a decision is a Fact: cited from the documents (`{"type": "document", "file", "locator"}`) or confirmed by the Engineer (`{"type": "engineer", "question", "answer", "confirmed_at"}`). The scripts hold no weights, scores, thresholds, schedule limits or calendar hours of their own. When a Fact is missing they exit `3` with a `NEEDS_ENGINEER` envelope: search the documents first and cite the Fact; only if it is not written there, ask the Engineer `ask_now` (one question, their language, options only from the documents), record the answer as an engineer Fact, and re-run.
 
 ## When to Use
 
 - Receiving a new Invitation to Tender (ITT) or RFP package in any language or document structure.
 - Summarizing key tender dates, bond requirements, payment cycles, retention, liquidated damages, and contractual risks.
-- Deciding `GO`, `CONDITIONAL GO`, `NO-GO`, or `HOLD` strictly from verified document citations plus confirmed company capacity.
+- Auditing the tender programme (`.xer` / MSPDI `.xml`) against a confirmed schedule assessment standard.
+- Deciding `GO`, `CONDITIONAL GO`, `NO-GO`, or `HOLD` strictly from cited documents plus confirmed company policy and capacity.
 
 ## Steps
 
 1. **Pass 1 & 2 - Structural Probe & Completeness Audit:**
-   Run `probe_tender_structure.py` first to inspect all files, PDF front-matter/outlines, and Excel structures. Synthesize `tender_schema.json` (including `referenced_documents_to_verify` spotted in the ITT/BOQ text), then run:
+   Run `probe_tender_structure.py` first to inspect all files, PDF front-matter/outlines, and Excel structures. Synthesize `tender_schema.json`, including `referenced_documents_to_verify` spotted in the ITT/BOQ text, each with the `file_match_tokens` you read in the documents, then run:
 
    ```bash
    uv run --no-project scripts/audit_tender_docs.py --input "<tender_path>" --schema-json ".tender/tender_schema.json"
    ```
 
-   Inspect any `scanned_pages_requiring_llm_vision` crops visually using `../pdf/SKILL.md`.
+   `referenced_document_checks` reports `FILE_NAME_MATCH` (with the matched files), `NOT_FOUND`, or `NO_MATCH_RULE` (you gave no tokens: declare them or ask). Inspect any `scanned_pages_requiring_llm_vision` crops visually using `../pdf/SKILL.md`.
 
 2. **EITL Gate 1 - Document Completeness Checkpoint:**
-   Show the Engineer a concise inventory of detected files and `potentially_missing_referenced_documents`. Ask **one question**: proceed on available files (logging missing docs as open risks) or wait for uploads?
+   Show the Engineer the inventory and the referenced-document checks. Ask **one question**: proceed on the documents received (logging missing ones as open risks) or hold? Record the answer as the `hold_for_missing_documents` Fact.
 
 3. **Citation-Locked Fact Sheet Playback:**
-   Consult `references/contract-risk-checklist.md`. Query `.tender/tender_graph.db` (indexed via `scripts/ingest_tender.py`) for contract clauses in the project's native language. Present only verified facts with `[File - Page/Clause/Sheet]`, marking unstated items as `[Not Stated in Uploaded Documents]`.
+   Consult `references/contract-risk-checklist.md` for *what to look for* (it contains no values). Query `.tender/tender_graph.db` (indexed via `scripts/ingest_tender.py`) for contract clauses in the project's native language. Present only verified facts with `[File - Page/Clause/Sheet]`, marking unstated items as `[Not Stated in Uploaded Documents]`.
 
-4. **EITL Gate 2 - One-Question-at-a-Time Go/No-Go Interview:**
-   Consult `references/go-nogo-rubric.md`. Ask the 4 internal gates **one question per turn**:
-   - `eligibility_fit` (`PASS` | `JV_REQUIRED` | `FAIL_DISQUALIFIER`)
-   - `bonding_and_cashflow` (`STRONG` | `TIGHT_FINANCING_COST` | `BLOCKED`)
-   - `bidding_time_capacity` (`SUFFICIENT` | `EXTENSION_NEEDED` | `IMPOSSIBLE`)
-   - `execution_and_client` (`FAVORABLE` | `NEUTRAL_FIRST_TIME` | `HIGH_RISK`)
-
-5. **Deterministic Scoring & Engineer Sign-Off:**
+4. **Schedule Quality Audit (only when the tender includes a programme):**
+   The probe reports threshold-free measurements only (open ends, leads, lags, relationship and constraint types, negative float, invalid dates, out-of-sequence progress, loops, dangling links, stored dates that contradict logic, calendars whose day length the file does not state). Ask the Engineer which assessment standard applies, cite that standard for every threshold and definition (see `references/schedule-assessment-facts.md`), then run:
 
    ```bash
-   uv run --no-project scripts/score_gonogo.py --input-json "<eitl_answers.json>" --db ".tender/tender_graph.db"
+   uv run --no-project scripts/audit_schedule_health.py --schedule "<file.xer>" --config-json ".tender/schedule_facts.json" --language ar
    ```
 
-   Confirm the verdict with the Engineer before generating the final Executive Brief.
+   `overall` is `PASS`, `FAIL` or `NOT_ASSESSABLE` (loops, dangling links, truncated file, stored dates contradicting logic, or a check the file cannot measure). Report `NOT_ASSESSABLE` causes as findings; never fill them in.
+
+5. **EITL Gate 2 - Go/No-Go Interview:**
+   Read `references/go-nogo-rubric.md`. The scorecard (criteria, options, points, hard blockers, conditions) and the verdict thresholds come from the company's bid policy document (cite it) or are confirmed once by the Engineer. Then ask the criteria **one question per turn**, using the options of the confirmed scorecard only.
+
+6. **Deterministic Scoring & Engineer Sign-Off:**
+
+   ```bash
+   uv run --no-project scripts/score_gonogo.py --input-json "<gonogo_facts.json>" --db ".tender/tender_graph.db" --language ar
+   ```
+
+   Confirm the verdict with the Engineer before generating the final Executive Brief; quote the `provenance` ledger.
 
 ## Gotchas
 
-- `score_gonogo.py` exits with code `3` if any EITL answer is missing; never invent placeholder contractor answers.
+- Every script exits `3` with `NEEDS_ENGINEER` when a Fact is missing; ask only `ask_now`, never invent placeholder answers, weights, thresholds or calendar hours.
+- A schedule without `day_hr_cnt` and with unequal working days has no single day length: the audit asks for it per calendar instead of assuming one.
 
 === contractor/skills/tender-graph/SKILL.md ===
 ---
@@ -1346,6 +1389,11 @@ Transforms any construction tender (regardless of language, country, Excel/PDF B
 
 - `ingest_tender.py` refuses to run without `--schema-json` so Python never guesses unfamiliar tender layouts.
 - Always check `reconciliation_reports` and `stale_packages` after ingesting a new revision or Addendum.
+- Strict rule: the contract states every choice. `cross_reference_rules` need `edge_type`, `explicit_edges` need `edge_type` and `confidence_mode`, and the optional `candidate_linker` needs all four of its parameters (exit 2 otherwise).
+- Lexical links are proposals only (`CANDIDATE_LINK`). They never count as `SPECIFIES` / `DRAWN_ON`, so `--orphans` still lists the item until the Engineer confirms a link (then add it to `explicit_edges`).
+- Read `eitl_action_flags` after each ingest: scanned pages needing vision (with or without a crop), `SPEC_DEFINITION_PAGE_CANDIDATES`, `DRAWING_DISCIPLINE_AMBIGUOUS`, and parse failures. Each one is a question for the Engineer, not something to resolve silently.
+- `excluded_paths` lists every file that was not ingested (inside `_` / `.` folders or an unsupported extension). Tell the Engineer if a tender document appears there.
+- `query_graph.py` and `render_tender_map.py` return every hit or node unless `--limit` / `--max-nodes` is given. When a cap is given, the totals and `nodes_omitted` are reported. A search hit marked `ANY_TERM_FALLBACK` matched only some of the terms.
 
 === contractor/skills/tender-rfi-hunter/SKILL.md ===
 ---
@@ -1369,23 +1417,48 @@ Combines deterministic BOQ/scanned-page anomaly detection with Agent-synthesized
 - Identifying missing referenced reports (geotechnical, topographical, AVL, addenda), zeroed extensions, rate-only traps, or orphan scope items.
 - Exporting `Consultant_RFI_Log.xlsx` with zero commercial price/strategy leakage alongside `Internal_RFI_Risk_Tracker.xlsx`.
 
+## Strict Rule (no default, no guess, no probability)
+
+Every candidate this skill produces comes from an exact comparison (an FTS5 match in the mode the Agent states, an
+exact file-name token, a deterministic BOQ anomaly flag). Nothing is decided by similarity, rank or a threshold.
+Dispositions and cost exposures are Facts: an Engineer-sourced `eitl_disposition` per finding, and an optional
+cited or confirmed `estimated_cost_exposure`. A missing Fact exits `3` with a `NEEDS_ENGINEER` envelope; ask its
+`ask_now` question only, one per turn, in the Engineer's language.
+
 ## Steps
 
-1. **Ensure Schema-Bound Graph Index & Synthesize Semantic Probes:**
-   If `.tender/tender_graph.db` does not exist yet, run `scripts/probe_tender_structure.py` followed by `scripts/ingest_tender.py --schema-json`. Then synthesize a `probes.json` file in the project's native language (`precedence_fts_queries`, `missing_document_probes`, `conflict_fts_probes`) and run:
+1. **Ensure the graph and write probes:**
+   If `.tender/tender_graph.db` does not exist yet, run `scripts/probe_tender_structure.py` followed by
+   `scripts/ingest_tender.py --schema-json`. Then write `probes.json` in the project's native language. Every probe
+   states its own search mode; nothing is defaulted:
+
+   ```json
+   {"precedence_fts_queries": [{"fts_query": "order of precedence", "match": "all", "prefix": false}],
+    "missing_document_probes": [{"fts_query": "geotechnical report", "match": "all", "prefix": true,
+                                 "expected_file_tokens": ["geotech", "soil"], "document_label": "Geotechnical Report"}],
+    "conflict_fts_probes": [{"fts_query": "ceiling tile thickness", "match": "all", "prefix": false, "topic": "Ceiling tiles"}]}
+   ```
 
    ```bash
    uv run --no-project scripts/hunt_rfi_conflicts.py --db ".tender/tender_graph.db" --probes-json ".tender/probes.json"
    ```
 
+   Every hit is returned (no top-N). `probe_report` says for each probe whether it found references, whether a file
+   name in the manifest contains an expected token, or whether it found nothing (rewrite the query and re-run).
+
 2. **Self-Answer & Order-of-Precedence Filter:**
-   Check `precedence_excerpts` (General Notes, Preambles, Order of Precedence) via FTS5 and drop items unambiguously answered in the documents.
+   Read `precedence_excerpts` (General Notes, Preambles, Order of Precedence) and propose dropping items the
+   documents answer, quoting the clause. The Engineer confirms each drop.
 
 3. **EITL Gate 1 & 2 - Missing Documents & Commercial Triage:**
-   Read `references/rfi-triage-strategy.md`. Remember Consultant RFI replies broadcast to **all competing bidders**. Walk through high-impact findings one checkpoint at a time with dual `[Doc A]` vs. `[Doc B]` citations so the Engineer assigns `SEND_RFI`, `INTERNAL_NOTE`, or `DISMISS`.
+   Read `references/rfi-triage-strategy.md`. Consultant RFI replies go to **all competing bidders**. Walk through
+   findings one checkpoint at a time with dual `[Doc A]` vs. `[Doc B]` citations; the Engineer assigns `SEND_RFI`,
+   `INTERNAL_NOTE` or `DISMISS`. Record each as `{"value": ..., "source": {"type": "engineer", ...}}`.
 
 4. **Zero-Leak Certification & Dual-Workbook Export:**
-   Review every `SEND_RFI` query in the project's language to verify zero cost/margin/strategy leakage (`"agent_zero_leak_certified": true`, plus optional `confidential_terms_to_block`), confirm wording with the Engineer, and run:
+   Review every `SEND_RFI` query in the project's language for cost, margin or strategy leakage
+   (`"agent_zero_leak_certified": true`, plus project `confidential_terms_to_block`), confirm wording with the
+   Engineer, and run:
 
    ```bash
    uv run --no-project scripts/export_rfi_logs.py --input-json "<triaged_findings.json>" --out-dir "<output_dir>" --db ".tender/tender_graph.db"
@@ -1393,7 +1466,12 @@ Combines deterministic BOQ/scanned-page anomaly detection with Agent-synthesized
 
 ## Gotchas
 
-- `export_rfi_logs.py` deterministically blocks (`exit 4`) any `SEND_RFI` lacking `agent_zero_leak_certified: true` or leaking confidential `estimated_cost_exposure` figures or blocked commercial terms.
+- `export_rfi_logs.py` blocks (`exit 4`) any `SEND_RFI` lacking `agent_zero_leak_certified: true`, containing its
+  own exposure figure (any size, any number format) or a blocked term.
+- A finding without an exposure Fact is listed in `unquantified_findings`; its cell stays blank and the total covers
+  quantified findings only. Never enter `0` for "unknown".
+- `UNLINKED_SPEC_OR_DRAWING_SCOPE` counts only confirmed `SPECIFIES` / `DRAWN_ON` edges. `CANDIDATE_LINK` edges
+  from the optional lexical linker are proposals and never hide an unlinked item.
 
 === contractor/skills/xlsx/SKILL.md ===
 ---

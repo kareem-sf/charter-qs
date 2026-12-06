@@ -400,9 +400,9 @@ def run_extreme_suite(web_linter_script: Path | None = None) -> dict[str, Any]:
             "4_Pathological_Addendum_State",
             "E5_Renumber_Onto_Deleted_Code_&_Reinstate_Chain",
             "Survives 4-stage REV-00..REV-03 chain where surviving item shifts onto dead M-04 code deleted in REV-01 (0 ghost collisions: R1=1 mod/1 del, R2=1 add/0 mod/0 del, R3=1 add/1 unit mod)",
-            s_r1 == {"added": 0, "modified": 1, "deleted": 1, "stale_packages": 1}
-            and s_r2 == {"added": 1, "modified": 0, "deleted": 0, "stale_packages": 0}
-            and s_r3 == {"added": 1, "modified": 1, "deleted": 0, "stale_packages": 1}
+            s_r1 == {"added": 0, "modified": 1, "deleted": 1, "stale_packages": 1, "ambiguous_matches": 0}
+            and s_r2 == {"added": 1, "modified": 0, "deleted": 0, "stale_packages": 0, "ambiguous_matches": 0}
+            and s_r3 == {"added": 1, "modified": 1, "deleted": 0, "stale_packages": 1, "ambiguous_matches": 0}
             and active_cnt5 == 5
             and del_cnt5 == 1,
             f"R1={s_r1}, R2={s_r2}, R3={s_r3}, active={active_cnt5}, deleted_history={del_cnt5}",
@@ -475,7 +475,7 @@ def run_extreme_suite(web_linter_script: Path | None = None) -> dict[str, Any]:
 
         d_nodes, _ = parse_dxf_drawing(dxf_p, discipline="Waterproofing", drawing_code="WP-B1-01")
         d_meta = d_nodes[0].metadata
-        cad_area = sum((Decimal(str(p["area"])) for p in d_meta.get("closed_polylines", [])), Decimal("0"))
+        cad_area = Decimal(d_meta["layer_qto_summary"]["A-WATERPROOF-MEMB"]["closed_area"])
         boq_wp_qty = Decimal("980.00")
         variance_pct = abs(cad_area - boq_wp_qty) / boq_wp_qty * Decimal("100")
 
@@ -721,17 +721,18 @@ def run_extreme_suite(web_linter_script: Path | None = None) -> dict[str, Any]:
             "GIS Panel Bay-39",
             "33kV assembly protection",
         ] * 8  # 40 timed queries
-        # Warm the page cache, then run 3 independent rounds of 40 queries (each query timed as the best
-        # of 3 runs) and judge the median round. A transient slowdown on a shared CI runner must then hit
-        # two of three rounds to fail the gate, while a genuine regression still fails every round.
+        # Warm the page cache, then run 5 independent rounds of 40 queries (each query timed as the best
+        # of 5 runs) and judge the median round. A transient slowdown must then hit three of five rounds to
+        # fail the gate, while a genuine regression still fails every round. (Three rounds of best-of-3 let
+        # one noisy burst on an otherwise idle machine swing p95 between 22 and 36 ms on identical code.)
         for qs in q_samples[:5]:
             db12.search_fts(qs, limit=15)
         rounds: list[tuple[float, float, float]] = []
-        for _round in range(3):
+        for _round in range(5):
             q_times_ms = []
             for qs in q_samples:
                 best = float("inf")
-                for _rep in range(3):
+                for _rep in range(5):
                     tq0 = time.perf_counter()
                     _ = db12.search_fts(qs, limit=15)
                     best = min(best, (time.perf_counter() - tq0) * 1000.0)
@@ -743,7 +744,7 @@ def run_extreme_suite(web_linter_script: Path | None = None) -> dict[str, Any]:
                 q_sorted[-1],
             ))
         db12.close()
-        p50, p95, p99 = sorted(rounds, key=lambda r: r[1])[1]
+        p50, p95, p99 = sorted(rounds, key=lambda r: r[1])[len(rounds) // 2]
 
         # Machine calibration: the same queries on a 2,500-node index measure this runner's speed. Absolute
         # millisecond limits were set on a reference machine where that p50 is ~1.0 ms; a shared CI runner that is

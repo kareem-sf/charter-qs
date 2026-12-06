@@ -299,89 +299,86 @@ def test_tender_brief_audit_and_zero_assumption_gonogo(
     assert any("soil report" in d.lower() for d in ra["potentially_missing_referenced_documents"])
     assert len(ra["scanned_pages_requiring_llm_vision"]) == 1
 
-    bad_json = tmp_path / "incomplete_eitl.json"
-    bad_json.write_text(json.dumps({"eitl_answers": {"eligibility_fit": "PASS"}}), encoding="utf-8")
+    # Strict EITL: the scorecard and thresholds are company bid-policy facts (cited), answers are Engineer facts.
+    pol = {"type": "document", "file": "Fixture_Bid_Policy.pdf", "locator": "Section 3, Table 2"}
+    eng = {"type": "engineer", "question": "Scorecard answer", "answer": "confirmed", "confirmed_at": "2026-12-06T09:00:00Z"}
+    criteria = [
+        {"key": "eligibility_fit", "options": {"PASS": {"points": 25}, "FAIL": {"points": 0, "hard_blocker": "Not eligible"}}},
+        {"key": "bonding_and_cashflow", "options": {"HEALTHY": {"points": 25},
+                                                    "TIGHT_FINANCING_COST": {"points": 15, "condition": "Price financing cost"}}},
+        {"key": "bidding_time_capacity", "options": {"ADEQUATE": {"points": 25},
+                                                     "EXTENSION_NEEDED": {"points": 15, "condition": "Request extension"}}},
+        {"key": "execution_and_client", "options": {"FAVORABLE": {"points": 25}, "ADVERSE": {"points": 0}}},
+    ]
+    policy = {"scorecard": {"value": {"criteria": criteria}, "source": pol},
+              "verdict_thresholds": {"value": {"go_min_score": 85, "conditional_go_min_score": 60,
+                                               "go_requires_no_conditions": True}, "source": pol}}
     score_script = SKILLS_DIR / "tender-brief" / "scripts" / "score_gonogo.py"
-    run_cli(score_script, ["--input-json", str(bad_json)], expect_code=3)
+
+    # No policy at all -> exit 3 asking for the scorecard first.
+    bad_json = tmp_path / "incomplete_eitl.json"
+    bad_json.write_text(json.dumps({"answers": {"eligibility_fit": {"value": "PASS", "source": eng}}}), encoding="utf-8")
+    env = json.loads(run_cli(score_script, ["--input-json", str(bad_json)], expect_code=3).stdout)
+    assert env["ask_now"]["field"] == "bid_policy.scorecard"
+
+    answers = {"eligibility_fit": "PASS", "bonding_and_cashflow": "TIGHT_FINANCING_COST",
+               "bidding_time_capacity": "EXTENSION_NEEDED", "execution_and_client": "FAVORABLE"}
+    # Policy present but one answer missing -> exit 3 naming exactly that answer.
+    partial = tmp_path / "partial_eitl.json"
+    partial.write_text(json.dumps({"bid_policy": policy, "answers": {
+        k: {"value": v, "source": eng} for k, v in answers.items() if k != "execution_and_client"}}), encoding="utf-8")
+    env = json.loads(run_cli(score_script, ["--input-json", str(partial)], expect_code=3).stdout)
+    assert env["ask_now"]["field"] == "answers.execution_and_client"
 
     ok_json = tmp_path / "confirmed_eitl.json"
-    ok_json.write_text(
-        json.dumps(
-            {
-                "eitl_answers": {
-                    "eligibility_fit": "PASS",
-                    "bonding_and_cashflow": "TIGHT_FINANCING_COST",
-                    "bidding_time_capacity": "EXTENSION_NEEDED",
-                    "execution_and_client": "FAVORABLE",
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    ps = run_cli(score_script, ["--input-json", str(ok_json)])
-    rs = json.loads(ps.stdout)
+    ok_json.write_text(json.dumps({"bid_policy": policy,
+                                   "answers": {k: {"value": v, "source": eng} for k, v in answers.items()}}),
+                       encoding="utf-8")
+    rs = json.loads(run_cli(score_script, ["--input-json", str(ok_json)]).stdout)
     assert rs["verdict"] == "CONDITIONAL GO"
-    assert rs["weighted_score_out_of_100"] == "80"
+    assert rs["total_score"] == "80"
+    assert {p["field"] for p in rs["provenance"]} >= {"bid_policy.scorecard", "bid_policy.verdict_thresholds"}
 
 
 def test_rfi_price_leak_guard_and_dual_logs(tmp_path: Path, recalc_status: str) -> None:
     rfi_script = SKILLS_DIR / "tender-rfi-hunter" / "scripts" / "export_rfi_logs.py"
+    eng = {"type": "engineer", "question": "Disposition?", "answer": "As triaged", "confirmed_at": "2026-12-06T09:00:00Z"}
+    est = {"type": "document", "file": "Internal_Estimate.xlsx", "locator": "Risk!C12"}
 
-    # 1. Must block Consultant RFI lacking agent_zero_leak_certified or leaking exposure number (exit 4)
+    # 1. Must block a Consultant RFI that carries a blocked commercial term (exit 4)
     leaky = tmp_path / "leaky_rfi.json"
-    leaky.write_text(
-        json.dumps(
-            {
-                "confidential_terms_to_block": ["profit margin"],
-                "findings": [
-                    {
-                        "id": "F-01",
-                        "eitl_disposition": "SEND_RFI",
-                        "agent_zero_leak_certified": True,
-                        "discipline": "Arch",
-                        "neutral_consultant_query": "Please confirm mineral fiber because it gives us higher profit margin.",
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
+    leaky.write_text(json.dumps({
+        "confidential_terms_to_block": ["profit margin"],
+        "findings": [{"id": "F-01", "eitl_disposition": {"value": "SEND_RFI", "source": eng},
+                      "agent_zero_leak_certified": True, "discipline": "Arch",
+                      "neutral_consultant_query": "Please confirm mineral fiber because it gives us higher profit margin."}],
+    }), encoding="utf-8")
     run_cli(rfi_script, ["--input-json", str(leaky), "--out-dir", str(tmp_path / "out1")], expect_code=4)
 
+    findings = [
+        {"id": "F-01", "eitl_disposition": {"value": "SEND_RFI", "source": eng}, "agent_zero_leak_certified": True,
+         "discipline": "Architectural", "doc_a_ref": "BOQ Item 01.01", "doc_b_ref": "Finish Schedule A-801",
+         "neutral_consultant_query": "Please confirm whether ceiling tile thickness is 15mm or 19mm per Section 09 51 00.",
+         "estimated_cost_exposure": {"value": 18500, "source": est},
+         "fallback_pricing_assumption": "Priced as 19mm acoustic tile pending reply.", "severity": "HIGH"},
+        {"id": "F-02", "eitl_disposition": {"value": "INTERNAL_NOTE", "source": eng}, "discipline": "MEP",
+         "internal_summary": "Ductwork weight understated vs layout; hold as internal variation note."},
+    ]
+    # 2. No default disposition: a finding without the Engineer's disposition stops the export (exit 3).
+    undecided = tmp_path / "undecided.json"
+    undecided.write_text(json.dumps({"findings": [findings[0], {k: v for k, v in findings[1].items()
+                                                                if k != "eitl_disposition"}]}), encoding="utf-8")
+    env = json.loads(run_cli(rfi_script, ["--input-json", str(undecided), "--out-dir", str(tmp_path / "u")],
+                             expect_code=3).stdout)
+    assert env["ask_now"]["field"] == "findings[F-02].eitl_disposition"
+
     clean = tmp_path / "clean_rfi.json"
-    clean.write_text(
-        json.dumps(
-            {
-                "findings": [
-                    {
-                        "id": "F-01",
-                        "eitl_disposition": "SEND_RFI",
-                        "agent_zero_leak_certified": True,
-                        "discipline": "Architectural",
-                        "doc_a_ref": "BOQ Item 01.01",
-                        "doc_b_ref": "Finish Schedule A-801",
-                        "neutral_consultant_query": "Please confirm whether ceiling tile thickness is 15mm or 19mm per Section 09 51 00.",
-                        "estimated_cost_exposure": 18500,
-                        "fallback_pricing_assumption": "Priced as 19mm acoustic tile pending reply.",
-                        "severity": "HIGH",
-                    },
-                    {
-                        "id": "F-02",
-                        "eitl_disposition": "INTERNAL_NOTE",
-                        "discipline": "MEP",
-                        "internal_summary": "Ductwork weight understated vs layout; hold as internal variation note.",
-                        "estimated_cost_exposure": 42000,
-                    },
-                ]
-            }
-        ),
-        encoding="utf-8",
-    )
+    clean.write_text(json.dumps({"findings": findings}), encoding="utf-8")
     out_dir = tmp_path / "rfi_out"
-    pr = run_cli(rfi_script, ["--input-json", str(clean), "--out-dir", str(out_dir)])
-    rr = json.loads(pr.stdout)
+    rr = json.loads(run_cli(rfi_script, ["--input-json", str(clean), "--out-dir", str(out_dir)]).stdout)
     assert rr["consultant_rfi_count"] == 1
     assert rr["total_findings_tracked"] == 2
+    assert rr["unquantified_findings"] == ["F-02"]  # blank exposure, never counted as 0
     assert rr["formula_verification"]["status"] == recalc_status
 
 

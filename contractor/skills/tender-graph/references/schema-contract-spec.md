@@ -6,7 +6,7 @@ CharterQS v2.1 separates **Semantic Structure Understanding (Agent Brain)** from
 
 ```json
 {
-  "max_scanned_crops_per_pdf": 6,
+  "max_scanned_crops_per_pdf": null,
   "supersedes_files": {
     "Addendum_03_Revised_SOQ.pdf": "00_Tender_Documents_Baseline.pdf"
   },
@@ -109,9 +109,26 @@ CharterQS v2.1 separates **Semantic Structure Understanding (Agent Brain)** from
   "referenced_documents_to_verify": [
     { "document_name": "Appendix C Geotechnical Soil Report", "file_match_tokens": ["geotech", "soil"] }
   ],
-  "explicit_edges": []
+  "explicit_edges": [],
+  "candidate_linker": null
 }
 ```
+
+### Ingest keys owned by `ingest_tender.py` (strict rule: nothing is defaulted)
+- `max_scanned_crops_per_pdf`: technical render budget only. Omitted or `null` = every scanned page is cropped. When a
+  number is stated, scanned pages beyond it are still flagged `SCANNED_PAGE_VISION_REQUIRED` with a "no crop rendered" note.
+- `cross_reference_rules[]`: each rule must state `boq_regex`, `target_id_template` and `edge_type` (exit 2 otherwise).
+  Only exact citations whose target node exists become edges.
+- `explicit_edges[]`: each edge must state `edge_type` and `confidence_mode` (exit 2 otherwise).
+- `candidate_linker` (optional): `{"rare_term_max_corpus_share": "0.02", "query_terms": 2, "min_token_chars": 4,
+  "max_targets_per_node": null}`; every key is required when the block is present (the values shown are an
+  illustration, not a recommendation). It proposes `CANDIDATE_LINK` edges only. They never count as `SPECIFIES` /
+  `DRAWN_ON`, so a BOQ item with only candidate links is still reported as unlinked until the Engineer confirms one
+  (add it to `explicit_edges`). There are no automatic `BELONGS_TO_SYSTEM` semantic edges.
+- Paths inside `_` / `.` folders and unsupported extensions are skipped and listed in `excluded_paths`.
+- Spec sections found on several pages keep every page in `metadata.occurrences`. A tie between line-start pages is
+  flagged `SPEC_DEFINITION_PAGE_CANDIDATES`. Several matching `page_discipline_rules` on one drawing page are flagged
+  `DRAWING_DISCIPLINE_AMBIGUOUS` (no first-match pick).
 
 ## 2. Sheet Roles & PDF BOQ Extraction
 - `BOQ_BILL`: Measurable Excel bill of quantities or equipment/fixture pricing schedule.

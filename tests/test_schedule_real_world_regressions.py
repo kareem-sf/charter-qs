@@ -16,7 +16,40 @@ from pathlib import Path
 
 import pytest
 
-from qs_schedule_engine import parse_msp_xml_file, parse_xer_file, schedule_to_graph_entities
+from qs_eitl import NeedsEngineer
+from qs_schedule_engine import (
+    ASSESSMENT_THRESHOLDS,
+    assess_schedule_quality,
+    parse_msp_xml_file,
+    parse_xer_file,
+    schedule_to_graph_entities,
+)
+
+# Assessment facts are cited from a (fixture) standard document: the engine itself holds no threshold.
+_STD = {"type": "document", "file": "Fixture_Schedule_Standard.pdf", "locator": "Table 1"}
+_THRESHOLD_VALUES = {
+    "high_float_working_days": "44", "high_duration_working_days": "44", "missing_logic_max_pct": "5",
+    "leads_max_count": 0, "lags_max_pct": "5", "fs_relationships_min_pct": "90", "hard_constraints_max_pct": "5",
+    "high_float_max_pct": "5", "negative_float_max_count": 0, "high_duration_max_pct": "5",
+    "invalid_dates_max_count": 0, "missing_resources_max_pct": "0",
+}
+
+
+def _facts(**overrides: object) -> dict:
+    cfg = {
+        "assessment_standard": {"value": "Fixture schedule standard, edition 1", "source": _STD},
+        "definitions": {
+            "hard_constraint_types": {"value": ["CS_MSO", "CS_MEO", "CS_MSOB", "CS_MEOB", "CS_MANDSTART", "CS_MANDFIN"],
+                                      "source": _STD},
+            "zero_duration_task_is_milestone": {"value": False, "source": _STD},
+            "exempt_one_open_start_and_one_open_finish": {"value": True, "source": _STD},
+        },
+        "thresholds": {k: {"value": v, "source": _STD} for k, v in _THRESHOLD_VALUES.items()},
+    }
+    for path, val in overrides.items():
+        head, _, leaf = path.partition("__")
+        cfg.setdefault(head, {})[leaf] = val
+    return cfg
 
 # 10 h/day Mon-Fri written in the P6 "f|..|s|.." order and no day_hr_cnt column at all.
 _TEN_HOUR_CLNDR = (
@@ -37,7 +70,7 @@ def _write_xer(path: Path, tasks: list[str], preds: list[str], *, rsrc: list[str
         f"%R\tP1\tTWR-01\t2026-02-02 08:00\t0{row_extra}",
         "%T\tTASK",
         "%F\ttask_id\tproj_id\twbs_id\tclndr_id\ttask_code\ttask_name\ttask_type\tstatus_code\ttarget_drtn_hr_cnt"
-        "\tremain_drtn_hr_cnt\ttotal_float_hr_cnt\tearly_start_date\tearly_end_date\tact_start_date\tact_end_date"
+        "\tremain_drtn_hr_cnt\ttotal_float_hr_cnt\trestart_date\treend_date\tact_start_date\tact_end_date"
         "\tcstr_type\tcstr_type2",
         *tasks,
         "%T\tTASKPRED", "%F\ttask_pred_id\ttask_id\tpred_task_id\tpred_type\tlag_hr_cnt",
@@ -91,21 +124,23 @@ def _progressed_schedule(tmp_path: Path, rsrc: list[str] | None = None) -> Path:
 def test_calendar_hours_come_from_clndr_data_when_day_hr_cnt_is_absent(tmp_path: Path) -> None:
     res = parse_xer_file(_progressed_schedule(tmp_path))
     cal = {c["clndr_id"]: c for c in res["calendars"]}["C10"]
-    assert cal["hours_per_day"] == "10.00" and cal["source"] == "clndr_data"
+    assert cal["hours_per_day"] == "10" and cal["source"].startswith("CALENDAR.clndr_data")
     acts = {a["activity_code"]: a for a in res["activities"]}
-    assert acts["A110"]["orig_duration_days"] == "5.00"      # 50 h / 10 h, not 6.25 on a guessed 8 h day
-    assert acts["A140"]["total_float_days"] == "50.00"
+    assert acts["A110"]["orig_duration_days"] == "5"      # 50 h / 10 h, not 6.25 on a guessed 8 h day
+    assert acts["A140"]["total_float_days"] == "50"
 
 
 def test_dcma_population_excludes_completed_work_and_counts_p6_hard_constraints(tmp_path: Path) -> None:
     res = parse_xer_file(_progressed_schedule(tmp_path))
     h = res["dcma_14_health"]
     assert h["evaluated_activities"] == 5 and h["completed_activities_excluded"] == 2
+    a = {c["check"]: c for c in assess_schedule_quality(res, _facts())["checks"]}
     # A110 (complete, 90 d float) is not high float; A140 (50 d) is.
-    assert h["high_float_gt_44d_count"] == 1
-    # SNLT primary on A140 + FNLT secondary on A130; CS_MSOA (start-on-or-after) is soft.
-    assert h["hard_constraints_count"] == 2
-    assert sorted(res["hard_constraint_activities"]) == ["A130", "A140"]
+    assert a["high_float"]["count"] == 1 and a["high_float"]["activities"] == ["A140"]
+    # SNLT primary on A140 + FNLT secondary on A130; CS_MSOA (start-on-or-after) is soft under the cited standard.
+    assert a["hard_constraints"]["count"] == 2
+    assert sorted(a["hard_constraints"]["activities"]) == ["A130", "A140"]
+    assert h["constraint_type_counts"] == {"CS_MEOB": 1, "CS_MSOA": 1, "CS_MSOB": 1}
     # A completed activity is never critical even with zero float.
     crit = {a["activity_code"] for a in res["activities"] if a["is_critical"]}
     assert "A100" not in crit and {"A120", "A900", "A999"} <= crit
@@ -116,8 +151,9 @@ def test_dcma_population_excludes_completed_work_and_counts_p6_hard_constraints(
 
 def test_orphan_is_missing_logic_but_true_start_and_finish_are_exempt(tmp_path: Path) -> None:
     res = parse_xer_file(_progressed_schedule(tmp_path))
-    assert res["dcma_14_health"]["missing_logic_count"] == 1
-    assert res["missing_logic_activities"] == ["A999"]
+    assert res["orphan_activities"] == ["A999"] and res["open_finish_candidates"] == ["A900"]
+    ml = {c["check"]: c for c in assess_schedule_quality(res, _facts())["checks"]}["missing_logic"]
+    assert ml["count"] == 1 and ml["activities"] == ["A999"] and ml["exempted_as_project_start_or_finish"] == ["A900"]
 
 
 def test_invalid_dates_and_out_of_sequence_progress_are_measured(tmp_path: Path) -> None:
@@ -126,7 +162,8 @@ def test_invalid_dates_and_out_of_sequence_progress_are_measured(tmp_path: Path)
     assert h["data_date"] == "2026-02-02"
     # A110 actual finish 17:00 is after the 08:00 data date of the same day; A130 early start before the data date while not started.
     assert sorted(res["invalid_date_activities"]) == ["A110", "A130"]
-    assert h["invalid_dates_count"] == 2 and h["dcma_compliant"] is False
+    assert h["invalid_dates_count"] == 2
+    assert assess_schedule_quality(res, _facts())["overall"] in ("FAIL", "NOT_ASSESSABLE")
     oos = res["out_of_sequence_links"]
     assert len(oos) == 1 and oos[0]["pred"] == "A130" and oos[0]["succ"] == "A120"
     assert h["out_of_sequence_count"] == 1
@@ -151,7 +188,8 @@ def test_loops_and_dangling_links_are_detected(tmp_path: Path) -> None:
     h = res["dcma_14_health"]
     assert h["cycle_count"] == 1 and sorted(h["cyclic_activity_ids"]) == ["B100", "B200", "B300"]
     assert h["broken_links_count"] == 1 and h["leads_negative_lag_count"] == 1
-    assert h["dcma_compliant"] is False
+    out = assess_schedule_quality(res, _facts())
+    assert out["overall"] == "NOT_ASSESSABLE" and {"logic_loops", "dangling_links"} <= set(out["integrity_issues"])
 
 
 def test_parallel_links_between_one_pair_survive_as_one_merged_graph_edge(tmp_path: Path) -> None:
@@ -162,7 +200,7 @@ def test_parallel_links_between_one_pair_survive_as_one_merged_graph_edge(tmp_pa
     preds = ["%R\tL1\tT2\tT1\tPR_SS\t10", "%R\tL2\tT2\tT1\tPR_FF\t10"]
     path = _write_xer(tmp_path / "ssff.xer", tasks, preds)
     assert len(parse_xer_file(path)["relationships"]) == 2
-    _, _, edges = schedule_to_graph_entities(path)
+    _, _, edges = schedule_to_graph_entities(path, rev_code="REV-00")
     pair = [e for e in edges if e.edge_type == "PRECEDES_ACTIVITY"]
     assert len(pair) == 1
     assert "SS" in pair[0].reason and "FF" in pair[0].reason
@@ -195,9 +233,10 @@ def test_msproject_total_slack_snlt_and_percentage_lags(tmp_path: Path) -> None:
     res = parse_msp_xml_file(_mspdi(tmp_path / "p.xml", body))
     h = res["dcma_14_health"]
     acts = {a["activity_name"]: a for a in res["activities"]}
-    assert acts["Frame"]["total_float_days"] == "45.00"
-    assert h["evaluated_activities"] == 2  # the completed start milestone is outside the DCMA population
-    assert h["high_float_gt_44d_count"] == 1 and h["hard_constraints_count"] == 1
+    assert acts["Frame"]["total_float_days"] == "45"
+    assert h["evaluated_activities"] == 2  # the completed start milestone is outside the assessment population
+    a = {c["check"]: c for c in assess_schedule_quality(res, _facts())["checks"]}
+    assert a["high_float"]["count"] == 1 and a["hard_constraints"]["count"] == 1
     assert h["positive_lags_count"] == 1 and h["percent_lag_links_count"] == 1
     # MS Project flags the completed start milestone critical; a completed activity is never critical here.
     assert acts["Start"]["is_critical"] is False and acts["Roof"]["is_critical"] is True
@@ -209,3 +248,157 @@ def test_non_mspdi_xml_is_rejected_instead_of_parsed_as_an_empty_schedule(tmp_pa
                       encoding="utf-8")
     with pytest.raises(ValueError):
         parse_msp_xml_file(ifcxml)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Strict EITL rule: every threshold, definition and unstated calendar day length is a Fact.
+# ---------------------------------------------------------------------------------------------------------------
+_ALL_FACT_KEYS = [
+    "assessment_standard",
+    "definitions.hard_constraint_types",
+    "definitions.zero_duration_task_is_milestone",
+    "definitions.exempt_one_open_start_and_one_open_finish",
+    *[k for k, *_ in ASSESSMENT_THRESHOLDS],
+]
+
+
+@pytest.mark.parametrize("key", _ALL_FACT_KEYS)
+def test_removing_any_assessment_fact_stops_and_asks_for_exactly_it(tmp_path: Path, key: str) -> None:
+    cfg = _facts()
+    head, _, leaf = key.partition(".")
+    if leaf:
+        del cfg[head][leaf]
+    else:
+        del cfg[head]
+    with pytest.raises(NeedsEngineer) as exc:
+        assess_schedule_quality(parse_xer_file(_progressed_schedule(tmp_path)), cfg)
+    assert [m["field"] for m in exc.value.missing] == [key]
+
+
+def test_bare_threshold_without_provenance_is_refused(tmp_path: Path) -> None:
+    cfg = _facts()
+    cfg["thresholds"]["high_float_working_days"] = 44
+    with pytest.raises(NeedsEngineer) as exc:
+        assess_schedule_quality(parse_xer_file(_progressed_schedule(tmp_path)), cfg)
+    assert "bare value" in exc.value.missing[0]["reason"]
+
+
+def test_unequal_work_week_has_no_day_length_and_the_engineer_is_asked_per_calendar(tmp_path: Path) -> None:
+    # Mon-Thu 9 h, Fri 4 h and no day_hr_cnt: there is no single day length in the file.
+    uneven = (
+        "(0||CalendarData()((0||DaysOfWeek()((0||1()())"
+        + "".join(f"(0||{d}()((0||0(s|07:00|f|16:00)())))" for d in range(2, 6))
+        + "(0||6()((0||0(s|07:00|f|11:00)())))(0||7()())))(0||Exceptions()()))"
+    )
+    path = _progressed_schedule(tmp_path)
+    path.write_bytes(path.read_bytes().replace(_TEN_HOUR_CLNDR.encode(), uneven.encode()))
+    res = parse_xer_file(path)
+    cal = res["calendars"][0]
+    assert cal["hours_per_day"] is None and cal["working_day_hours"] == {"2": "9", "3": "9", "4": "9", "5": "9", "6": "4"}
+    assert {a["activity_code"]: a["total_float_days"] for a in res["activities"]}["A140"] is None
+    assert res["dcma_14_health"]["calendars_without_stated_day_length"] == ["C10"]
+    with pytest.raises(NeedsEngineer) as exc:
+        assess_schedule_quality(res, _facts())
+    q = exc.value.missing[0]
+    assert q["field"] == "calendar_hours_per_day.C10" and "'6': '4'" in q["question"]["question_en"]
+    eng = {"type": "engineer", "question": q["question"]["question_en"], "answer": "8 hours",
+           "confirmed_at": "2026-12-06T10:00:00Z"}
+    out = assess_schedule_quality(res, _facts(calendar_hours_per_day__C10={"value": "8", "source": eng}))
+    assert {c["check"]: c for c in out["checks"]}["high_float"]["activities"] == ["A130", "A140"]  # 400 h / 8 h = 50 d, 500 h / 8 h = 62.5 d (at 10 h: 40 d, 50 d)
+
+
+def test_zero_duration_task_is_classified_by_the_confirmed_standard_not_by_code(tmp_path: Path) -> None:
+    tasks = [
+        _t("T1", "Z100", "TT_Task", "TK_NotStart", 0, 0, 900, "2026-03-02 08:00", "2026-03-02 08:00"),
+        _t("T2", "Z200", "TT_Task", "TK_NotStart", 10, 10, 0, "2026-03-02 08:00", "2026-03-02 18:00"),
+        _t("T3", "Z300", "TT_FinMile", "TK_NotStart", 0, 0, 0, "2026-03-02 18:00", "2026-03-02 18:00"),
+    ]
+    preds = ["%R\tL1\tT2\tT1\tPR_FS\t0", "%R\tL2\tT3\tT2\tPR_FS\t0"]
+    res = parse_xer_file(_write_xer(tmp_path / "zd.xer", tasks, preds))
+    assert res["zero_duration_tasks"] == ["Z100"]
+    as_task = {c["check"]: c for c in assess_schedule_quality(res, _facts())["checks"]}
+    assert as_task["high_float"]["activities"] == ["Z100"]
+    mile = _facts(definitions__zero_duration_task_is_milestone={"value": True, "source": _STD})
+    as_mile = {c["check"]: c for c in assess_schedule_quality(res, mile)["checks"]}
+    assert as_mile["high_float"]["activities"] == []
+
+
+def test_several_open_starts_make_the_engineer_name_the_project_start(tmp_path: Path) -> None:
+    tasks = [
+        _t("T1", "S100", "TT_Mile", "TK_NotStart", 0, 0, 0, "2026-03-02 08:00", "2026-03-02 08:00"),
+        _t("T2", "S110", "TT_Task", "TK_NotStart", 10, 10, 0, "2026-03-02 08:00", "2026-03-02 18:00"),
+        _t("T3", "S200", "TT_Task", "TK_NotStart", 10, 10, 0, "2026-03-03 08:00", "2026-03-03 18:00"),
+    ]
+    preds = ["%R\tL1\tT3\tT1\tPR_FS\t0", "%R\tL2\tT3\tT2\tPR_FS\t0"]
+    res = parse_xer_file(_write_xer(tmp_path / "two_starts.xer", tasks, preds))
+    with pytest.raises(NeedsEngineer) as exc:
+        assess_schedule_quality(res, _facts())
+    q = exc.value.missing[0]
+    assert q["field"] == "definitions.start_activity"
+    assert [o["value"] for o in q["question"]["options"]] == ["S100", "S110"]
+
+
+def test_stored_dates_that_contradict_zero_lag_logic_flag_an_unscheduled_export(tmp_path: Path) -> None:
+    tasks = [
+        _t("T1", "U100", "TT_Task", "TK_NotStart", 10, 10, 0, "2026-03-02 08:00", "2026-03-05 18:00"),
+        # Successor starts before its FS predecessor finishes: the file was edited but not rescheduled.
+        _t("T2", "U200", "TT_Task", "TK_NotStart", 10, 10, 0, "2026-03-03 08:00", "2026-03-03 18:00"),
+    ]
+    res = parse_xer_file(_write_xer(tmp_path / "stale.xer", tasks, ["%R\tL1\tT2\tT1\tPR_FS\t0"]))
+    assert res["dcma_14_health"]["stored_dates_contradict_logic_count"] == 1
+    out = assess_schedule_quality(res, _facts())
+    assert out["overall"] == "NOT_ASSESSABLE" and "stored_dates_contradict_logic" in out["integrity_issues"]
+
+
+def test_msproject_without_minutes_per_day_reports_hours_not_assumed_days(tmp_path: Path) -> None:
+    xml = tmp_path / "nompd.xml"
+    xml.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?><Project xmlns="http://schemas.microsoft.com/project"><Tasks>'
+        "<Task><UID>1</UID><Name>Pour</Name><Duration>PT80H0M0S</Duration><TotalSlack>4800</TotalSlack></Task>"
+        "</Tasks></Project>", encoding="utf-8")
+    act = parse_msp_xml_file(xml)["activities"][0]
+    assert act["orig_duration_hours"] == "80" and act["orig_duration_days"] is None
+    assert act["total_float_hours"] == "8" and act["total_float_days"] is None
+
+
+def test_msproject_current_date_is_never_used_as_the_data_date(tmp_path: Path) -> None:
+    # Real case (A2 cogito_rst.xml): no StatusDate, CurrentDate = the day the file was saved. Using CurrentDate as
+    # the data date flagged all 33 activities as invalid dates; MPXJ reports no status date for that file.
+    xml = tmp_path / "current_only.xml"
+    xml.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?><Project xmlns="http://schemas.microsoft.com/project">'
+        "<MinutesPerDay>480</MinutesPerDay><CurrentDate>2030-01-01T08:00:00</CurrentDate><Tasks>"
+        "<Task><UID>1</UID><Name>Pour</Name><Duration>PT80H0M0S</Duration><Start>2026-03-02T08:00:00</Start>"
+        "<Finish>2026-03-13T17:00:00</Finish><TotalSlack>0</TotalSlack></Task></Tasks></Project>", encoding="utf-8")
+    h = parse_msp_xml_file(xml)["dcma_14_health"]
+    assert h["data_date"] == "" and h["invalid_dates_count"] is None
+
+
+def test_blank_xer_cells_are_never_filled_with_p6_defaults(tmp_path: Path) -> None:
+    # Real-world pattern (lead scan of public XERs): blank lag_hr_cnt cells, blank status_code / task_type.
+    tasks = [
+        _t("T1", "S100", "TT_Mile", "TK_NotStart", 0, 0, 0, "2026-03-02 08:00", "2026-03-02 08:00"),
+        _t("T2", "S110", "", "", 10, 10, 0, "2026-03-02 08:00", "2026-03-02 18:00"),
+        _t("T3", "S900", "TT_FinMile", "TK_NotStart", 0, 0, 0, "2026-03-03 08:00", "2026-03-03 08:00"),
+    ]
+    preds = ["%R\tL1\tT2\tT1\tPR_FS\t", "%R\tL2\tT3\tT2\tPR_FS\t0"]
+    res = parse_xer_file(_write_xer(tmp_path / "blank.xer", tasks, preds))
+    ns = res["dcma_14_health"]["fields_not_stated"]
+    assert ns["TASKPRED.lag_hr_cnt"] == ["task_pred_id=L1 (T1->T2)"]
+    assert ns["TASK.status_code"] == ["S110"] and ns["TASK.task_type"] == ["S110"]
+    out = assess_schedule_quality(res, _facts())
+    assert out["overall"] == "NOT_ASSESSABLE" and "fields_not_stated" in out["integrity_issues"]
+    assert out["fields_not_stated"]["TASKPRED.lag_hr_cnt"]
+
+
+def test_msproject_missing_link_lag_is_not_read_as_zero(tmp_path: Path) -> None:
+    body = (
+        "<Task><UID>1</UID><Name>A</Name><Duration>PT8H0M0S</Duration><Start>2026-03-02T08:00:00</Start>"
+        "<Finish>2026-03-02T17:00:00</Finish><TotalSlack>0</TotalSlack></Task>"
+        "<Task><UID>2</UID><Name>B</Name><Duration>PT8H0M0S</Duration><Start>2026-03-03T08:00:00</Start>"
+        "<Finish>2026-03-03T17:00:00</Finish><TotalSlack>0</TotalSlack>"
+        "<PredecessorLink><PredecessorUID>1</PredecessorUID><Type>1</Type></PredecessorLink></Task>"
+    )
+    res = parse_msp_xml_file(_mspdi(tmp_path / "nolag.xml", body))
+    assert res["dcma_14_health"]["fields_not_stated"] == {"PredecessorLink.LinkLag": ["1->2"]}
+    assert assess_schedule_quality(res, _facts())["overall"] == "NOT_ASSESSABLE"

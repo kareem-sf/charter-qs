@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -50,15 +51,32 @@ from qs_pdf_vision import parse_pdf_boq_with_schema, triage_and_extract_pdf  # n
 from qs_qto_engine import (  # noqa: E402
     IFC_ELEMENT_CLASSES,
     IFC_MEASURED_SPATIAL_CLASSES,
-    normalize_bim_node_quantities,
-    read_ifc_project_units,
 )
 from qs_schedule_engine import schedule_to_graph_entities  # noqa: E402
 
 
 def _slug(text: str) -> str:
     s = re.sub(r"[^\w\u0600-\u06FF]+", "_", text.strip(), flags=re.UNICODE).strip("_")
-    return s[:40].upper() or "GENERAL"
+    return s.upper() or "GENERAL"
+
+
+def _dxf_flags(fname: str, nodes: list[GraphNode]) -> list[dict[str, Any]]:
+    """Disclose DXF unit / recovery facts that the Engineer must confirm before any quantity is used."""
+    out: list[dict[str, Any]] = []
+    for dn in nodes:
+        md = dn.metadata or {}
+        if md.get("unit_scale_to_meters") is None:
+            out.append({"file": fname, "flag": "DXF_DRAWING_UNIT_NOT_STATED",
+                        "insunits": md.get("insunits_name"),
+                        "eitl_prompt": f"'{fname}' does not state a usable drawing unit ($INSUNITS "
+                                       f"{md.get('insunits_name')}). Metric quantities stay blank until the Engineer "
+                                       "confirms the unit from the title block or drawing notes."})
+        if md.get("recovered_from_structure_errors"):
+            out.append({"file": fname, "flag": "DXF_RECOVERED_FROM_STRUCTURE_ERRORS",
+                        "audit_errors": md.get("audit_errors"),
+                        "eitl_prompt": f"'{fname}' was read in recover mode; check its quantities or ask for a "
+                                       "clean re-export."})
+    return out
 
 
 def ingest_path(
@@ -75,12 +93,17 @@ def ingest_path(
 
     files = [target] if target.is_file() else sorted(p for p in target.rglob("*") if p.is_file())
     base = target if target.is_dir() else target.parent
-    tender_files = [
-        p
-        for p in files
-        if not any(part.startswith(("_", ".")) for part in p.relative_to(base).parts)
-        and p.suffix.lower() in {".xlsx", ".xlsm", ".xls", ".pdf", ".dxf", ".dwg", ".ifc", ".rvt", ".docx", ".xer", ".xml"}
-    ]
+    supported = {".xlsx", ".xlsm", ".xls", ".pdf", ".dxf", ".dwg", ".ifc", ".rvt", ".docx", ".xer", ".xml"}
+    tender_files: list[Path] = []
+    excluded_paths: list[dict[str, str]] = []  # disclosed, never silently dropped
+    for p in files:
+        rel = p.relative_to(base)
+        if any(part.startswith(("_", ".")) for part in rel.parts):
+            excluded_paths.append({"path": str(rel), "reason": "inside a '_' or '.' folder/name (tool output or hidden)"})
+        elif p.suffix.lower() not in supported:
+            excluded_paths.append({"path": str(rel), "reason": f"unsupported extension '{p.suffix.lower()}'"})
+        else:
+            tender_files.append(p)
     if not tender_files:
         print(f"[FAIL] Zero supported tender documents found in {target}", file=sys.stderr)
         sys.exit(2)
@@ -88,7 +111,9 @@ def ingest_path(
     excel_schemas: dict[str, Any] = contract.get("excel_schemas") or {}
     pdf_boq_schemas: dict[str, Any] = contract.get("pdf_boq_schemas") or {}
     pdf_drawing_sets: dict[str, Any] = contract.get("pdf_drawing_sets") or {}
-    max_scanned_crops = int(contract.get("max_scanned_crops_per_pdf", 6))
+    # Technical render budget only (it changes no number): absent = render every scanned page.
+    _crop_cap = contract.get("max_scanned_crops_per_pdf")
+    max_scanned_crops = sys.maxsize if _crop_cap is None else int(_crop_cap)
     supersedes_map: dict[str, str] = contract.get("supersedes_files") or {}
     dxf_meta: dict[str, Any] = contract.get("dxf_metadata") or {}
     ifc_meta: dict[str, Any] = contract.get("ifc_metadata") or {}
@@ -130,6 +155,7 @@ def ingest_path(
             "skipped_unchanged_cached_files": skipped_cached,
             "reconciliation_reports": {},
             "eitl_action_flags": [],
+            "excluded_paths": excluded_paths,
             "graph_summary": stats,
         }
 
@@ -143,7 +169,7 @@ def ingest_path(
     processed: list[dict[str, Any]] = []
     manual_action_flags: list[dict[str, Any]] = []
     reconciliation_reports: dict[str, Any] = {}
-    rev_totals = {"files_added": 0, "files_modified": 0, "items_added": 0, "items_modified": 0, "items_deleted": 0, "stale_packages": 0}
+    rev_totals = {"files_added": 0, "files_modified": 0, "items_added": 0, "items_modified": 0, "items_deleted": 0, "stale_packages": 0, "ambiguous_matches": 0}
     system_nodes_map: dict[str, GraphNode] = {}
 
     def _ensure_system_node(disc_name: str) -> str:
@@ -314,7 +340,7 @@ def ingest_path(
                     else:
                         stage = "UNASSIGNED"
 
-                    base_lkey = f"{row.sheet_name.strip()}::{_slug(sec_title)}::{row.item_code.strip()}" if row.item_code.strip() else f"{row.sheet_name.strip()}::{_slug(sec_title)}::{row.raw_description[:50].strip()}"
+                    base_lkey = f"{row.sheet_name.strip()}::{_slug(sec_title)}::{row.item_code.strip()}" if row.item_code.strip() else f"{row.sheet_name.strip()}::{_slug(sec_title)}::{row.raw_description.strip()}"
                     seq_by_logical_prefix[base_lkey] += 1
                     occ = seq_by_logical_prefix[base_lkey]
                     logical_key = base_lkey if occ == 1 else f"{base_lkey}#{occ}"
@@ -364,6 +390,12 @@ def ingest_path(
             rev_totals["items_modified"] += diff_stats["modified"]
             rev_totals["items_deleted"] += diff_stats["deleted"]
             rev_totals["stale_packages"] += diff_stats["stale_packages"]
+            rev_totals["ambiguous_matches"] += diff_stats["ambiguous_matches"]
+            if diff_stats["ambiguous_matches"]:
+                manual_action_flags.append({
+                    "file": fpath.name, "flag": "REVISION_AMBIGUOUS_MATCH", "count": diff_stats["ambiguous_matches"],
+                    "eitl_prompt": "Some revised BOQ items match several prior items equally (see AMBIGUOUS_MATCH diffs); "
+                                   "ask the Engineer which prior item each one revises."})
 
             # Build edges using final preserved `node_id`s on `boq_item_nodes`
             for bnode in boq_item_nodes:
@@ -397,8 +429,8 @@ def ingest_path(
                         source_locator=bnode.source_locator,
                     )
                 )
-                # Connect item to sheet's pinned/top preambles
-                for pid in preamble_ids_by_sheet.get(sh_name, [])[:3]:
+                # Connect item to every preamble / pricing note of its sheet
+                for pid in preamble_ids_by_sheet.get(sh_name, []):
                     edges.append(
                         GraphEdge(
                             source_id=bnode.node_id,
@@ -410,7 +442,7 @@ def ingest_path(
                     )
 
             wb_qa_nodes: list[GraphNode] = []
-            for a_idx, anom in enumerate(report.formula_anomalies[:40], start=1):
+            for a_idx, anom in enumerate(report.formula_anomalies, start=1):
                 a_sheet = str(anom.get("sheet") or "Workbook")
                 a_row = anom.get("row", "")
                 a_type = str(anom.get("type") or "WORKBOOK_ANOMALY")
@@ -453,7 +485,7 @@ def ingest_path(
                         status_flag="RFI_CONFLICT",
                         source_file=fpath.name,
                         source_locator=f"{len(report.hidden_sheets)} hidden sheets",
-                        metadata={"hidden_sheets_count": len(report.hidden_sheets), "hidden_sheets": report.hidden_sheets[:50]},
+                        metadata={"hidden_sheets_count": len(report.hidden_sheets), "hidden_sheets": report.hidden_sheets},
                     )
                 )
                 edges.append(GraphEdge(source_id=doc_node_id, target_id=hid_id, edge_type="TRIGGERS_RFI", reason="Hidden sheets isolated"))
@@ -485,7 +517,7 @@ def ingest_path(
             )
 
         elif ext == ".pdf":
-            pdf_res = triage_and_extract_pdf(fpath, crops_dir=crops_root / fpath.stem, max_scanned_crops=max_scanned_crops, max_chars_per_page=15000)
+            pdf_res = triage_and_extract_pdf(fpath, crops_dir=crops_root / fpath.stem, max_scanned_crops=max_scanned_crops, max_chars_per_page=None)
             p_nodes: list[GraphNode] = []
             p_edges: list[GraphEdge] = []
             compiled_rules = [
@@ -494,6 +526,7 @@ def ingest_path(
                 if rule.get("regex")
             ]
             spec_best_by_id: dict[str, tuple[int, GraphNode, list[GraphEdge]]] = {}
+            spec_occurrences: dict[str, list[dict[str, Any]]] = {}
             for p in pdf_res.pages:
                 pid = f"PAGE:{fpath.stem}:P{p.page_number}"
                 if p.mode == "SCANNED_NEEDS_VISION":
@@ -503,6 +536,8 @@ def ingest_path(
                             "page": p.page_number,
                             "flag": "SCANNED_PAGE_VISION_REQUIRED",
                             "crop_png": p.crop_image_path,
+                            **({} if p.crop_image_path else
+                               {"note": "No crop rendered: max_scanned_crops_per_pdf reached; render this page."}),
                         }
                     )
                     p_nodes.append(
@@ -580,6 +615,8 @@ def ingest_path(
                         line_prefix = p.extracted_text[p.extracted_text.rfind("\n", 0, m.start()) + 1 : m.start()]
                         is_line_start = len(line_prefix.strip()) <= 4
                         prio = 1 if is_toc_page else (3 if is_line_start else 2)
+                        spec_occurrences.setdefault(nid, []).append(
+                            {"page": p.page_number, "class": {1: "TOC_LIKE_PAGE", 2: "INLINE", 3: "LINE_START"}[prio]})
                         prev_entry = spec_best_by_id.get(nid)
                         if prev_entry is not None and prio <= prev_entry[0]:
                             continue
@@ -604,7 +641,18 @@ def ingest_path(
                             sedges.append(GraphEdge(source_id=nid, target_id=sys_id, edge_type="BELONGS_TO_SYSTEM", reason=f"Spec governs {r_disc}"))
                         spec_best_by_id[nid] = (prio, snode, sedges)
 
-            for _, win_snode, win_sedges in spec_best_by_id.values():
+            for s_nid, (win_prio, win_snode, win_sedges) in spec_best_by_id.items():
+                occ = spec_occurrences.get(s_nid, [])
+                win_snode.metadata = {**(win_snode.metadata or {}), "occurrences": occ,
+                                      "selection_basis": "first page in the highest structural class "
+                                                         "(LINE_START > INLINE > TOC_LIKE_PAGE); all pages listed"}
+                top_cls = {1: "TOC_LIKE_PAGE", 2: "INLINE", 3: "LINE_START"}[win_prio]
+                if sum(1 for o in occ if o["class"] == top_cls) > 1:
+                    manual_action_flags.append({
+                        "file": fpath.name, "flag": "SPEC_DEFINITION_PAGE_CANDIDATES", "node_id": s_nid,
+                        "candidate_pages": [o["page"] for o in occ if o["class"] == top_cls],
+                        "note": "Same section reference found at the start of a line on several pages; the first is "
+                                "linked. Confirm which page defines it."})
                 p_nodes.append(win_snode)
                 p_edges.extend(win_sedges)
 
@@ -623,11 +671,17 @@ def ingest_path(
                             continue
                         p_disc = d_disc
                         txt_low = p.extracted_text.lower()
-                        for drm in disc_map:
-                            kw = str(drm.get("text_contains") or "").lower()
-                            if kw and kw in txt_low:
-                                p_disc = str(drm.get("discipline") or p_disc)
-                                break
+                        hit_discs = list(dict.fromkeys(
+                            str(drm.get("discipline") or d_disc) for drm in disc_map
+                            if str(drm.get("text_contains") or "").lower()
+                            and str(drm.get("text_contains")).lower() in txt_low))
+                        if len(hit_discs) == 1:
+                            p_disc = hit_discs[0]
+                        elif len(hit_discs) > 1:
+                            manual_action_flags.append({
+                                "file": fpath.name, "page": p.page_number, "flag": "DRAWING_DISCIPLINE_AMBIGUOUS",
+                                "candidates": hit_discs,
+                                "note": f"Several page_discipline_rules match; page kept under '{d_disc}' until confirmed."})
                         p_sys = _ensure_system_node(p_disc)
                         sh_code = f"{fpath.stem}-P{p.page_number}"
                         if sheet_rx:
@@ -718,7 +772,7 @@ def ingest_path(
                     if row.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY"):
                         pdf_boq_measured_cnt += 1 if row.row_kind == "MEASURED_ITEM" else 0
                         stg = "PROVISIONAL_SUM" if row.row_kind == "PROVISIONAL_SUM" else ("RATE_ONLY" if row.row_kind == "RATE_ONLY" else "UNASSIGNED")
-                        base_lk = f"{row.sheet_name}::{_slug(sec_title)}::{row.item_code}" if row.item_code else f"{row.sheet_name}::{_slug(sec_title)}::{row.raw_description[:50]}"
+                        base_lk = f"{row.sheet_name}::{_slug(sec_title)}::{row.item_code}" if row.item_code else f"{row.sheet_name}::{_slug(sec_title)}::{row.raw_description}"
                         seq_p_lkey[base_lk] += 1
                         occ_p = seq_p_lkey[base_lk]
                         lkey_p = base_lk if occ_p == 1 else f"{base_lk}#{occ_p}"
@@ -766,6 +820,12 @@ def ingest_path(
                 rev_totals["items_modified"] += pdf_boq_diff_stats["modified"]
                 rev_totals["items_deleted"] += pdf_boq_diff_stats["deleted"]
                 rev_totals["stale_packages"] += pdf_boq_diff_stats["stale_packages"]
+                rev_totals["ambiguous_matches"] += pdf_boq_diff_stats["ambiguous_matches"]
+                if pdf_boq_diff_stats["ambiguous_matches"]:
+                    manual_action_flags.append({
+                        "file": fpath.name, "flag": "REVISION_AMBIGUOUS_MATCH", "count": pdf_boq_diff_stats["ambiguous_matches"],
+                        "eitl_prompt": "Some revised BOQ items match several prior items equally (see AMBIGUOUS_MATCH diffs); "
+                                       "ask the Engineer which prior item each one revises."})
                 for bnode in pdf_boq_nodes:
                     meta_b = bnode.metadata
                     sec_id_b = f"SEC:{_slug(bnode.zone_or_building)}:{_slug(meta_b.get('parent_heading') or bnode.zone_or_building)}"
@@ -815,6 +875,7 @@ def ingest_path(
                 db.upsert_nodes(list(system_nodes_map.values()) + d_nodes)
                 db.upsert_edges(d_edges)
                 db.record_manifest(fpath, combined_sha, ext, "OK", revision_code=eff_rev_code, change_type=f_change)
+                manual_action_flags.extend(_dxf_flags(fpath.name, d_nodes))
                 processed.append({"file": fpath.name, "type": "CAD_DXF", "drawings_indexed": len(d_nodes)})
             except Exception as exc:  # one unreadable file must never abort the whole tender ingestion
                 db.record_manifest(fpath, combined_sha, ext, "PARSE_FAILED", str(exc)[:300], revision_code=eff_rev_code, change_type=f_change)
@@ -842,6 +903,7 @@ def ingest_path(
                 db.upsert_nodes(list(system_nodes_map.values()) + d_nodes)
                 db.upsert_edges(d_edges)
                 db.record_manifest(fpath, combined_sha, ext, "CONVERTED_TO_DXF", revision_code=eff_rev_code, change_type=f_change)
+                manual_action_flags.extend(_dxf_flags(fpath.name, d_nodes))
                 processed.append({"file": fpath.name, "type": "CAD_DWG_CONVERTED", "drawings_indexed": len(d_nodes)})
             else:
                 db.record_manifest(fpath, combined_sha, ext, "NEEDS_DXF_OR_VECTOR_PDF", revision_code=eff_rev_code, change_type=f_change)
@@ -864,9 +926,15 @@ def ingest_path(
                     if im.get("include_ifc_classes")
                     else set(IFC_ELEMENT_CLASSES | IFC_MEASURED_SPATIAL_CLASSES)
                 )
+                # stream_parse_ifc returns SI quantities (via qs_qto_engine.extract_ifc_qto); no second rescale.
                 b_nodes = list(stream_parse_ifc(fpath, discipline=disc, include_ifc_classes=cls_set))
-                # stream_parse_ifc reports raw project units; rescale to SI from the file's IfcUnitAssignment.
-                normalize_bim_node_quantities(b_nodes, read_ifc_project_units(fpath))
+                for bn in b_nodes:
+                    if bn.metadata.get("quantities_without_stated_unit"):
+                        manual_action_flags.append({
+                            "file": fpath.name, "node_id": bn.node_id, "flag": "IFC_QUANTITY_UNIT_NOT_STATED",
+                            "quantities": bn.metadata["quantities_without_stated_unit"],
+                            "eitl_prompt": f"'{fpath.name}' has quantities whose unit type is missing from "
+                                           "IfcUnitAssignment; they are not indexed until the Engineer confirms the unit."})
                 b_edges: list[GraphEdge] = []
                 for bn in b_nodes:
                     bn.system_code = sys_id
@@ -910,7 +978,7 @@ def ingest_path(
                     manual_action_flags.append({"file": fpath.name, "flag": "SCHEDULE_FILE_INCOMPLETE", "eitl_prompt": warn})
                 db.record_manifest(
                     fpath, combined_sha, ext, "OK",
-                    f"{sched_info['total_activities']} activities, DCMA={'PASS' if dcma['dcma_compliant'] else 'ISSUES'}",
+                    f"{sched_info['total_activities']} activities (threshold-free metrics; assessed only against a confirmed standard)",
                     revision_code=eff_rev_code, change_type=f_change,
                 )
                 processed.append({
@@ -964,7 +1032,8 @@ def ingest_path(
         stale_packages=rev_totals["stale_packages"],
     )
 
-    _apply_cross_document_intelligence(db, cross_ref_rules, explicit_edges_cfg)
+    linker_report = _apply_cross_document_intelligence(db, cross_ref_rules, explicit_edges_cfg,
+                                                       contract.get("candidate_linker"))
     stats = db.summary_stats()
     db.close()
 
@@ -978,192 +1047,119 @@ def ingest_path(
         "skipped_unchanged_cached_files": skipped_cached,
         "reconciliation_reports": reconciliation_reports,
         "eitl_action_flags": manual_action_flags,
+        "excluded_paths": excluded_paths,
+        "candidate_linker": linker_report,
         "graph_summary": stats,
     }
+
+
+def _fail(msg: str) -> None:
+    print(f"[FAIL] {msg}", file=sys.stderr)
+    sys.exit(2)
 
 
 def _apply_cross_document_intelligence(
     db: TenderGraphDB,
     cross_ref_rules: list[dict[str, Any]],
     explicit_edges_cfg: list[dict[str, Any]],
-) -> None:
-    """Link BOQ items & sections to Specs, PDF Pages, Drawings, and BIM using:
-    1. Agent-supplied `cross_reference_rules` & `explicit_edges`.
-    2. Language-agnostic Corpus-IDF BM25 semantic matching across non-BOQ documents (`SEMANTIC_MATCH`).
-    """
-    existing_ids = {
-        r["node_id"] for r in db.conn.execute("SELECT node_id FROM nodes").fetchall()
-    }
-    boq_rows = [
-        dict(r)
-        for r in db.conn.execute(
-            "SELECT node_id, title, body, source_file, system_code FROM nodes WHERE node_type='BOQ_ITEM' AND change_status!='DELETED'"
-        ).fetchall()
-    ]
-    non_boq_cnt = db.conn.execute(
-        "SELECT COUNT(*) AS cnt FROM nodes WHERE node_type IN ('SPEC_SECTION', 'DOCUMENT_PAGE', 'DRAWING', 'BIM_ELEMENT') AND status_flag != 'RFI_CONFLICT'"
-    ).fetchone()["cnt"]
+    candidate_linker: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Link BOQ items to Specs, PDF pages, Drawings and BIM.
 
-    compiled_xref = [
-        (rule, re.compile(str(rule.get("boq_regex") or rule.get("regex")), re.IGNORECASE))
-        for rule in cross_ref_rules
-        if (rule.get("boq_regex") or rule.get("regex")) and rule.get("target_id_template")
-    ]
+    1. Agent `cross_reference_rules` (exact citation regexes; each states its `edge_type`) and `explicit_edges`
+       (each states `edge_type` and `confidence_mode`): confirmed links.
+    2. Optional lexical candidate linker (`candidate_linker` in the contract, every parameter stated): rare shared
+       terms propose `CANDIDATE_LINK` edges only. They are proposals for the Engineer and never count as a
+       SPECIFIES / DRAWN_ON link (an unlinked BOQ item stays reported as unlinked).
+    """
+    existing_ids = {r["node_id"] for r in db.conn.execute("SELECT node_id FROM nodes").fetchall()}
+    boq_rows = [dict(r) for r in db.conn.execute(
+        "SELECT node_id, node_type, title, body, source_file, system_code FROM nodes "
+        "WHERE node_type IN ('BOQ_ITEM', 'BOQ_SECTION') AND change_status!='DELETED' ORDER BY node_id").fetchall()]
+
+    compiled_xref = []
+    for i, rule in enumerate(cross_ref_rules):
+        rx_src = rule.get("boq_regex") or rule.get("regex")
+        if not rx_src or not rule.get("target_id_template") or not rule.get("edge_type"):
+            _fail(f"cross_reference_rules[{i}] needs boq_regex, target_id_template and edge_type (no defaults).")
+        compiled_xref.append((rule, re.compile(str(rx_src), re.IGNORECASE)))
 
     new_edges: list[GraphEdge] = []
     for brow in boq_rows:
+        if brow["node_type"] != "BOQ_ITEM":
+            continue
         combined = f"{brow['title']} {brow['body']}"
         for rule, rx in compiled_xref:
-            etype = str(rule.get("edge_type", "SPECIFIES"))
             tmpl = str(rule["target_id_template"])
             for m in rx.finditer(combined):
                 raw_m = m.group(1) if m.lastindex else m.group(0)
                 norm_m = re.sub(r"\s+", " ", raw_m.strip())
-                cand_id = tmpl.format(
-                    match=norm_m,
-                    match_upper=norm_m.upper(),
-                    match_compact=re.sub(r"\s+", "", norm_m).upper(),
-                )
+                cand_id = tmpl.format(match=norm_m, match_upper=norm_m.upper(),
+                                      match_compact=re.sub(r"\s+", "", norm_m).upper())
                 if cand_id in existing_ids:
-                    new_edges.append(
-                        GraphEdge(
-                            source_id=brow["node_id"],
-                            target_id=cand_id,
-                            edge_type=etype,
-                            reason=f"Explicit citation -> {cand_id}",
-                            confidence_mode="EXTRACTED_CODE",
-                        )
-                    )
+                    new_edges.append(GraphEdge(source_id=brow["node_id"], target_id=cand_id,
+                                               edge_type=str(rule["edge_type"]),
+                                               reason=f"Explicit citation -> {cand_id}", confidence_mode="EXTRACTED_CODE"))
 
-    # Language-agnostic Corpus-IDF Semantic Linker across BOQ Sections -> PDF Pages / Specs / Drawings / BIM
-    if non_boq_cnt > 0 and boq_rows:
-        sec_rows = [
-            dict(r)
-            for r in db.conn.execute("SELECT node_id, title, body, system_code FROM nodes WHERE node_type='BOQ_SECTION'").fetchall()
-        ]
-        # Compute true whole-corpus document frequency across ALL indexed nodes (pages, specs, drawings, sections, BOQ)
-        all_corpus_rows = db.conn.execute(
-            "SELECT node_id, node_type, title, substr(body, 1, 1500) AS snip FROM nodes WHERE change_status != 'DELETED'"
-        ).fetchall()
+    linker_report: dict[str, Any] = {"run": False, "reason": "no candidate_linker parameters in the contract"}
+    if candidate_linker:
+        try:
+            share = Decimal(str(candidate_linker["rare_term_max_corpus_share"]))
+            n_terms = int(candidate_linker["query_terms"])
+            min_chars = int(candidate_linker["min_token_chars"])
+            max_targets = candidate_linker["max_targets_per_node"]
+            max_targets = None if max_targets is None else int(max_targets)
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            _fail("candidate_linker needs rare_term_max_corpus_share, query_terms, min_token_chars and "
+                  "max_targets_per_node (null = all); none is defaulted.")
+        tok_re = re.compile(rf"[A-Za-z\u0600-\u06FF\u00C0-\u017F]{{{min_chars},}}")
+        corpus = db.conn.execute(
+            "SELECT node_type, title, body FROM nodes WHERE change_status != 'DELETED'").fetchall()
         doc_freq: Counter[str] = Counter()
-        total_boq = max(1, len(all_corpus_rows))
-        item_tokens_map: dict[str, list[str]] = {}
-        for crow in all_corpus_rows:
-            c_txt = f"{crow['title']} {crow['snip']}" if crow["node_type"] != "BOQ_ITEM" else crow["title"]
-            uniq_c = set(t.lower() for t in re.findall(r"[A-Za-z\u0600-\u06FF\u00C0-\u017F]{4,}", c_txt))
-            for u in uniq_c:
-                doc_freq[u] += 1
+        for crow in corpus:
+            txt = crow["title"] if crow["node_type"] == "BOQ_ITEM" else f"{crow['title']} {crow['body']}"
+            doc_freq.update({t.lower() for t in tok_re.findall(txt or "")})
+        total = len(corpus)
+        proposed = 0
         for brow in boq_rows:
-            toks = [t.lower() for t in re.findall(r"[A-Za-z\u0600-\u06FF\u00C0-\u017F]{4,}", brow["title"])]
-            item_tokens_map[brow["node_id"]] = list(dict.fromkeys(toks))
-
-        # 1. Link BOQ_SECTION hubs strictly via multi-token high-IDF AND co-occurrence (zero OR-fallback noise)
-        for srow in sec_rows:
-            cand_stoks = list(dict.fromkeys(
-                t.lower()
-                for t in re.findall(r"[A-Za-z\u0600-\u06FF\u00C0-\u017F]{5,}", srow["title"])
-                if doc_freq.get(t.lower(), 0) / total_boq < 0.08
-            ))
-            s_toks = sorted(cand_stoks, key=lambda x: doc_freq.get(x, 0))[:3]
-            if len(s_toks) < 2:
+            toks = list(dict.fromkeys(t.lower() for t in tok_re.findall(brow["title"] or "")))
+            rare = sorted((t for t in toks if Decimal(doc_freq[t]) / Decimal(total) < share),
+                          key=lambda x: (doc_freq[x], x))[:n_terms]
+            if len(rare) < n_terms:
                 continue
-            sec_and_q = " AND ".join(f'"{t}"*' for t in s_toks[:2])
-            try:
-                hits = [
-                    dict(r) for r in db.conn.execute(
-                        """
-                        SELECT n.*
-                        FROM nodes_fts f
-                        JOIN nodes n ON n.rowid = f.rowid
-                        WHERE nodes_fts MATCH ?
-                          AND n.node_type IN ('SPEC_SECTION', 'DRAWING', 'BIM_ELEMENT', 'DOCUMENT_PAGE')
-                          AND n.status_flag != 'RFI_CONFLICT'
-                        ORDER BY bm25(nodes_fts)
-                        LIMIT 4
-                        """,
-                        (sec_and_q,),
-                    ).fetchall()
-                ]
-            except Exception:
-                hits = []
-            linked_for_sec = 0
-            for h in hits:
-                if h["node_type"] in ("SPEC_SECTION", "DOCUMENT_PAGE", "DRAWING", "BIM_ELEMENT"):
-                    etype = "DRAWN_ON" if h["node_type"] in ("DRAWING", "BIM_ELEMENT") else "SPECIFIES"
-                    new_edges.append(
-                        GraphEdge(
-                            source_id=srow["node_id"],
-                            target_id=h["node_id"],
-                            edge_type=etype,
-                            reason=f"Semantic topic match ({', '.join(s_toks[:3])}) -> {h['source_file']} {h['source_locator']}",
-                            confidence_mode="SEMANTIC_MATCH",
-                        )
-                    )
-                    if srow["system_code"]:
-                        new_edges.append(
-                            GraphEdge(
-                                source_id=h["node_id"],
-                                target_id=srow["system_code"],
-                                edge_type="BELONGS_TO_SYSTEM",
-                                reason=f"Matched section {srow['title'][:40]}",
-                                confidence_mode="SEMANTIC_MATCH",
-                            )
-                        )
-                    linked_for_sec += 1
-                    if linked_for_sec >= 3:
-                        break
+            sql = """
+                SELECT n.node_id, n.node_type, n.source_file, n.source_locator
+                FROM nodes_fts f JOIN nodes n ON n.rowid = f.rowid
+                WHERE nodes_fts MATCH ?
+                  AND n.node_type IN ('SPEC_SECTION', 'DOCUMENT_PAGE', 'DRAWING', 'BIM_ELEMENT')
+                ORDER BY bm25(nodes_fts), n.node_id
+            """
+            params: tuple[Any, ...] = (" AND ".join(f'"{t}"' for t in rare),)
+            if max_targets is not None:
+                sql += " LIMIT ?"
+                params = (params[0], max_targets)
+            for h in db.conn.execute(sql, params).fetchall():
+                proposed += 1
+                new_edges.append(GraphEdge(
+                    source_id=brow["node_id"], target_id=h["node_id"], edge_type="CANDIDATE_LINK",
+                    reason=f"Proposed: shared rare terms {rare} -> {h['source_file']} {h['source_locator']} "
+                           "(confirm before treating as SPECIFIES / DRAWN_ON)",
+                    confidence_mode="SEMANTIC_MATCH"))
+        linker_report = {"run": True, "parameters": {"rare_term_max_corpus_share": str(share), "query_terms": n_terms,
+                                                     "min_token_chars": min_chars, "max_targets_per_node": max_targets},
+                         "candidate_links_proposed": proposed}
 
-        # 2. Link top distinctive BOQ items (up to 400 rare-term queries for sub-second speed) directly to matching Spec Pages / Drawings / BIM
-        for brow in boq_rows[:400]:
-            rare = sorted(
-                (t for t in item_tokens_map[brow["node_id"]] if doc_freq[t] / total_boq < 0.10),
-                key=lambda x: doc_freq[x],
-            )[:3]
-            if len(rare) < 2:
-                continue
-            and_expr = " AND ".join(f'"{t}"*' for t in rare[:2])
-            try:
-                hits = db.conn.execute(
-                    """
-                    SELECT n.node_id, n.node_type, n.source_file, n.source_locator
-                    FROM nodes_fts f
-                    JOIN nodes n ON n.rowid = f.rowid
-                    WHERE nodes_fts MATCH ?
-                      AND n.node_type IN ('SPEC_SECTION', 'DOCUMENT_PAGE', 'DRAWING', 'BIM_ELEMENT')
-                      AND n.status_flag != 'RFI_CONFLICT'
-                    ORDER BY bm25(nodes_fts)
-                    LIMIT 2
-                    """,
-                    (and_expr,),
-                ).fetchall()
-                for h in hits:
-                    etype = "DRAWN_ON" if h["node_type"] in ("DRAWING", "BIM_ELEMENT") else "SPECIFIES"
-                    new_edges.append(
-                        GraphEdge(
-                            source_id=brow["node_id"],
-                            target_id=h["node_id"],
-                            edge_type=etype,
-                            reason=f"Semantic match ({', '.join(rare[:2])}) -> {h['source_file']} {h['source_locator']}",
-                            confidence_mode="SEMANTIC_MATCH",
-                        )
-                    )
-            except Exception:
-                pass
-
-    for ex in explicit_edges_cfg:
+    for i, ex in enumerate(explicit_edges_cfg):
+        if not ex.get("edge_type") or not ex.get("confidence_mode"):
+            _fail(f"explicit_edges[{i}] needs edge_type and confidence_mode (no defaults).")
         if ex.get("source_id") in existing_ids and ex.get("target_id") in existing_ids:
-            new_edges.append(
-                GraphEdge(
-                    source_id=str(ex["source_id"]),
-                    target_id=str(ex["target_id"]),
-                    edge_type=str(ex.get("edge_type", "SPECIFIES")),
-                    reason=str(ex.get("reason", "Agent semantic cross-reference")),
-                    confidence_mode=str(ex.get("confidence_mode", "ENGINEER_CONFIRMED")),
-                )
-            )
+            new_edges.append(GraphEdge(source_id=str(ex["source_id"]), target_id=str(ex["target_id"]),
+                                       edge_type=str(ex["edge_type"]), reason=str(ex.get("reason") or ""),
+                                       confidence_mode=str(ex["confidence_mode"])))
 
     if new_edges:
         db.upsert_edges(new_edges)
+    return linker_report
 
 
 def main() -> None:

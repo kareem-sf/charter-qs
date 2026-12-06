@@ -31,7 +31,8 @@ def main() -> None:
     parser.add_argument("--node", help="Inspect exact node_id and all 1-hop edges")
     parser.add_argument("--orphans", action="store_true", help="List BOQ items lacking Spec/Drawing links")
     parser.add_argument("--stats", action="store_true", help="Return graph summary metrics")
-    parser.add_argument("--limit", type=int, default=25)
+    parser.add_argument("--limit", type=int, default=None,
+                        help="Optional display cap (omitted = every hit); totals are always reported")
     args = parser.parse_args()
 
     db_path = Path(args.db)
@@ -42,7 +43,9 @@ def main() -> None:
     db = TenderGraphDB(db_path)
     out: dict[str, object] = {}
     if args.search:
-        out["search_results"] = db.search_fts(args.search, limit=args.limit)
+        hits = db.search_fts(args.search, limit=None)
+        out["search_total_hits"] = len(hits)
+        out["search_results"] = hits if args.limit is None else hits[: args.limit]
     if args.node:
         row = db.conn.execute("SELECT * FROM nodes WHERE node_id = ?", (args.node,)).fetchone()
         edges = [
@@ -54,7 +57,9 @@ def main() -> None:
         out["node"] = dict(row) if row else None
         out["connected_edges"] = edges
     if args.orphans:
-        out["orphan_boq_items"] = db.find_orphan_boq_items()[: args.limit]
+        orphans = db.find_orphan_boq_items()
+        out["orphan_boq_items_total"] = len(orphans)
+        out["orphan_boq_items"] = orphans if args.limit is None else orphans[: args.limit]
     if args.stats or not out:
         out["summary"] = db.summary_stats()
 

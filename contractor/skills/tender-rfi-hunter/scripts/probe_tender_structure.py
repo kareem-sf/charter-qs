@@ -55,18 +55,22 @@ def _probe_dxf(f: Path) -> dict[str, Any]:
         "measurement_system": m["measurement_system"],
         "extents": m["extents"],
         "unit_plausibility_warnings": dxf_unit_plausibility(m),
+        # Preview of the 40 busiest layers (display only; the reconciler measures every layer). Metric values are
+        # null for a unitless drawing; raw_* values are in drawing units.
         "layer_qto_preview": {
             k: {x: v[x] for x in ("entity_count", "block_count", "open_linear_length", "closed_area",
-                                  "closed_perimeter", "hatch_area")}
+                                  "closed_perimeter", "hatch_area", "raw_open_linear_length", "raw_closed_area",
+                                  "raw_closed_perimeter", "raw_hatch_area")}
             for k, v in busiest
         },
+        "layer_qto_preview_shows": f"{len(busiest)} of {len(m['layer_qto_summary'])} layers",
         "normalized_units": [m["normalized_unit_linear"], m["normalized_unit_area"]],
         "unmeasured_entities": m["unmeasured_entities"],
         "unexploded_inserts": m["unexploded_inserts"],
         "invalid_closed_shapes_by_layer": m["invalid_closed_shapes_by_layer"],
-        "blocks_defined_not_inserted": m["blocks_defined_not_inserted"][:40],
+        "blocks_defined_not_inserted": m["blocks_defined_not_inserted"],
     })
-    out.setdefault("block_counts", dict(list(m["block_counts"].items())[:40]))
+    out.setdefault("block_counts", m["block_counts"])
     return out
 
 
@@ -88,12 +92,16 @@ def probe_target(target: Path) -> dict[str, Any]:
 
     raw_files = [target] if target.is_file() else sorted(p for p in target.rglob("*") if p.is_file())
     base = target if target.is_dir() else target.parent
-    files = [
-        p
-        for p in raw_files
-        if not any(part.startswith(("_", ".")) for part in p.relative_to(base).parts)
-        and p.suffix.lower() in SUPPORTED_EXTS
-    ]
+    files: list[Path] = []
+    excluded_paths: list[dict[str, str]] = []  # disclosed so a tender document is never dropped silently
+    for p in raw_files:
+        rel = p.relative_to(base)
+        if any(part.startswith(("_", ".")) for part in rel.parts):
+            excluded_paths.append({"path": str(rel), "reason": "inside a '_' or '.' folder/name (tool output or hidden)"})
+        elif p.suffix.lower() not in SUPPORTED_EXTS:
+            excluded_paths.append({"path": str(rel), "reason": f"unsupported extension '{p.suffix.lower()}'"})
+        else:
+            files.append(p)
     if not files:
         print(f"[FAIL] Zero supported tender files found in: {target}", file=sys.stderr)
         sys.exit(2)
@@ -136,7 +144,7 @@ def probe_target(target: Path) -> dict[str, Any]:
             word_docs[f.name] = {
                 "paragraphs_count": len(paras),
                 "tables_count": len(wdoc.tables),
-                "preview_paragraphs": paras[:15],
+                "preview_paragraphs": paras[:15],  # preview only; paragraphs_count gives the full size
             }
         elif ext in (".xer", ".xml"):
             try:
@@ -156,6 +164,7 @@ def probe_target(target: Path) -> dict[str, Any]:
         "status": "ok",
         "target": str(target),
         "files_count": len(files),
+        "excluded_paths": excluded_paths,
         "files_inventory": inventory,
         "workbooks": workbooks,
         "pdfs": pdfs,

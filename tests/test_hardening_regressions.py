@@ -75,6 +75,8 @@ from qs_pdf_vision import (  # noqa: E402
     verify_vision_quote_math,
 )
 from qs_schedule_engine import (  # noqa: E402
+    ASSESSMENT_THRESHOLDS,
+    assess_schedule_quality,
     parse_msp_xml_file,
     parse_xer_file,
 )
@@ -840,7 +842,7 @@ def test_dxf_insunits_mm_scaling_and_lwpolyline_bulge_semicircle(tmp_path: Path)
     # B: LWPOLYLINE bulge semicircle (diameter=200, bulge=1.0 -> arc length = 100*pi = 314.1593, area = 0.5*pi*100^2 = 15707.9633)
     bulge_dxf = tmp_path / "bulge_semicircle.dxf"
     doc_b = ezdxf.new("R2010")
-    doc_b.header["$INSUNITS"] = 0  # Unitless -> scale 1.0
+    doc_b.header["$INSUNITS"] = 0  # Unitless: no metre assumption, geometry stays in drawing units (raw_*)
     msp_b = doc_b.modelspace()
     msp_b.add_lwpolyline([(0, 0, 0, 0, 1.0), (200, 0, 0, 0, 0.0)], close=False, dxfattribs={"layer": "OPEN-ARC"})
     msp_b.add_lwpolyline([(0, 0, 0, 0, 1.0), (200, 0, 0, 0, 0.0)], close=True, dxfattribs={"layer": "CLOSED-SEMI"})
@@ -848,9 +850,11 @@ def test_dxf_insunits_mm_scaling_and_lwpolyline_bulge_semicircle(tmp_path: Path)
 
     nodes_b, _ = parse_dxf_drawing(bulge_dxf, discipline="Civil", drawing_code="C-101")
     lq_b = nodes_b[0].metadata["layer_qto_summary"]
-    open_len = Decimal(lq_b["OPEN-ARC"]["open_linear_length"])
-    closed_area = Decimal(lq_b["CLOSED-SEMI"]["closed_area"])
-    closed_perim = Decimal(lq_b["CLOSED-SEMI"]["closed_perimeter"])
+    assert nodes_b[0].metadata["unit_scale_to_meters"] is None
+    assert lq_b["OPEN-ARC"]["open_linear_length"] is None  # strict rule: never silently scale 1.0
+    open_len = Decimal(lq_b["OPEN-ARC"]["raw_open_linear_length"])
+    closed_area = Decimal(lq_b["CLOSED-SEMI"]["raw_closed_area"])
+    closed_perim = Decimal(lq_b["CLOSED-SEMI"]["raw_closed_perimeter"])
     assert abs(open_len - Decimal("314.1593")) <= Decimal("0.01")
     assert abs(closed_area - Decimal("15707.9633")) <= Decimal("0.05")
     assert abs(closed_perim - Decimal("514.1593")) <= Decimal("0.01")
@@ -939,8 +943,24 @@ def test_xer_arabic_cp1256_and_western_cp1252_auto_decode(tmp_path: Path) -> Non
     assert "Maçonnerie extérieure étage" in w_names
 
 
+def _sched_facts() -> dict:
+    """Assessment facts cited from a fixture standard; the engine holds no threshold of its own."""
+    std = {"type": "document", "file": "Fixture_Schedule_Standard.pdf", "locator": "Table 1"}
+    return {
+        "assessment_standard": {"value": "Fixture standard", "source": std},
+        "definitions": {
+            "hard_constraint_types": {"value": ["CS_MSO", "CS_MEO"], "source": std},
+            "zero_duration_task_is_milestone": {"value": False, "source": std},
+            "exempt_one_open_start_and_one_open_finish": {"value": False, "source": std},
+        },
+        "thresholds": {k.split(".", 1)[1]: {"value": 0 if kind == "int" else "5", "source": std}
+                       for k, kind, *_ in ASSESSMENT_THRESHOLDS},
+    }
+
+
 def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Path) -> None:
-    # 1. Empty MSP XML -> dcma_compliant=False
+    # Loops, dangling links and an empty file make any assessment NOT_ASSESSABLE (never a PASS).
+    # 1. Empty MSP XML
     empty_xml = tmp_path / "empty.xml"
     empty_xml.write_text(
         '<?xml version="1.0" encoding="UTF-8"?><Project xmlns="http://schemas.microsoft.com/project"><Name>Empty</Name><Tasks></Tasks></Project>',
@@ -948,7 +968,8 @@ def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Pa
     )
     res_empty = parse_msp_xml_file(empty_xml)
     assert res_empty["dcma_14_health"]["empty_schedule"] is True
-    assert res_empty["dcma_14_health"]["dcma_compliant"] is False
+    out = assess_schedule_quality(res_empty, _sched_facts())
+    assert out["overall"] == "NOT_ASSESSABLE" and "empty_schedule" in out["integrity_issues"]
 
     # 2. Cyclic XER (10 -> 20 -> 30 -> 10, plus downstream non-cyclic 40)
     cyc_xer = tmp_path / "cyclic.xer"
@@ -978,7 +999,7 @@ def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Pa
     )
     res_cyc_xer = parse_xer_file(cyc_xer)
     assert res_cyc_xer["dcma_14_health"]["cycle_count"] >= 1
-    assert res_cyc_xer["dcma_14_health"]["dcma_compliant"] is False
+    assert "logic_loops" in assess_schedule_quality(res_cyc_xer, _sched_facts())["integrity_issues"]
     assert set(res_cyc_xer["dcma_14_health"]["cyclic_activity_ids"]) == {"C1", "C2", "C3"}
 
     # 3. Cyclic + dangling predecessor MSP XML
@@ -1002,9 +1023,10 @@ def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Pa
     res_cyc_xml = parse_msp_xml_file(cyc_xml)
     assert res_cyc_xml["dcma_14_health"]["cycle_count"] >= 1
     assert res_cyc_xml["dcma_14_health"]["broken_links_count"] >= 1
-    assert res_cyc_xml["dcma_14_health"]["dcma_compliant"] is False
+    out = assess_schedule_quality(res_cyc_xml, _sched_facts())
+    assert out["overall"] == "NOT_ASSESSABLE" and {"logic_loops", "dangling_links"} <= set(out["integrity_issues"])
 
-    # 4. Dangling predecessor only in XER -> dcma_compliant=False
+    # 4. Dangling predecessor only in XER
     dang_xer = tmp_path / "dangling.xer"
     dang_xer.write_text(
         "\n".join(
@@ -1014,10 +1036,10 @@ def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Pa
                 "%F\tclndr_id\tclndr_name\tday_hr_cnt",
                 "%R\t1\tStd\t8",
                 "%T\tTASK",
-                "%F\ttask_id\twbs_id\tclndr_id\ttask_code\ttask_name\ttask_type\ttarget_drtn_hr_cnt\tremain_drtn_hr_cnt\ttotal_float_hr_cnt\tcstr_type\tearly_start_date\tearly_end_date",
-                "%R\t10\t1\t1\tS1\tStart\tTT_Mile\t0\t0\t0\t\t2026-01-01\t2026-01-01",
-                "%R\t20\t1\t1\tT1\tWork\tTT_Task\t40\t40\t0\t\t2026-01-02\t2026-01-06",
-                "%R\t30\t1\t1\tF1\tFinish\tTT_FinMile\t0\t0\t0\t\t2026-01-07\t2026-01-07",
+                "%F\ttask_id\twbs_id\tclndr_id\ttask_code\ttask_name\ttask_type\tstatus_code\ttarget_drtn_hr_cnt\tremain_drtn_hr_cnt\ttotal_float_hr_cnt\tcstr_type\trestart_date\treend_date",
+                "%R\t10\t1\t1\tS1\tStart\tTT_Mile\tTK_NotStart\t0\t0\t0\t\t2026-01-01\t2026-01-01",
+                "%R\t20\t1\t1\tT1\tWork\tTT_Task\tTK_NotStart\t40\t40\t0\t\t2026-01-02\t2026-01-06",
+                "%R\t30\t1\t1\tF1\tFinish\tTT_FinMile\tTK_NotStart\t0\t0\t0\t\t2026-01-07\t2026-01-07",
                 "%T\tTASKPRED",
                 "%F\ttask_pred_id\ttask_id\tpred_task_id\tpred_type\tlag_hr_cnt",
                 "%R\t1\t20\t10\tPR_FS\t0",
@@ -1030,7 +1052,8 @@ def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Pa
     )
     res_dang = parse_xer_file(dang_xer)
     assert res_dang["dcma_14_health"]["broken_links_count"] == 1
-    assert res_dang["dcma_14_health"]["dcma_compliant"] is False
+    out = assess_schedule_quality(res_dang, _sched_facts())
+    assert out["overall"] == "NOT_ASSESSABLE" and out["integrity_issues"] == ["dangling_links"]
 
 
 # ---------------------------------------------------------------------------

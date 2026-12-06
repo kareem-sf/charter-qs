@@ -74,6 +74,7 @@ from qs_pdf_vision import (  # noqa: E402
     verify_vision_quote_math,
 )
 from qs_schedule_engine import (  # noqa: E402
+    assess_schedule_quality,
     parse_msp_xml_file,
     parse_xer_file,
 )
@@ -1192,11 +1193,13 @@ def run_pillar_7_cad_bim(runner: GauntletRunner, tmp: Path) -> None:
 
     nodes_b, _ = parse_dxf_drawing(b_dxf, discipline="Civil", drawing_code="C-201")
     lqb = nodes_b[0].metadata["layer_qto_summary"]
-    open_len = Decimal(lqb["ARC-OPEN"]["open_linear_length"])
-    semi_area = Decimal(lqb["SEMI-CLOSED"]["closed_area"])
-    semi_perim = Decimal(lqb["SEMI-CLOSED"]["closed_perimeter"])
+    # $INSUNITS=0 is unitless: metric values stay null (no metre assumption); geometry is checked in drawing units.
+    open_len = Decimal(lqb["ARC-OPEN"]["raw_open_linear_length"])
+    semi_area = Decimal(lqb["SEMI-CLOSED"]["raw_closed_area"])
+    semi_perim = Decimal(lqb["SEMI-CLOSED"]["raw_closed_perimeter"])
     ok_2 = (
-        abs(open_len - Decimal("314.1593")) <= Decimal("0.01")
+        lqb["ARC-OPEN"]["open_linear_length"] is None
+        and abs(open_len - Decimal("314.1593")) <= Decimal("0.01")
         and abs(semi_area - Decimal("15707.9633")) <= Decimal("0.05")
         and abs(semi_perim - Decimal("514.1593")) <= Decimal("0.01")
     )
@@ -1324,19 +1327,24 @@ def run_pillar_8_schedule_dcma14(runner: GauntletRunner, tmp: Path) -> None:
         (time.perf_counter() - t0) * 1000,
     )
 
-    # P8.02: Empty MSP XML -> empty_schedule=True, dcma_compliant=False
+    # Integrity failures (empty file, loops, dangling links) make the assessment NOT_ASSESSABLE before any
+    # threshold is asked: no standard can pass a schedule whose logic cannot be trusted, so the config is empty.
+    def _overall(parsed: dict) -> str:
+        return assess_schedule_quality(parsed, {})["overall"]
+
+    # P8.02: Empty MSP XML -> empty_schedule=True, NOT_ASSESSABLE
     t0 = time.perf_counter()
     empty_xml = tmp / "p8_empty.xml"
     empty_xml.write_text('<?xml version="1.0" encoding="UTF-8"?><Project xmlns="http://schemas.microsoft.com/project"><Name>Empty</Name><Tasks></Tasks></Project>', encoding="utf-8")
     re_xml = parse_msp_xml_file(empty_xml)
-    ok_2 = re_xml["dcma_14_health"]["empty_schedule"] is True and re_xml["dcma_14_health"]["dcma_compliant"] is False
+    ok_2 = re_xml["dcma_14_health"]["empty_schedule"] is True and _overall(re_xml) == "NOT_ASSESSABLE"
     runner.record(
         pillar,
         "P8.02",
-        "Empty MSP XML fails DCMA-14 compliance gate (empty_schedule=True, dcma_compliant=False)",
+        "Empty MSP XML is NOT_ASSESSABLE (empty_schedule=True), never a pass",
         ok_2,
-        {"empty_schedule": re_xml["dcma_14_health"]["empty_schedule"], "dcma_compliant": re_xml["dcma_14_health"]["dcma_compliant"]},
-        {"empty_schedule": True, "dcma_compliant": False},
+        {"empty_schedule": re_xml["dcma_14_health"]["empty_schedule"], "overall": _overall(re_xml)},
+        {"empty_schedule": True, "overall": "NOT_ASSESSABLE"},
         (time.perf_counter() - t0) * 1000,
     )
 
@@ -1384,10 +1392,10 @@ def run_pillar_8_schedule_dcma14(runner: GauntletRunner, tmp: Path) -> None:
     rm_cyc = parse_msp_xml_file(cyc_xml)
     ok_3 = (
         rx_cyc["dcma_14_health"]["cycle_count"] == 2
-        and rx_cyc["dcma_14_health"]["dcma_compliant"] is False
+        and _overall(rx_cyc) == "NOT_ASSESSABLE"
         and set(rx_cyc["dcma_14_health"]["cyclic_activity_ids"]) == {"C1", "C2", "C3", "SELF"}
         and rm_cyc["dcma_14_health"]["cycle_count"] == 1
-        and rm_cyc["dcma_14_health"]["dcma_compliant"] is False
+        and _overall(rm_cyc) == "NOT_ASSESSABLE"
     )
     runner.record(
         pillar,
@@ -1439,14 +1447,14 @@ def run_pillar_8_schedule_dcma14(runner: GauntletRunner, tmp: Path) -> None:
     rm_d = parse_msp_xml_file(dang_xml)
     ok_4 = (
         rx_d["dcma_14_health"]["broken_links_count"] == 1
-        and rx_d["dcma_14_health"]["dcma_compliant"] is False
+        and _overall(rx_d) == "NOT_ASSESSABLE"
         and rm_d["dcma_14_health"]["broken_links_count"] == 1
-        and rm_d["dcma_14_health"]["dcma_compliant"] is False
+        and _overall(rm_d) == "NOT_ASSESSABLE"
     )
     runner.record(
         pillar,
         "P8.04",
-        "Dangling/broken predecessor link caught in both XER & MSP XML (dcma_compliant=False)",
+        "Dangling/broken predecessor link caught in both XER & MSP XML (NOT_ASSESSABLE)",
         ok_4,
         {"xer_broken": rx_d["dcma_14_health"]["broken_links_count"], "xml_broken": rm_d["dcma_14_health"]["broken_links_count"]},
         {"xer_broken": 1, "xml_broken": 1},

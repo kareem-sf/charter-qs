@@ -160,7 +160,10 @@ def read_ifc_project_units(ifc_path: Path) -> dict[str, dict[str, str]]:
 
 
 def normalize_bim_node_quantities(nodes: list[Any], units: dict[str, dict[str, str]]) -> int:
-    """Rescale ``stream_parse_ifc`` node quantities (raw project units, labelled m / m2 / m3 / kg) to true SI.
+    """Legacy helper: rescale raw-unit BIM node quantities (labelled m / m2 / m3 / kg) to true SI.
+
+    ``stream_parse_ifc`` now returns SI values from ``extract_ifc_qto`` directly, so ingest no longer calls this
+    (calling it on those nodes would scale twice). Kept for callers holding raw-unit nodes.
 
     Returns the number of quantity values changed. Nodes are edited in place (metadata + primary quantity).
     """
@@ -191,8 +194,12 @@ def normalize_bim_node_quantities(nodes: list[Any], units: dict[str, dict[str, s
     return changed
 
 
-def extract_ifc_qto(ifc_path: Path) -> dict[str, Any]:
+def extract_ifc_qto(ifc_path: Path, *, confirmed_unit_scales: dict[str, Decimal] | None = None) -> dict[str, Any]:
     """Stream an IFC (STEP) file once and return SI-normalised quantity take-off data.
+
+    ``confirmed_unit_scales`` ({"LENGTHUNIT": Decimal, ...}) supplies the scale to SI of a unit type that the file's
+    IfcUnitAssignment does not declare (an Engineer Fact). Without it, quantities of that type are NOT summed and
+    the type is listed in ``missing_unit_types`` (never read as scale 1).
 
     Returned keys (all quantities are ``Decimal`` in SI: m, m2, m3, kg, nr, s):
       schema, units{unit_type: {name, scale_to_si}}, element_counts{CLASS: n},
@@ -270,9 +277,12 @@ def extract_ifc_qto(ifc_path: Path) -> dict[str, Any]:
         if r:
             units[r[0]] = {"name": r[1], "scale_to_si": str(r[2])}
     scale_by_type = {k: Decimal(v["scale_to_si"]) for k, v in units.items()}
-    for utype in ("LENGTHUNIT", "AREAUNIT", "VOLUMEUNIT"):
+    for utype, sc in (confirmed_unit_scales or {}).items():
         if utype not in scale_by_type:
-            unit_notes.append(f"No {utype} in IfcUnitAssignment; {utype} quantities reported as found (scale 1).")
+            scale_by_type[utype] = Decimal(sc)
+            unit_notes.append(f"{utype} is not in IfcUnitAssignment; Engineer-confirmed scale to SI {sc} applied.")
+    missing_unit_types: Counter[str] = Counter()
+    unit_missing_by_key: dict[tuple[str, str], str] = {}  # (CLASS, "QSET.QNAME") -> unit type the file omits
 
     def _qty_si(qid: str) -> tuple[str, Decimal] | None:
         leaf = qty_leaf.get(qid)
@@ -280,16 +290,22 @@ def extract_ifc_qto(ifc_path: Path) -> dict[str, Any]:
             return None
         qcls, _, unit_ref, value = leaf
         utype, si_label = _QTY_KIND[qcls]
-        factor = scale_by_type.get(utype, Decimal(1)) if utype else Decimal(1)
         own = _REF_RE.findall(unit_ref)
         if own:  # per-quantity Unit attribute overrides the project default
             r = _unit_scale(own[0])
             if r:
-                factor = r[2]
-        return si_label, value * factor
+                return si_label, value * r[2]
+        if not utype:  # count-type quantities have no unit
+            return si_label, value
+        if utype not in scale_by_type:
+            missing_unit_types[utype] += 1  # the file states no unit for this quantity: never assume scale 1
+            return None
+        return si_label, value * scale_by_type[utype]
 
     # ---- per occurrence: {(qset, qname): (si_label, value)}, occurrence sets override type sets ----
     per_elem: dict[str, dict[tuple[str, str], tuple[str, Decimal]]] = {}
+
+    per_elem_unit_missing: dict[str, dict[str, str]] = {}  # eid -> {"QSET.QNAME": unit type the file omits}
 
     def _attach(eid: str, qset_id: str, from_type: bool) -> None:
         qs = qsets.get(qset_id)
@@ -299,6 +315,11 @@ def extract_ifc_qto(ifc_path: Path) -> dict[str, Any]:
         for qid in qs[1]:
             leaf = qty_leaf.get(qid)
             v = _qty_si(qid)
+            if leaf and v is None and leaf[3] is not None:
+                ut = _QTY_KIND[leaf[0]][0]
+                if ut and ut not in scale_by_type:
+                    unit_missing_by_key[(products[eid], f"{qs[0]}.{leaf[1]}".upper())] = ut
+                    per_elem_unit_missing.setdefault(eid, {})[f"{qs[0]}.{leaf[1]}"] = ut
             if not leaf or v is None:
                 continue
             key = (qs[0], leaf[1])
@@ -376,28 +397,38 @@ def extract_ifc_qto(ifc_path: Path) -> dict[str, Any]:
         "ambiguous": {k: sorted(v) for k, v in ambiguous.items()},
         "type_level_links": type_level_links,
         "complex_quantities_skipped": complex_skipped,
+        "length_quantity_count": len(lengths),
         "length_quantity_median_m": str(sorted(lengths)[len(lengths) // 2]) if lengths else None,
-        "unit_plausibility": _ifc_unit_plausibility(lengths, units),
+        "missing_unit_types": dict(missing_unit_types),
+        "unit_missing_by_key": unit_missing_by_key,
+        # STEP id -> {"QSET.QNAME": {"value": exact SI string, "unit": SI label}} (occurrence sets override type sets)
+        "per_element": {eid: {f"{qs}.{qn}": {"value": str(v), "unit": lab} for (qs, qn), (lab, v) in st.items()}
+                        for eid, st in per_elem.items()},
+        "per_element_unit_missing": per_elem_unit_missing,
     }
 
 
-def _ifc_unit_plausibility(lengths: list[Decimal], units: dict[str, dict[str, str]]) -> list[str]:
-    """Flag a probably mislabelled LENGTHUNIT: building element lengths / widths / heights have a median between
-    a few millimetres and a few hundred metres. Never rescales; raises the EITL question instead."""
-    if len(lengths) < 5:
+def ifc_unit_plausibility(q: dict[str, Any], envelope_m: tuple[Decimal, Decimal] | None) -> list[str]:
+    """Question (never a block, never a rescale) when the median element length lies outside an envelope.
+
+    The envelope is itself a Fact (confirmed by the Engineer or cited); without one, no check runs and the caller
+    reports that plausibility was not checked. ``extract_ifc_qto`` always reports the median and the declared unit
+    so the agent can show them to the Engineer.
+    """
+    med = q.get("length_quantity_median_m")
+    if envelope_m is None or med is None:
         return []
-    med = sorted(lengths)[len(lengths) // 2]
-    if Decimal("0.005") <= med <= Decimal("200"):
+    lo, hi = envelope_m
+    if lo <= Decimal(med) <= hi:
         return []
-    unit = (units.get("LENGTHUNIT") or {}).get("name", "undeclared")
+    unit = (q["units"].get("LENGTHUNIT") or {}).get("name") or "undeclared"
     return [
-        f"Median element length quantity is {med:.4f} m with LENGTHUNIT '{unit}': implausible for building elements. "
-        "The IfcUnitAssignment is probably wrong (e.g. millimetre values declared as metres). Confirm the model unit "
-        "with the Engineer before using any IFC quantity."
+        f"Median element length quantity is {med} m with LENGTHUNIT '{unit}', outside the confirmed envelope "
+        f"{lo}..{hi} m. Is the IfcUnitAssignment right (e.g. millimetre values declared as metres)?"
     ]
 
 
-def summarize_ifc_qto(ifc_path: Path, max_items: int = 60) -> dict[str, Any]:
+def summarize_ifc_qto(ifc_path: Path) -> dict[str, Any]:
     """Compact, JSON-safe X-ray of the IFC quantity structure for the Pass-1 probe."""
     q = extract_ifc_qto(ifc_path)
     # {class: {quantity set: ["Name [unit] xN", ...]}} so every set (e.g. BaseQuantities) stays visible
@@ -413,18 +444,16 @@ def summarize_ifc_qto(ifc_path: Path, max_items: int = 60) -> dict[str, Any]:
         "schema": q["schema"],
         "project_units": q["units"],
         "unit_notes": q["unit_notes"],
-        "unit_plausibility": q["unit_plausibility"],
+        "missing_unit_types": q["missing_unit_types"],
+        "length_quantity_count": q["length_quantity_count"],
         "length_quantity_median_m": q["length_quantity_median_m"],
-        "element_counts": dict(sorted(q["element_counts"].items(), key=lambda kv: -kv[1])[:max_items]),
+        "element_counts": dict(sorted(q["element_counts"].items(), key=lambda kv: -kv[1])),
         "elements_with_quantities": q["elements_with_quantities"],
-        "classes_without_any_quantity_set": geometry_only[:max_items],
-        "quantity_sets_by_class": {
-            cls: {qs: names[:40] for qs, names in list(sets.items())[:30]}
-            for cls, sets in list(qsets_by_class.items())[:max_items]
-        },
+        "classes_without_any_quantity_set": geometry_only,
+        "quantity_sets_by_class": qsets_by_class,
         "mapping_hint": "IFC_QUANTITY mappings accept quantity_name 'Name' (only if unambiguous) or 'QuantitySet.Name', "
                         "and ifc_class as one class or a list (e.g. IfcWall + IfcWallStandardCase).",
-        "ambiguous_quantity_names": [f"{c}.{n}: {', '.join(s)}" for (c, n), s in list(q["ambiguous"].items())[:max_items]],
+        "ambiguous_quantity_names": [f"{c}.{n}: {', '.join(s)}" for (c, n), s in q["ambiguous"].items()],
         "type_level_quantity_links": q["type_level_links"],
         "quantities_reported_in": "SI (m, m2, m3, kg) after applying the file's IfcUnitAssignment",
     }
@@ -433,7 +462,6 @@ def summarize_ifc_qto(ifc_path: Path, max_items: int = 60) -> dict[str, Any]:
 # --------------------------------------------------------------------------------------------------------
 # DXF
 # --------------------------------------------------------------------------------------------------------
-_D4 = Decimal("0.0001")
 _LAYER_KEYS = ("open_linear_length", "closed_area", "closed_perimeter", "hatch_area")
 
 
@@ -452,7 +480,7 @@ def _read_dxf(dxf_path: Path) -> tuple[Any, bool, list[str]]:
                 f"DXF '{dxf_path.name}' is structurally damaged and unreadable even in recover mode "
                 f"({strict_err}; {rec_err}). Ask the Engineer for a clean DXF re-export."
             ) from rec_err
-        return doc, True, [str(e.message)[:160] for e in auditor.errors[:20]]
+        return doc, True, [str(e.message) for e in auditor.errors]  # every audit error, untruncated
 
 
 def _shoelace(pts: list[tuple[float, float]]) -> float:
@@ -520,10 +548,13 @@ def measure_dxf_layers(dxf_path: Path) -> dict[str, Any]:
         ins_code = int(raw_code)
     except (TypeError, ValueError):
         ins_code = 0
+    unit_scale: Decimal | None
     if ins_code not in _DXF_INSUNITS_MAP:  # unknown code: never pretend it is metres
-        ins_name, unit_scale, ins_code = f"Unknown ({ins_code})", Decimal("1"), 0
+        ins_name, unit_scale, ins_code = f"Unknown ({ins_code})", None, 0
     else:
         ins_name, unit_scale = _DXF_INSUNITS_MAP[ins_code]
+    if ins_code == 0:
+        unit_scale = None  # unitless: metric values exist only after the Engineer confirms the unit
     measurement = doc.header.get("$MEASUREMENT", None)
 
     layer_q: dict[str, dict[str, Any]] = {}
@@ -682,7 +713,7 @@ def measure_dxf_layers(dxf_path: Path) -> dict[str, Any]:
         if not b.name.startswith("*") and b.name not in used and len(b) > 0
     )
 
-    area_scale = unit_scale * unit_scale
+    area_scale = unit_scale * unit_scale if unit_scale is not None else None
     summary: dict[str, dict[str, Any]] = {}
     for lyr, v in sorted(layer_q.items()):
         row: dict[str, Any] = {"entity_count": v["entity_count"], "block_count": v["block_count"],
@@ -690,18 +721,18 @@ def measure_dxf_layers(dxf_path: Path) -> dict[str, Any]:
         for k in _LAYER_KEYS:
             raw = Decimal(repr(v[k]))
             sc = area_scale if k in ("closed_area", "hatch_area") else unit_scale
-            row[k] = str((raw * sc).quantize(_D4))
-            row[f"raw_{k}"] = str(raw.quantize(_D4))
+            row[k] = str(raw * sc) if sc is not None else None  # exact; no rounding
+            row[f"raw_{k}"] = str(raw)
         summary[lyr] = row
 
     extents = None
     if bbox[0] != math.inf:
         w, h = bbox[2] - bbox[0], bbox[3] - bbox[1]
         extents = {
-            "min_xy": [round(bbox[0], 4), round(bbox[1], 4)], "max_xy": [round(bbox[2], 4), round(bbox[3], 4)],
-            "width_drawing_units": round(w, 4), "height_drawing_units": round(h, 4),
-            "width_m": str((Decimal(repr(w)) * unit_scale).quantize(_D4)) if ins_code else None,
-            "height_m": str((Decimal(repr(h)) * unit_scale).quantize(_D4)) if ins_code else None,
+            "min_xy": [bbox[0], bbox[1]], "max_xy": [bbox[2], bbox[3]],
+            "width_drawing_units": w, "height_drawing_units": h,
+            "width_m": str(Decimal(repr(w)) * unit_scale) if unit_scale is not None else None,
+            "height_m": str(Decimal(repr(h)) * unit_scale) if unit_scale is not None else None,
         }
     return {
         "dxf_file": dxf_path.name,
@@ -710,7 +741,7 @@ def measure_dxf_layers(dxf_path: Path) -> dict[str, Any]:
         "insunits_code": ins_code,
         "insunits_name": ins_name,
         "measurement_system": {0: "imperial", 1: "metric"}.get(measurement, None) if measurement is not None else None,
-        "unit_scale_to_meters": float(unit_scale),
+        "unit_scale_to_meters": str(unit_scale) if unit_scale is not None else None,
         "normalized_unit_linear": "m" if ins_code else "drawing_units",
         "normalized_unit_area": "m2" if ins_code else "drawing_units2",
         "layers": sorted(layer_q),
@@ -721,7 +752,7 @@ def measure_dxf_layers(dxf_path: Path) -> dict[str, Any]:
         "excluded_annotation_entities": dict(excluded),
         "unexploded_inserts": dict(unexploded),
         "invalid_closed_shapes_by_layer": dict(invalid_closed),
-        "blocks_defined_not_inserted": defined_unused[:200],
+        "blocks_defined_not_inserted": defined_unused,
     }
 
 
@@ -746,29 +777,29 @@ def _path_tol(p: Any) -> float:
         return 1e-4
 
 
-def dxf_unit_plausibility(meta: dict[str, Any]) -> list[str]:
-    """Engineer-facing warnings when the declared $INSUNITS makes the drawing physically implausible.
+def dxf_unit_plausibility(meta: dict[str, Any], envelope_m: tuple[Decimal, Decimal] | None = None) -> list[str]:
+    """Engineer-facing questions about the drawing unit. Never rescales and never blocks.
 
-    A model-space plan, section or site drawing describes something between ~2 m (a single room or detail) and
-    ~20 km (a site or corridor). Outside that envelope the declared unit is probably wrong (e.g. metre geometry
-    tagged as inches). This never rescales anything; it lists the alternative readings and raises the EITL question.
+    * A unitless drawing ($INSUNITS 0 / absent / unknown) is always reported: it is a fact stated by the file, and
+      metric quantities need the Engineer's unit confirmation.
+    * The size check runs only with an ``envelope_m`` (min, max model extent in metres) that is itself a Fact;
+      without one, nothing is judged. When the extent lies outside it, the alternative readings are listed.
     """
     ext = meta.get("extents") or {}
     out: list[str] = []
     if not meta.get("insunits_code"):
         out.append("$INSUNITS is 0 (unitless): quantities stay in drawing units until the Engineer confirms the unit.")
         return out
-    try:
-        size = max(float(ext.get("width_m") or 0), float(ext.get("height_m") or 0))
-    except (TypeError, ValueError):
+    if envelope_m is None or not ext.get("width_m"):
         return out
-    if size and (size < 2 or size > 20000):
-        raw = max(float(ext.get("width_drawing_units") or 0), float(ext.get("height_drawing_units") or 0))
-        alts = ", ".join(f"{raw * float(sc):,.2f} m if {nm}" for code, (nm, sc) in _DXF_INSUNITS_MAP.items()
-                         if code in (1, 2, 4, 5, 6))
-        out.append(
-            f"Model extents are {size:,.3f} m when read as {meta.get('insunits_name')} ($INSUNITS): implausible for a "
-            f"plan or site drawing. Alternative readings of the {raw:,.2f}-unit extent: {alts}. Confirm the drawing "
-            "unit with the Engineer before using any quantity."
-        )
+    size = max(Decimal(ext["width_m"]), Decimal(ext["height_m"]))
+    lo, hi = envelope_m
+    if lo <= size <= hi:
+        return out
+    raw = max(Decimal(repr(ext["width_drawing_units"])), Decimal(repr(ext["height_drawing_units"])))
+    alts = ", ".join(f"{raw * sc} m if {nm}" for code, (nm, sc) in _DXF_INSUNITS_MAP.items() if code in (1, 2, 4, 5, 6))
+    out.append(
+        f"Model extent is {size} m when read as {meta.get('insunits_name')} ($INSUNITS), outside the confirmed envelope "
+        f"{lo}..{hi} m. Alternative readings of the {raw}-unit extent: {alts}. Which unit is the drawing in?"
+    )
     return out

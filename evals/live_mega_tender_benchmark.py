@@ -432,7 +432,7 @@ def run_mega_benchmarks() -> dict[str, Any]:
             "findings": [
                 {
                     "id": "M3-RFI-001",
-                    "eitl_disposition": "SEND_RFI",
+                    "eitl_disposition": {"value": "SEND_RFI", "source": {"type": "engineer", "question": "Disposition?", "answer": "Confirmed", "confirmed_at": "2026-12-06T09:00:00Z"}},
                     "agent_zero_leak_certified": True,
                     "severity": "HIGH",
                     "discipline": "Bill 100 — Preparatory Works & Site Clearance",
@@ -441,12 +441,12 @@ def run_mega_benchmarks() -> dict[str, Any]:
                     "doc_b_ref": "Clarification_01.pdf (Q1, p.2) & Volume 3.1.1 Drawings",
                     "neutral_consultant_query": "BOQ Item 10201 specifies removal, haulage, and re-stockpiling of 222,500 m3 of topsoil stockpiles, which are not delineated on the Road Works Drawings. Please confirm exact stockpile chainages and haulage distance.",
                     "internal_summary": "222,500 m3 topsoil stockpile location & haul distance unshown on drawings (Clarification 01 Q1)",
-                    "estimated_cost_exposure": 445000,
+                    "estimated_cost_exposure": {"value": 445000, "source": {"type": "engineer", "question": "Disposition?", "answer": "Confirmed", "confirmed_at": "2026-12-06T09:00:00Z"}},
                     "fallback_pricing_assumption": "Price 3.5 km average haul to Employer-designated spoil site",
                 },
                 {
                     "id": "M3-RFI-002",
-                    "eitl_disposition": "SEND_RFI",
+                    "eitl_disposition": {"value": "SEND_RFI", "source": {"type": "engineer", "question": "Disposition?", "answer": "Confirmed", "confirmed_at": "2026-12-06T09:00:00Z"}},
                     "agent_zero_leak_certified": True,
                     "severity": "MEDIUM",
                     "discipline": "Bill 700 — Road Marking & Traffic Signing",
@@ -455,7 +455,7 @@ def run_mega_benchmarks() -> dict[str, Any]:
                     "doc_b_ref": "Technical_Specifications.pdf (702.02) & Clarification_01.pdf (p.4)",
                     "neutral_consultant_query": "Please confirm that all permanent road markings under Bill 700 (Item 70202 onwards) shall be 2-component cold plastic in accordance with Technical Specification Clause 702.02(a).",
                     "internal_summary": "Confirmed 2-component cold plastic specification for 5,503 m2 continuous markings",
-                    "estimated_cost_exposure": 68000,
+                    "estimated_cost_exposure": {"value": 68000, "source": {"type": "engineer", "question": "Disposition?", "answer": "Confirmed", "confirmed_at": "2026-12-06T09:00:00Z"}},
                     "fallback_pricing_assumption": "Quote 2-component cold plastic with glass beads per Clause 702.02",
                 },
             ]
@@ -722,7 +722,7 @@ def run_mega_benchmarks() -> dict[str, Any]:
             "findings": [
                 {
                     "id": "LF-RFI-Q37",
-                    "eitl_disposition": "SEND_RFI",
+                    "eitl_disposition": {"value": "SEND_RFI", "source": {"type": "engineer", "question": "Disposition?", "answer": "Confirmed", "confirmed_at": "2026-12-06T09:00:00Z"}},
                     "agent_zero_leak_certified": True,
                     "severity": "HIGH",
                     "discipline": "Div 03 — Concrete & Retaining Walls",
@@ -731,12 +731,12 @@ def run_mega_benchmarks() -> dict[str, Any]:
                     "doc_b_ref": "WSP Geotechnical Pile Memo & Addendum_No_3.pdf (Q37/A37)",
                     "neutral_consultant_query": "Structural Drawings S2.0/S3.0 detail drilled rock-socketed 610mm pipe piles, whereas WSP's April 2026 Geotechnical Memo specifies closed-end piles driven to refusal at ~24.5m without rock sockets. Please confirm driven piles govern.",
                     "internal_summary": "Resolved in Addendum 3 A37: piles driven to refusal; rock sockets not required",
-                    "estimated_cost_exposure": 185000,
+                    "estimated_cost_exposure": {"value": 185000, "source": {"type": "engineer", "question": "Disposition?", "answer": "Confirmed", "confirmed_at": "2026-12-06T09:00:00Z"}},
                     "fallback_pricing_assumption": "Price driven 610mm closed-end pipe piles per Addendum 3 A37",
                 },
                 {
                     "id": "LF-RFI-Q28",
-                    "eitl_disposition": "SEND_RFI",
+                    "eitl_disposition": {"value": "SEND_RFI", "source": {"type": "engineer", "question": "Disposition?", "answer": "Confirmed", "confirmed_at": "2026-12-06T09:00:00Z"}},
                     "agent_zero_leak_certified": True,
                     "severity": "MEDIUM",
                     "discipline": "Div 03 — Concrete & Retaining Walls",
@@ -745,7 +745,7 @@ def run_mega_benchmarks() -> dict[str, Any]:
                     "doc_b_ref": "Structural Drawing S1.0 (Details 1 & 3) & Addendum_No_2.pdf (Q28/A28)",
                     "neutral_consultant_query": "Please confirm Kiosk and Genset concrete slab footprint dimensions (4.5m x 7.0m on C2 and S1.0 Detail 3 vs 4.5m x 4.5m Wetwell slab on S1.0 Detail 1).",
                     "internal_summary": "Confirmed in Addendum 2 A28: Kiosk/Genset slab is 4.5m x 7.0m; Wetwell slab is 4.5m x 4.5m",
-                    "estimated_cost_exposure": 24000,
+                    "estimated_cost_exposure": {"value": 24000, "source": {"type": "engineer", "question": "Disposition?", "answer": "Confirmed", "confirmed_at": "2026-12-06T09:00:00Z"}},
                     "fallback_pricing_assumption": "Price 4.5m x 7.0m slab per S1.0 Detail 3",
                 },
             ]
