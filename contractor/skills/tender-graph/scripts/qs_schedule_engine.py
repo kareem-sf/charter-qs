@@ -3,18 +3,24 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""CharterQS v0.0.1 — Deterministic Primavera P6 (.xer) & MS Project (.xml) Schedule Engine & DCMA 14-Point Auditor.
+"""CharterQS v0.0.1 - Deterministic Primavera P6 (.xer) & MS Project (.xml) schedule reader and fact-gated
+schedule-quality assessment (e.g. the DCMA 14-Point checks).
 
-Zero external dependencies, zero hardcoded activity-name assumptions:
-- Parses native Primavera P6 `.xer` tab-delimited relational tables (`PROJECT`, `PROJWBS`, `CALENDAR`, `TASK`, `TASKPRED`)
-  and Microsoft Project `.xml` (`Tasks`, `PredecessorLink`).
-- Computes DCMA 14-Point Schedule Assessment metrics deterministically on the DCMA population (incomplete,
-  non-summary, non-LOE activities): Missing Logic, Leads, Lags, Non-FS Relationships, Hard Constraints
-  (MSO/MFO/SNLT/FNLT/Mandatory, primary or secondary), High Float > 44d, Negative Float, High Duration > 44d,
-  Invalid Dates vs. data date, Missing Resources, plus out-of-sequence progress and logic loops.
-- Honours each P6 calendar's day length (`day_hr_cnt`, else derived from `clndr_data`), the project's
-  relationship-lag calendar option and its critical-path definition.
-- Emits structured `GraphNode` (`SCHEDULE_ACTIVITY`) and `GraphEdge` (`PRECEDES_ACTIVITY`) records for `TenderGraphDB`.
+Two layers, by design (strict EITL rule: no default, no guess, no probability):
+
+1. ``parse_xer_file`` / ``parse_msp_xml_file`` (Pass 1, no facts needed) read only what the file states and report
+   threshold-free measurements: missing-logic candidates, leads, lags, relationship types, constraint counts by type,
+   negative float, invalid dates against the file's data date, missing resources, out-of-sequence progress, logic
+   loops, dangling links, and stored dates that contradict zero-lag logic (an unscheduled or stale export).
+   Durations and float are kept in the file's own hours; they are converted to working days only with the
+   calendar's own day length (``day_hr_cnt``, or a ``clndr_data`` work pattern with the same hours on every
+   working day, or MS Project ``MinutesPerDay``). Anything the file does not state stays ``None`` - never 8 h.
+
+2. ``assess_schedule_quality(parsed, cfg)`` (Pass 2) applies an assessment standard the Engineer chose. Every
+   threshold (high float / high duration in working days, every percentage or count limit), every definition
+   (which constraint types are "hard", whether zero-duration tasks are milestones, whether one open start and one
+   open finish are exempt from missing logic) and every unresolved calendar day length is a Fact cited from the
+   standard / the file or confirmed by the Engineer. Missing Facts -> ``NeedsEngineer`` (exit 3 in the CLI).
 """
 
 from __future__ import annotations
@@ -46,13 +52,26 @@ _CP1256_ARABIC_BIGRAMS = frozenset({
 _CP1252_STRONG_LATIN = frozenset({0xE0, 0xE2, 0xE7, 0xE8, 0xE9, 0xEA, 0xEB, 0xEE, 0xEF, 0xF4, 0xF9, 0xFB, 0xFC})
 
 
-def _dec_div(num: Any, den: Decimal = Decimal("8")) -> Decimal:
+def _dec(num: Any) -> Decimal | None:
+    """Exact Decimal of a file value, or None when the file does not state it (never a substitute 0)."""
     try:
         if num is None or str(num).strip() == "":
-            return Decimal("0")
-        return (Decimal(str(num).strip()) / den).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            return None
+        d = Decimal(str(num).strip())
+        return d if d.is_finite() else None
     except Exception:
-        return Decimal("0")
+        return None
+
+
+def _hours_to_days(hours: Decimal | None, hours_per_day: Decimal | None) -> Decimal | None:
+    """Working days = hours / the calendar's own hours per day. Unknown day length -> None, never 8 h."""
+    if hours is None or hours_per_day is None or hours_per_day <= 0:
+        return None
+    return (hours / hours_per_day).normalize()
+
+
+def _s(d: Decimal | None) -> str | None:
+    return None if d is None else format(d.normalize(), "f")
 
 
 def _is_ascii_alpha(b: int) -> bool:
@@ -237,17 +256,20 @@ _CLNDR_SHIFT_RE = re.compile(r"(s|f)\|(\d{1,2}):(\d{2})\|(s|f)\|(\d{1,2}):(\d{2}
 _CLNDR_DAY_RE = re.compile(r"\(0\|\|([1-7])\(\)\(")
 
 
-def _clndr_data_hours_per_day(clndr_data: str) -> Decimal | None:
-    """Average working hours per working weekday from a P6 ``clndr_data`` blob (both ``s|..|f|..`` and ``f|..|s|..``)."""
+def _clndr_data_day_hours(clndr_data: str) -> dict[int, Decimal]:
+    """Working hours per weekday (1 = Sunday ... 7 = Saturday in P6) from a ``clndr_data`` blob.
+
+    Supports both ``s|..|f|..`` and ``f|..|s|..`` shift orders. Days without shifts are non-working and omitted.
+    """
     if not clndr_data:
-        return None
+        return {}
     i0 = clndr_data.find("DaysOfWeek")
     if i0 < 0:
-        return None
+        return {}
     ends = [i for i in (clndr_data.find("Exceptions", i0), clndr_data.find("VIEW", i0)) if i > 0]
     body = clndr_data[i0 : min(ends) if ends else len(clndr_data)]
     marks = list(_CLNDR_DAY_RE.finditer(body))
-    day_hours: list[Decimal] = []
+    out: dict[int, Decimal] = {}
     for k, dm in enumerate(marks):
         seg = body[dm.end() : marks[k + 1].start() if k + 1 < len(marks) else len(body)]
         minutes = 0
@@ -259,10 +281,25 @@ def _clndr_data_hours_per_day(clndr_data: str) -> Decimal | None:
                 finish += 24 * 60
             minutes += finish - start
         if minutes > 0:
-            day_hours.append(Decimal(minutes) / Decimal(60))
-    if not day_hours:
-        return None
-    return (sum(day_hours) / Decimal(len(day_hours))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            out[int(dm.group(1))] = Decimal(minutes) / Decimal(60)
+    return out
+
+
+def _calendar_day_length(cal: dict[str, str]) -> tuple[Decimal | None, str, dict[str, str]]:
+    """(hours per day, source, per-weekday hours) from the file only.
+
+    ``day_hr_cnt`` is P6's own conversion factor. Without it, the ``clndr_data`` work pattern is used only when
+    every working day has the same hours (then the day length is exact); a pattern with unequal days has no single
+    day length, so it stays ``None`` and becomes an Engineer question with the per-day hours as evidence.
+    """
+    hpd = _dec(cal.get("day_hr_cnt"))
+    if hpd is not None and hpd > 0:
+        return hpd, "CALENDAR.day_hr_cnt", {}
+    per_day = _clndr_data_day_hours(cal.get("clndr_data", ""))
+    shown = {str(k): format(v.normalize(), "f") for k, v in sorted(per_day.items())}
+    if per_day and len(set(per_day.values())) == 1:
+        return next(iter(per_day.values())), "CALENDAR.clndr_data (same hours on every working day)", shown
+    return None, ("CALENDAR.clndr_data (unequal working days)" if per_day else "not stated in the file"), shown
 
 
 def _read_xer_tables(raw_text: str) -> tuple[dict[str, list[dict[str, str]]], set[str], bool, list[str]]:
@@ -336,7 +373,7 @@ def _dt(value: str) -> str:
     return v[:16] if len(v) >= 10 else ""
 
 
-def _compute_dcma(
+def _measure_schedule(
     acts: list[dict[str, Any]],
     rels: list[dict[str, Any]],
     *,
@@ -345,55 +382,45 @@ def _compute_dcma(
     cycle_count: int,
     cyclic_activity_ids: list[str],
     broken_links: list[dict[str, str]],
-) -> tuple[dict[str, Any], dict[str, list[str]]]:
-    """DCMA 14-Point metrics on the DCMA population: incomplete, non-summary, non-LOE activities.
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Threshold-free measurements on the assessment population: incomplete, non-summary, non-LOE activities.
 
-    ``acts`` items need: internal_id, activity_code, is_milestone, is_loe_or_summary, is_complete, total_float_days,
-    orig_duration_days, constraint_type, constraint_type2, predecessors_count, successors_count, start/finish dates,
-    actual_start, actual_finish. Relationship metrics (leads, lags, types) are counted on links whose successor is
-    incomplete (links between two completed activities can no longer drive the forecast).
+    Nothing here compares against a limit chosen by code: counts, denominators and the exact activity lists are
+    reported, and ``assess_schedule_quality`` applies the Engineer's standard to them.
     """
     by_id = {a["internal_id"]: a for a in acts}
     work = [a for a in acts if not a["is_loe_or_summary"]]
     pool = [a for a in work if not a["is_complete"]]
-    normal = [a for a in pool if not a["is_milestone"]]
-    n_eval = max(1, len(pool))
-    empty_schedule = len(work) == 0
 
     no_pred = [a for a in pool if a["predecessors_count"] == 0]
     no_succ = [a for a in pool if a["successors_count"] == 0]
-    # Exempt only the single project start (an open start that drives successors) and the single project finish
-    # (an open finish that is driven by predecessors). An orphan with neither link is never exempt.
-    start_cands = sorted(
-        [a for a in no_pred if a["successors_count"] > 0],
-        key=lambda a: (0 if a["is_milestone"] else 1, a["start_date"] or "9999-99-99"),
-    )
-    finish_cands = sorted(
-        [a for a in no_succ if a["predecessors_count"] > 0],
-        key=lambda a: (1 if a["is_milestone"] else 0, a["finish_date"] or ""),
-        reverse=True,
-    )
-    exempt = {c[0]["internal_id"] for c in (start_cands, finish_cands) if c}
-    missing_ids = {a["internal_id"] for a in no_pred + no_succ} - exempt
+    open_start_cands = [a for a in no_pred if a["successors_count"] > 0]
+    open_finish_cands = [a for a in no_succ if a["predecessors_count"] > 0]
+    orphans = [a for a in pool if a["predecessors_count"] == 0 and a["successors_count"] == 0]
+    open_end_ids = {a["internal_id"] for a in no_pred + no_succ}
 
     live_rels = [
         r for r in rels
         if r.get("task_id") in by_id and r.get("pred_task_id") in by_id and not by_id[r["task_id"]]["is_complete"]
     ]
-    n_links = max(1, len(live_rels))
+
     def _lag_sign(r: dict[str, Any]) -> Decimal:
-        # Percentage lags (MS Project LagFormat 19/20) carry their sign in lag_percent, not in lag_days.
-        return Decimal(r["lag_percent"]) if r.get("lag_percent") else Decimal(r["lag_days"])
+        # Percentage lags (MS Project LagFormat 19/20) carry their sign in lag_percent, not in hours.
+        return Decimal(r["lag_percent"]) if r.get("lag_percent") else Decimal(r["lag_hr_cnt"] or "0")
 
     neg_lag = [r for r in live_rels if _lag_sign(r) < 0]
     pos_lag = [r for r in live_rels if _lag_sign(r) > 0]
-    fs_links = [r for r in live_rels if str(r.get("pred_type", "")).upper().endswith("FS")]
+    type_counts: dict[str, int] = {}
+    for r in live_rels:
+        type_counts[r["pred_type"]] = type_counts.get(r["pred_type"], 0) + 1
 
-    hard = [a for a in pool if a["constraint_type"] in P6_HARD_CONSTRAINTS or a.get("constraint_type2", "") in P6_HARD_CONSTRAINTS]
-    tf = lambda a: Decimal(a["total_float_days"]) if a["total_float_days"] is not None else None  # noqa: E731
-    neg_float = [a for a in pool if tf(a) is not None and tf(a) < 0]
-    high_float = [a for a in normal if tf(a) is not None and tf(a) > Decimal("44")]
-    high_dur = [a for a in normal if Decimal(a["orig_duration_days"]) > Decimal("44")]
+    cstr_counts: dict[str, int] = {}
+    for a in pool:
+        for c in {a["constraint_type"], a["constraint_type2"]} - {""}:
+            cstr_counts[c] = cstr_counts.get(c, 0) + 1
+
+    neg_float = [a for a in pool if a["total_float_hours"] is not None and Decimal(a["total_float_hours"]) < 0]
+    float_unknown = [a for a in pool if a["total_float_hours"] is None]
 
     invalid: list[dict[str, Any]] = []
     if data_date:
@@ -411,10 +438,17 @@ def _compute_dcma(
 
     no_rsrc: list[dict[str, Any]] | None = None
     if resource_task_ids is not None:
-        no_rsrc = [a for a in normal if a["internal_id"] not in resource_task_ids and Decimal(a["orig_duration_days"]) > 0]
+        no_rsrc = [
+            a for a in pool
+            if not a["is_milestone_by_type"] and a["internal_id"] not in resource_task_ids
+            and a["orig_duration_hours"] is not None and Decimal(a["orig_duration_hours"]) > 0
+        ]
 
     # Out-of-sequence progress: a successor has progressed further than its relationship allows.
     oos: list[dict[str, str]] = []
+    # Stored dates that contradict zero-lag logic on not-yet-started successors: the file was not rescheduled after
+    # its last edit (or constraints override logic). Exact timestamp comparisons, no calendar arithmetic needed.
+    logic_date_violations: list[dict[str, str]] = []
     for r in rels:
         p = by_id.get(r.get("pred_task_id", ""))
         s = by_id.get(r.get("task_id", ""))
@@ -427,63 +461,78 @@ def _compute_dcma(
             oos.append({"pred": p["activity_code"], "succ": s["activity_code"], "type": ptype})
         elif ptype.endswith("FF") and s["is_complete"] and not p["is_complete"]:
             oos.append({"pred": p["activity_code"], "succ": s["activity_code"], "type": ptype})
+        if s.get("actual_start") or r.get("lag_percent") or Decimal(r.get("lag_hr_cnt") or "0") != 0:
+            continue
+        p_start = p.get("actual_start") or p.get("forecast_start")
+        p_finish = p.get("actual_finish") or p.get("forecast_finish")
+        s_start, s_finish = s.get("forecast_start"), s.get("forecast_finish")
+        bad = (
+            (ptype.endswith("FS") and p_finish and s_start and s_start < p_finish)
+            or (ptype.endswith("SS") and p_start and s_start and s_start < p_start)
+            or (ptype.endswith("FF") and p_finish and s_finish and s_finish < p_finish)
+        )
+        if bad:
+            logic_date_violations.append({
+                "pred": p["activity_code"], "succ": s["activity_code"], "type": ptype,
+                "pred_start": p_start or "", "pred_finish": p_finish or "",
+                "succ_start": s_start or "", "succ_finish": s_finish or "",
+            })
 
-    pct = lambda n, d: round(100.0 * n / d, 2)  # noqa: E731
-    health = {
-        "dcma_population": "incomplete non-summary non-LOE activities",
+    zero_dur_tasks = [
+        a for a in pool
+        if not a["is_milestone_by_type"] and a["orig_duration_hours"] is not None and Decimal(a["orig_duration_hours"]) == 0
+    ]
+    metrics = {
+        "population": "incomplete non-summary non-LOE activities",
         "evaluated_activities": len(pool),
         "completed_activities_excluded": len(work) - len(pool),
-        "empty_schedule": empty_schedule,
+        "empty_schedule": len(work) == 0,
         "data_date": data_date[:10],
         "total_relationships": len(rels),
         "evaluated_relationships": len(live_rels),
-        "missing_logic_count": len(missing_ids),
-        "missing_logic_pct": pct(len(missing_ids), n_eval),
+        "open_ends_count": len(open_end_ids),
+        "open_start_candidates_count": len(open_start_cands),
+        "open_finish_candidates_count": len(open_finish_cands),
+        "orphans_count": len(orphans),
         "leads_negative_lag_count": len(neg_lag),
-        "leads_pct": pct(len(neg_lag), n_links),
         "positive_lags_count": len(pos_lag),
-        "positive_lags_pct": pct(len(pos_lag), n_links),
-        "fs_relationship_pct": pct(len(fs_links), n_links),
-        "hard_constraints_count": len(hard),
-        "hard_constraints_pct": pct(len(hard), n_eval),
-        "high_float_gt_44d_count": len(high_float),
-        "high_float_pct": pct(len(high_float), max(1, len(normal))),
+        "relationship_type_counts": dict(sorted(type_counts.items())),
+        "constraint_type_counts": dict(sorted(cstr_counts.items())),
         "negative_float_count": len(neg_float),
-        "high_duration_gt_44d_count": len(high_dur),
-        "high_duration_pct": pct(len(high_dur), max(1, len(normal))),
+        "total_float_not_stated_count": len(float_unknown),
+        "zero_duration_task_count": len(zero_dur_tasks),
         "invalid_dates_count": len(invalid) if data_date else None,
         "missing_resources_count": len(no_rsrc) if no_rsrc is not None else None,
         "out_of_sequence_count": len(oos),
         "cycle_count": cycle_count,
-        "cyclic_activity_ids": cyclic_activity_ids[:25],
+        "cyclic_activity_ids": cyclic_activity_ids,
         "broken_links_count": len(broken_links),
-        "dcma_compliant": (
-            not empty_schedule
-            and cycle_count == 0
-            and len(broken_links) == 0
-            and len(neg_lag) == 0
-            and len(neg_float) == 0
-            and len(invalid) == 0
-            and (100.0 * len(missing_ids) / n_eval) <= 5.0
-            and (100.0 * len(hard) / n_eval) <= 5.0
-        ),
+        "stored_dates_contradict_logic_count": len(logic_date_violations),
+        "assessment": "NOT_ASSESSED: thresholds and definitions come from the standard the Engineer confirms "
+                      "(assess_schedule_quality / tender-brief audit_schedule_health.py).",
     }
     lists = {
+        "open_end_activities": [a["activity_code"] for a in pool if a["internal_id"] in open_end_ids],
+        "open_start_candidates": [a["activity_code"] for a in open_start_cands],
+        "open_finish_candidates": [a["activity_code"] for a in open_finish_cands],
+        "orphan_activities": [a["activity_code"] for a in orphans],
         "negative_float_activities": [a["activity_code"] for a in neg_float],
-        "missing_logic_activities": [a["activity_code"] for a in pool if a["internal_id"] in missing_ids],
-        "hard_constraint_activities": [a["activity_code"] for a in hard],
         "invalid_date_activities": [a["activity_code"] for a in invalid],
-        "out_of_sequence_links": oos[:200],
+        "missing_resource_activities": [a["activity_code"] for a in no_rsrc] if no_rsrc is not None else None,
+        "zero_duration_tasks": [a["activity_code"] for a in zero_dur_tasks],
+        "out_of_sequence_links": oos,
+        "stored_dates_contradict_logic": logic_date_violations,
         "negative_lag_links": [
-            {"pred": r.get("pred_task_id"), "succ": r.get("task_id"), "type": r.get("pred_type"), "lag_days": r["lag_days"]}
+            {"pred": r.get("pred_task_id"), "succ": r.get("task_id"), "type": r.get("pred_type"),
+             "lag_hours": r.get("lag_hr_cnt"), "lag_percent": r.get("lag_percent")}
             for r in neg_lag
         ],
     }
-    return health, lists
+    return metrics, lists
 
 
 def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any]:
-    """Parse Primavera P6 `.xer` file into structured WBS, Activities, Logic Links, and DCMA 14-Point Health."""
+    """Parse a Primavera P6 `.xer` file into WBS, activities, logic links and threshold-free schedule metrics."""
     raw_text, source_encoding = _decode_xer(xer_path.read_bytes(), encoding)
     tables, rsrc_task_ids, has_taskrsrc, integrity_warnings = _read_xer_tables(raw_text)
     del raw_text
@@ -493,25 +542,21 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
     wbs_rows = tables.get("PROJWBS", [])
     tasks = tables.get("TASK", [])
     preds = tables.get("TASKPRED", [])
-    sched_opts = (tables.get("SCHEDOPTIONS") or [{}])[0]
+    sched_opts = (tables.get("SCHEDOPTIONS") or [None])[0]
     proj0 = projects[0] if projects else {}
 
-    # Calendar day length: day_hr_cnt when exported, else derived from the clndr_data work pattern, else 8 h.
-    hours_per_day_by_cal: dict[str, Decimal] = {}
-    calendar_summary: list[dict[str, str]] = []
+    hours_per_day_by_cal: dict[str, Decimal | None] = {}
+    calendar_summary: list[dict[str, Any]] = []
     for cal in calendars:
         cid = cal.get("clndr_id", "")
-        src = "day_hr_cnt"
-        try:
-            hpd = Decimal(cal.get("day_hr_cnt") or "0")
-        except Exception:
-            hpd = Decimal("0")
-        if hpd <= 0:
-            derived = _clndr_data_hours_per_day(cal.get("clndr_data", ""))
-            hpd, src = (derived, "clndr_data") if derived and derived > 0 else (Decimal("8"), "default_8h")
-        if cid:
-            hours_per_day_by_cal[cid] = hpd
-            calendar_summary.append({"clndr_id": cid, "name": cal.get("clndr_name", ""), "hours_per_day": str(hpd), "source": src})
+        if not cid:
+            continue
+        hpd, src, per_day = _calendar_day_length(cal)
+        hours_per_day_by_cal[cid] = hpd
+        calendar_summary.append({
+            "clndr_id": cid, "name": cal.get("clndr_name", ""), "hours_per_day": _s(hpd), "source": src,
+            "working_day_hours": per_day, "locator": f"{xer_path.name} - CALENDAR clndr_id={cid}",
+        })
     default_cal = proj0.get("clndr_id") or next((c.get("clndr_id", "") for c in calendars if c.get("default_flag") == "Y"), "")
 
     wbs_by_id: dict[str, dict[str, str]] = {w.get("wbs_id", ""): w for w in wbs_rows if w.get("wbs_id")}
@@ -523,8 +568,7 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         while cur and cur in wbs_by_id and cur not in seen:
             seen.add(cur)
             w = wbs_by_id[cur]
-            nm = w.get("wbs_name") or w.get("wbs_short_name") or cur
-            chain.append(nm)
+            chain.append(w.get("wbs_name") or w.get("wbs_short_name") or cur)
             cur = w.get("parent_wbs_id", "")
         return " > ".join(reversed(chain))
 
@@ -536,10 +580,13 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
     broken_links: list[dict[str, str]] = []
     valid_rels: list[dict[str, Any]] = []
 
-    # P6 schedule option "Calendar for scheduling relationship lag" (predecessor is the P6 default).
-    lag_basis = (sched_opts.get("sched_calendar_on_relationship_lag") or "rcal_Predecessor").strip()
+    # P6 schedule option "Calendar for scheduling relationship lag". Without SCHEDOPTIONS the file does not say which
+    # calendar converts lag hours to days, so lag days stay None (lag signs and hours are still exact).
+    lag_basis = (sched_opts or {}).get("sched_calendar_on_relationship_lag", "").strip() or None
 
-    def _lag_hpd(pred_id: str, succ_id: str) -> Decimal:
+    def _lag_hpd(pred_id: str, succ_id: str) -> Decimal | None:
+        if lag_basis is None:
+            return None
         low = lag_basis.lower()
         if "24" in low:
             return Decimal("24")
@@ -549,14 +596,19 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
             cid = default_cal
         else:
             cid = task_by_id.get(pred_id, {}).get("clndr_id", "")
-        return hours_per_day_by_cal.get(cid, Decimal("8"))
+        return hours_per_day_by_cal.get(cid)
 
+    unknown_type_links: list[dict[str, str]] = []
     for pr in preds:
         succ_id = pr.get("task_id", "")
         pred_id = pr.get("pred_task_id", "")
-        ptype = (pr.get("pred_type") or "PR_FS").strip().upper()
+        ptype = (pr.get("pred_type") or "").strip().upper() or "NOT_STATED"
         pr["pred_type"] = ptype
-        pr["lag_days"] = str(_dec_div(pr.get("lag_hr_cnt"), _lag_hpd(pred_id, succ_id)))
+        lag_h = _dec(pr.get("lag_hr_cnt"))
+        pr["lag_hr_cnt"] = _s(lag_h) if lag_h is not None else "0"
+        pr["lag_days"] = _s(_hours_to_days(lag_h, _lag_hpd(pred_id, succ_id)))
+        if ptype == "NOT_STATED":
+            unknown_type_links.append({"pred": pred_id, "succ": succ_id})
         if not succ_id or not pred_id or succ_id not in valid_task_ids or pred_id not in valid_task_ids:
             broken_links.append({"pred": pred_id, "succ": succ_id, "type": ptype})
             continue
@@ -565,13 +617,11 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         valid_edges.append((pred_id, succ_id))
         valid_rels.append(pr)
 
-    # Project critical-path definition: total float <= critical_drtn_hr_cnt, or the P6 longest path.
-    try:
-        crit_thr_hr = Decimal(proj0.get("critical_drtn_hr_cnt") or "0")
-    except Exception:
-        crit_thr_hr = Decimal("0")
+    crit_thr_hr = _dec(proj0.get("critical_drtn_hr_cnt"))
     longest_path = "drivpath" in (proj0.get("critical_path_type") or "").lower()
-    data_date = _dt(proj0.get("last_recalc_date") or proj0.get("next_data_date") or "")
+    # P6 stores the data date in PROJECT.last_recalc_date. next_data_date is a different field (the next planned
+    # update), so it is never used in its place: without last_recalc_date the file states no data date.
+    data_date = _dt(proj0.get("last_recalc_date") or "")
 
     activities: list[dict[str, Any]] = []
     code_by_id: dict[str, str] = {}
@@ -580,14 +630,13 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         tcode = t.get("task_code") or tid
         if tid:
             code_by_id[tid] = tcode
-        tname = t.get("task_name") or tcode
-        ttype = (t.get("task_type") or "TT_Task").strip()
-        hpd = hours_per_day_by_cal.get(t.get("clndr_id", ""), Decimal("8"))
+        ttype = (t.get("task_type") or "").strip() or "NOT_STATED"
+        cal_id = t.get("clndr_id", "")
+        hpd = hours_per_day_by_cal.get(cal_id)
 
-        orig_dur_d = _dec_div(t.get("target_drtn_hr_cnt"), hpd)
-        rem_dur_d = _dec_div(t.get("remain_drtn_hr_cnt") or t.get("target_drtn_hr_cnt"), hpd)
-        tf_raw = (t.get("total_float_hr_cnt") or "").strip()
-        total_float_d = _dec_div(tf_raw, hpd) if tf_raw != "" else None
+        orig_h = _dec(t.get("target_drtn_hr_cnt"))
+        rem_h = _dec(t.get("remain_drtn_hr_cnt"))
+        tf_h = _dec(t.get("total_float_hr_cnt"))
         status = (t.get("status_code") or "").strip()
         act_start = _dt(t.get("act_start_date", ""))
         act_finish = _dt(t.get("act_end_date", ""))
@@ -598,28 +647,30 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         elif longest_path:
             is_critical = (t.get("driving_path_flag") or "").upper() == "Y"
         else:
-            try:
-                is_critical = tf_raw != "" and Decimal(tf_raw) <= crit_thr_hr
-            except Exception:
-                is_critical = False
+            is_critical = tf_h is not None and crit_thr_hr is not None and tf_h <= crit_thr_hr
 
         start_dt = (t.get("act_start_date") or t.get("early_start_date") or t.get("target_start_date") or "")[:10]
         finish_dt = (t.get("act_end_date") or t.get("early_end_date") or t.get("target_end_date") or "")[:10]
-        is_milestone = ttype in ("TT_Mile", "TT_FinMile") or orig_dur_d == Decimal("0")
 
         activities.append({
             "internal_id": tid,
             "activity_code": tcode,
-            "activity_name": tname,
+            "activity_name": t.get("task_name") or tcode,
             "task_type": ttype,
             "status": status,
+            "calendar_id": cal_id,
+            "hours_per_day": _s(hpd),
             "wbs_path": _wbs_path(t.get("wbs_id", "")),
-            "orig_duration_days": str(orig_dur_d),
-            "rem_duration_days": str(rem_dur_d),
-            "total_float_days": str(total_float_d) if total_float_d is not None else None,
+            "orig_duration_hours": _s(orig_h),
+            "rem_duration_hours": _s(rem_h),
+            "total_float_hours": _s(tf_h),
+            "orig_duration_days": _s(_hours_to_days(orig_h, hpd)),
+            "rem_duration_days": _s(_hours_to_days(rem_h, hpd)),
+            "total_float_days": _s(_hours_to_days(tf_h, hpd)),
             "is_critical": is_critical,
             "is_complete": is_complete,
-            "is_milestone": is_milestone,
+            "is_milestone_by_type": ttype in ("TT_Mile", "TT_FinMile"),
+            "is_milestone": ttype in ("TT_Mile", "TT_FinMile"),
             "is_loe_or_summary": ttype in ("TT_LOE", "TT_WBS"),
             "constraint_type": (t.get("cstr_type") or "").strip().upper(),
             "constraint_type2": (t.get("cstr_type2") or "").strip().upper(),
@@ -634,7 +685,7 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         })
 
     cycle_count, cyclic_activity_ids = _detect_schedule_cycles(valid_task_ids, valid_edges, code_by_id)
-    dcma_health, lists = _compute_dcma(
+    metrics, lists = _measure_schedule(
         activities,
         valid_rels,
         data_date=data_date,
@@ -643,12 +694,19 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         cyclic_activity_ids=cyclic_activity_ids,
         broken_links=broken_links,
     )
-    dcma_health["lag_calendar_basis"] = lag_basis
-    dcma_health["file_integrity_ok"] = not integrity_warnings
-    if integrity_warnings:
-        dcma_health["dcma_compliant"] = False
-    dcma_health["critical_definition"] = (
-        "P6 longest path (driving_path_flag)" if longest_path else f"total float <= {crit_thr_hr} h (PROJECT.critical_drtn_hr_cnt)"
+    metrics["lag_calendar_basis"] = lag_basis
+    metrics["relationship_type_not_stated_count"] = len(unknown_type_links)
+    metrics["file_integrity_ok"] = not integrity_warnings
+    if crit_thr_hr is None and not longest_path:
+        metrics["critical_definition"] = "not stated in the file (PROJECT.critical_drtn_hr_cnt absent): no activity flagged"
+    else:
+        metrics["critical_definition"] = (
+            "P6 longest path (driving_path_flag)" if longest_path
+            else f"total float <= {_s(crit_thr_hr)} h (PROJECT.critical_drtn_hr_cnt)"
+        )
+    used_cals = {a["calendar_id"] for a in activities if not a["is_loe_or_summary"] and not a["is_complete"]}
+    metrics["calendars_without_stated_day_length"] = sorted(
+        c for c in used_cals if hours_per_day_by_cal.get(c) is None
     )
 
     milestones = [a for a in activities if a["is_milestone"] and not a["is_loe_or_summary"]]
@@ -672,15 +730,11 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         "milestones": milestones,
         "activities": activities,
         "relationships": preds,
-        "negative_lag_links": lists["negative_lag_links"],
-        "negative_float_activities": lists["negative_float_activities"],
-        "missing_logic_activities": lists["missing_logic_activities"],
-        "hard_constraint_activities": lists["hard_constraint_activities"],
-        "invalid_date_activities": lists["invalid_date_activities"],
-        "out_of_sequence_links": lists["out_of_sequence_links"],
+        **lists,
         "cyclic_activities": cyclic_activity_ids,
         "broken_links": broken_links,
-        "dcma_14_health": dcma_health,
+        "relationships_type_not_stated": unknown_type_links,
+        "dcma_14_health": metrics,
     }
 
 
@@ -689,8 +743,13 @@ def _txt_root(root: ET.Element, ns: str, tag: str) -> str:
     return (child.text or "").strip() if child is not None and child.text else ""
 
 
+_ISO_DUR_RE = re.compile(
+    r"\s*(-?)P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?\s*"
+)
+
+
 def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
-    """Parse Microsoft Project `.xml` schedule into structured Activities, Links & DCMA Health."""
+    """Parse a Microsoft Project `.xml` (MSPDI) schedule into activities, links and threshold-free metrics."""
     tree = ET.parse(str(xml_path))
     root = tree.getroot()
     ns = ""
@@ -707,26 +766,26 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
         child = el.find(f"{ns}{tag}")
         return (child.text or "").strip() if child is not None and child.text else ""
 
-    # Project-level working day length (MS Project default: 480 minutes = 8 h).
-    try:
-        _mpd = Decimal(_txt_root(root, ns, "MinutesPerDay") or "480")
-        hours_per_day = _mpd / Decimal("60") if _mpd > Decimal("0") else Decimal("8")
-    except Exception:
-        hours_per_day = Decimal("8")
+    # Project working day length from the file's own <MinutesPerDay>; absent -> unknown, never an assumed 8 h.
+    mpd = _dec(_txt_root(root, ns, "MinutesPerDay"))
+    hours_per_day = (mpd / Decimal("60")) if mpd is not None and mpd > 0 else None
 
-    def _parse_iso_dur_days(dur_s: str) -> Decimal:
-        # ISO-8601 work duration, e.g. PT80H0M0S or PT7H30M0S -> hours / working hours per day.
-        m_t = re.fullmatch(r"\s*-?P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?\s*", dur_s or "")
-        if not m_t or not any(m_t.groups()):
-            return Decimal("0")
-        d, h, mi, s = (Decimal(g) if g else Decimal("0") for g in m_t.groups())
-        hours = h + mi / Decimal("60") + s / Decimal("3600")
-        days = d + (hours / hours_per_day)
-        return days.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    def _iso_hours(dur_s: str) -> Decimal | None:
+        """ISO-8601 work duration (PT80H0M0S) in hours. A day component needs the day length to become hours."""
+        m_t = _ISO_DUR_RE.fullmatch(dur_s or "")
+        if not dur_s or not m_t or not any(m_t.groups()[1:]):
+            return None
+        sign, d, h, mi, s = m_t.groups()
+        hours = (Decimal(h or 0) + Decimal(mi or 0) / Decimal(60) + Decimal(s or 0) / Decimal(3600))
+        if d:
+            if hours_per_day is None:
+                return None
+            hours += Decimal(d) * hours_per_day
+        return -hours if sign else hours
 
     tasks_el = root.find(f"{ns}Tasks")
     activities: list[dict[str, Any]] = []
-    preds: list[dict[str, str]] = []
+    preds: list[dict[str, Any]] = []
     status_date = _dt(_txt_root(root, ns, "StatusDate") or _txt_root(root, ns, "CurrentDate"))
     ptype_map = {"0": "PR_FF", "1": "PR_FS", "2": "PR_SF", "3": "PR_SS"}
 
@@ -738,41 +797,32 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
                 continue
             is_sum = _txt(tel, "Summary") == "1"
             is_mile = _txt(tel, "Milestone") == "1"
-            dur_d = _parse_iso_dur_days(_txt(tel, "Duration"))
-            if dur_d == Decimal("0") and not is_sum:
-                is_mile = True
-            crit = _txt(tel, "Critical") == "1"
+            dur_h = _iso_hours(_txt(tel, "Duration"))
+            rem_raw = _txt(tel, "RemainingDuration")
+            rem_h = _iso_hours(rem_raw) if rem_raw else None
             cstr = _txt(tel, "ConstraintType")
             pct = _txt(tel, "PercentComplete")
             act_start = _dt(_txt(tel, "ActualStart"))
             act_finish = _dt(_txt(tel, "ActualFinish"))
             is_complete = pct == "100" or bool(act_finish)
-            slack_raw = _txt(tel, "TotalSlack")
-            try:
-                # MSPDI TotalSlack is in tenths of a minute (4800 = one 8 h day).
-                tf_days = (Decimal(slack_raw) / Decimal("600") / hours_per_day).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if slack_raw else None
-            except Exception:
-                tf_days = None
+            slack_raw = _dec(_txt(tel, "TotalSlack"))
+            # MSPDI TotalSlack is in tenths of a minute: hours = value / 600 (exact, no day length needed).
+            tf_h = slack_raw / Decimal("600") if slack_raw is not None else None
 
             for pl in tel.findall(f"{ns}PredecessorLink"):
                 p_uid = _txt(pl, "PredecessorUID")
-                ltype = _txt(pl, "Type") or "1"
-                lag_raw = _txt(pl, "LinkLag") or "0"
+                ltype = _txt(pl, "Type")
+                lag_raw = _dec(_txt(pl, "LinkLag")) or Decimal("0")
                 lag_fmt = _txt(pl, "LagFormat")
+                rel: dict[str, Any] = {"task_id": uid, "pred_task_id": p_uid,
+                                       "pred_type": ptype_map.get(ltype, "NOT_STATED" if not ltype else f"UNKNOWN_{ltype}")}
                 if lag_fmt in ("19", "20"):
                     # Percentage lag (LinkLag = percent x 10 of the predecessor duration): kept as an unconverted flag.
-                    lag_hr = "0"
-                    lag_pct = str(Decimal(lag_raw) / Decimal("10"))
+                    rel.update({"lag_hr_cnt": "0", "lag_days": None, "lag_percent": _s(lag_raw / Decimal("10"))})
                 else:
-                    # MS Project LinkLag is in tenths of a minute (4800 = 1 standard 8h day).
-                    lag_hr = str(Decimal(lag_raw) / Decimal("600"))
-                    lag_pct = ""
-                rel = {
-                    "task_id": uid, "pred_task_id": p_uid, "pred_type": ptype_map.get(ltype, "PR_FS"),
-                    "lag_hr_cnt": lag_hr, "lag_days": str(_dec_div(lag_hr, hours_per_day)),
-                }
-                if lag_pct:
-                    rel["lag_percent"] = lag_pct
+                    # MS Project LinkLag is in tenths of a minute.
+                    lag_h = lag_raw / Decimal("600")
+                    rel.update({"lag_hr_cnt": _s(lag_h), "lag_days": _s(_hours_to_days(lag_h, hours_per_day))})
                 preds.append(rel)
 
             activities.append({
@@ -781,12 +831,18 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
                 "activity_name": name,
                 "task_type": "TT_WBS" if is_sum else ("TT_Mile" if is_mile else "TT_Task"),
                 "status": "TK_Complete" if is_complete else ("TK_Active" if act_start else "TK_NotStart"),
+                "calendar_id": "PROJECT",
+                "hours_per_day": _s(hours_per_day),
                 "wbs_path": _txt(tel, "WBS") or _txt(tel, "OutlineNumber"),
-                "orig_duration_days": str(dur_d),
-                "rem_duration_days": str(_parse_iso_dur_days(_txt(tel, "RemainingDuration")) if _txt(tel, "RemainingDuration") else dur_d),
-                "total_float_days": str(tf_days) if tf_days is not None else ("0.00" if crit else None),
-                "is_critical": crit and not is_complete,
+                "orig_duration_hours": _s(dur_h),
+                "rem_duration_hours": _s(rem_h),
+                "total_float_hours": _s(tf_h),
+                "orig_duration_days": _s(_hours_to_days(dur_h, hours_per_day)),
+                "rem_duration_days": _s(_hours_to_days(rem_h, hours_per_day)),
+                "total_float_days": _s(_hours_to_days(tf_h, hours_per_day)),
+                "is_critical": _txt(tel, "Critical") == "1" and not is_complete,
                 "is_complete": is_complete,
+                "is_milestone_by_type": is_mile and not is_sum,
                 "is_milestone": is_mile and not is_sum,
                 "is_loe_or_summary": is_sum,
                 "constraint_type": MSP_HARD_CONSTRAINTS.get(cstr) or MSP_SOFT_CONSTRAINTS.get(cstr, ""),
@@ -811,7 +867,7 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
     for pr in preds:
         succ_id = pr.get("task_id", "")
         pred_id = pr.get("pred_task_id", "")
-        ptype = pr.get("pred_type", "PR_FS")
+        ptype = pr.get("pred_type", "NOT_STATED")
         if not succ_id or not pred_id or succ_id not in valid_task_ids or pred_id not in valid_task_ids:
             broken_links.append({"pred": pred_id, "succ": succ_id, "type": ptype})
             continue
@@ -825,7 +881,7 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
         a["successors_count"] = succ_cnt.get(a["internal_id"], 0)
 
     cycle_count, cyclic_activity_ids = _detect_schedule_cycles(valid_task_ids, valid_edges, code_by_id)
-    dcma_health, lists = _compute_dcma(
+    metrics, lists = _measure_schedule(
         activities,
         valid_rels,
         data_date=status_date,
@@ -834,8 +890,12 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
         cyclic_activity_ids=cyclic_activity_ids,
         broken_links=broken_links,
     )
-    dcma_health["percent_lag_links_count"] = sum(1 for p in preds if p.get("lag_percent"))
-    dcma_health["critical_definition"] = "MS Project <Critical> flag"
+    metrics["percent_lag_links_count"] = sum(1 for p in preds if p.get("lag_percent"))
+    metrics["relationship_type_not_stated_count"] = sum(1 for p in preds if not p["pred_type"].startswith("PR_"))
+    metrics["critical_definition"] = "MS Project <Critical> flag"
+    metrics["lag_calendar_basis"] = "project MinutesPerDay" if hours_per_day is not None else None
+    metrics["file_integrity_ok"] = True
+    metrics["calendars_without_stated_day_length"] = [] if hours_per_day is not None else ["PROJECT"]
     work = [a for a in activities if not a["is_loe_or_summary"]]
     all_s = sorted(a["start_date"] for a in work if a["start_date"])
     all_f = sorted(a["finish_date"] for a in work if a["finish_date"])
@@ -843,6 +903,7 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
     return {
         "format": "MS_PROJECT_XML",
         "file_name": xml_path.name,
+        "integrity_warnings": [],
         "project_code": _txt(root, "Name") or xml_path.stem,
         "projects": [_txt(root, "Name") or xml_path.stem],
         "data_date": status_date[:10],
@@ -851,25 +912,271 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
         "total_activities": len(activities),
         "milestones_count": sum(1 for a in work if a["is_milestone"]),
         "critical_activities_count": sum(1 for a in work if a["is_critical"]),
-        "calendars": [],
+        "calendars": [{
+            "clndr_id": "PROJECT", "name": "Project <MinutesPerDay>", "hours_per_day": _s(hours_per_day),
+            "source": "Project.MinutesPerDay" if hours_per_day is not None else "not stated in the file",
+            "working_day_hours": {}, "locator": f"{xml_path.name} - <MinutesPerDay>",
+        }],
         "milestones": [a for a in work if a["is_milestone"]],
         "activities": activities,
         "relationships": preds,
-        "negative_lag_links": lists["negative_lag_links"],
-        "negative_float_activities": lists["negative_float_activities"],
-        "missing_logic_activities": lists["missing_logic_activities"],
-        "hard_constraint_activities": lists["hard_constraint_activities"],
-        "invalid_date_activities": lists["invalid_date_activities"],
-        "out_of_sequence_links": lists["out_of_sequence_links"],
+        **lists,
         "cyclic_activities": cyclic_activity_ids,
         "broken_links": broken_links,
-        "dcma_14_health": dcma_health,
+        "dcma_14_health": metrics,
+    }
+
+
+def parse_schedule_file(sched_path: Path) -> dict[str, Any]:
+    return parse_xer_file(sched_path) if sched_path.suffix.lower() == ".xer" else parse_msp_xml_file(sched_path)
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Pass 2: fact-gated assessment against the standard the Engineer confirmed
+# --------------------------------------------------------------------------------------------------------------------
+
+# (fact key, kind, English question, Arabic question). Thresholds in working days are converted with each
+# activity's own calendar day length; percentage limits are compared exactly (count * 100 vs limit * denominator).
+ASSESSMENT_THRESHOLDS: tuple[tuple[str, str, str, str], ...] = (
+    ("thresholds.high_float_working_days", "decimal",
+     "Under the confirmed standard, above how many working days of total float is an activity 'high float'?",
+     "وفق المعيار المعتمد، ما عدد أيام العمل التي إذا تجاوزها الفائض الكلي يُعدّ النشاط ذا فائض مرتفع؟"),
+    ("thresholds.high_duration_working_days", "decimal",
+     "Under the confirmed standard, above how many working days is an activity's original duration 'high duration'?",
+     "وفق المعيار المعتمد، ما عدد أيام العمل التي إذا تجاوزتها المدة الأصلية يُعدّ النشاط طويل المدة؟"),
+    ("thresholds.missing_logic_max_pct", "percent",
+     "What is the maximum percentage of activities with missing logic that the confirmed standard allows?",
+     "ما الحد الأقصى المسموح به لنسبة الأنشطة ناقصة العلاقات وفق المعيار المعتمد؟"),
+    ("thresholds.leads_max_count", "int",
+     "How many leads (negative lags) does the confirmed standard allow?",
+     "ما عدد العلاقات ذات التأخير السالب (Leads) المسموح به وفق المعيار المعتمد؟"),
+    ("thresholds.lags_max_pct", "percent",
+     "What is the maximum percentage of relationships with a positive lag that the confirmed standard allows?",
+     "ما الحد الأقصى لنسبة العلاقات ذات التأخير الموجب (Lags) وفق المعيار المعتمد؟"),
+    ("thresholds.fs_relationships_min_pct", "percent",
+     "What is the minimum percentage of Finish-to-Start relationships that the confirmed standard requires?",
+     "ما الحد الأدنى لنسبة علاقات النهاية-بداية (FS) وفق المعيار المعتمد؟"),
+    ("thresholds.hard_constraints_max_pct", "percent",
+     "What is the maximum percentage of activities with hard constraints that the confirmed standard allows?",
+     "ما الحد الأقصى لنسبة الأنشطة ذات القيود الصارمة وفق المعيار المعتمد؟"),
+    ("thresholds.high_float_max_pct", "percent",
+     "What is the maximum percentage of high-float activities that the confirmed standard allows?",
+     "ما الحد الأقصى لنسبة الأنشطة ذات الفائض المرتفع وفق المعيار المعتمد؟"),
+    ("thresholds.negative_float_max_count", "int",
+     "How many activities with negative float does the confirmed standard allow?",
+     "ما عدد الأنشطة ذات الفائض السالب المسموح به وفق المعيار المعتمد؟"),
+    ("thresholds.high_duration_max_pct", "percent",
+     "What is the maximum percentage of high-duration activities that the confirmed standard allows?",
+     "ما الحد الأقصى لنسبة الأنشطة طويلة المدة وفق المعيار المعتمد؟"),
+    ("thresholds.invalid_dates_max_count", "int",
+     "How many activities with invalid dates (actuals after, or forecasts before, the data date) does the standard allow?",
+     "ما عدد الأنشطة ذات التواريخ غير الصحيحة المسموح به وفق المعيار المعتمد؟"),
+    ("thresholds.missing_resources_max_pct", "percent",
+     "What is the maximum percentage of activities without resources that the confirmed standard allows?",
+     "ما الحد الأقصى لنسبة الأنشطة غير المحمّلة بالموارد وفق المعيار المعتمد؟"),
+)
+
+
+def _pct_ok(count: int, den: int, limit: Decimal, *, minimum: bool = False) -> bool:
+    """Exact rational comparison of count / den (in %) against the limit; an empty population passes vacuously."""
+    if den == 0:
+        return True
+    lhs, rhs = Decimal(count) * 100, limit * Decimal(den)
+    return lhs >= rhs if minimum else lhs <= rhs
+
+
+def _pct(count: int, den: int) -> str | None:
+    return None if den == 0 else _s(Decimal(count) * 100 / Decimal(den))
+
+
+def _schedule_integrity(m: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "logic_loops": m["cycle_count"], "dangling_links": m["broken_links_count"],
+        "empty_schedule": m["empty_schedule"],
+        "file_truncated": not m["file_integrity_ok"],
+        "stored_dates_contradict_logic": m["stored_dates_contradict_logic_count"],
+        "relationship_type_not_stated": m["relationship_type_not_stated_count"],
+    }
+
+
+def assess_schedule_quality(parsed: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
+    """Apply the Engineer-confirmed assessment standard to a parsed schedule.
+
+    Raises ``qs_eitl.NeedsEngineer`` listing every missing Fact (standard, definitions, thresholds, and the day length
+    of every calendar used by the population that the file does not state). Returns per-check results with the
+    provenance ledger. A check passes only on exact comparison against its sourced limit.
+    """
+    from qs_eitl import FactBook, Question
+
+    f = parsed["file_name"]
+    m = parsed["dcma_14_health"]
+    integrity = _schedule_integrity(m)
+    integrity_issues = [k for k, v in integrity.items() if v]
+    if integrity_issues:
+        # No standard can be applied to a file whose logic or dates cannot be trusted; no question is worth asking yet.
+        return {
+            "file_name": f, "overall": "NOT_ASSESSABLE", "failed_checks": [], "not_measurable_checks": [],
+            "integrity_issues": integrity_issues, "integrity": integrity, "checks": [],
+            "action": "Request a complete, rescheduled export that is free of loops and dangling links, then re-run.",
+            "provenance": [],
+        }
+    fb = FactBook(cfg)
+    fb.get("assessment_standard", Question(
+        "assessment_standard", "Every threshold and definition below comes from one published standard or company procedure.",
+        f"Which schedule assessment standard applies to '{f}' (cite the document, edition and clause)?",
+        f"ما معيار تقييم جودة البرنامج الزمني الذي ينطبق على '{f}' (اذكر الوثيقة والإصدار والبند)؟"), kind="text")
+    file_cstr = sorted(m["constraint_type_counts"])
+    hard_types = fb.get("definitions.hard_constraint_types", Question(
+        "definitions.hard_constraint_types", "Decides which constraints count as hard.",
+        f"Which constraint types does the confirmed standard treat as hard? Types present in the file: {file_cstr}",
+        f"ما أنواع القيود التي يعدّها المعيار المعتمد قيوداً صارمة؟ الأنواع الموجودة في الملف: {file_cstr}"), kind="text")
+    zero_is_mile = fb.get("definitions.zero_duration_task_is_milestone", Question(
+        "definitions.zero_duration_task_is_milestone",
+        f"{m['zero_duration_task_count']} task-type activities have zero duration; this decides "
+        "whether they enter the high-float and high-duration checks.",
+        "Does the confirmed standard treat a zero-duration task (not typed as a milestone) as a milestone?",
+        "هل يعدّ المعيار المعتمد النشاط ذا المدة الصفرية (غير المصنّف كمعلم) معلماً زمنياً؟"), kind="bool")
+    exempt_ends = fb.get("definitions.exempt_one_open_start_and_one_open_finish", Question(
+        "definitions.exempt_one_open_start_and_one_open_finish",
+        "Decides whether the project start and finish count as missing logic.",
+        "Does the confirmed standard exempt the single project start (no predecessor) and the single project finish "
+        "(no successor) from the missing-logic count?",
+        "هل يستثني المعيار المعتمد نشاط بداية المشروع ونشاط نهايته من عدّ الأنشطة ناقصة العلاقات؟"), kind="bool")
+    thr: dict[str, Any] = {}
+    for key, kind, en, ar in ASSESSMENT_THRESHOLDS:
+        thr[key.split(".", 1)[1]] = fb.get(key, Question(key, "A limit of the confirmed standard.", en, ar), kind=kind,
+                                         minimum=Decimal("0") if kind == "decimal" else None)
+
+    acts = [a for a in parsed["activities"] if not a["is_loe_or_summary"] and not a["is_complete"]]
+    cal_hpd: dict[str, Decimal] = {}
+    for c in parsed["calendars"]:
+        if c["hours_per_day"] is not None:
+            cal_hpd[c["clndr_id"]] = Decimal(c["hours_per_day"])
+    for cid in sorted({a["calendar_id"] or "" for a in acts} - set(cal_hpd)):
+        cinfo = next((c for c in parsed["calendars"] if c["clndr_id"] == cid), None)
+        evidence = (cinfo or {}).get("working_day_hours") or "no work pattern in the file"
+        cname = (cinfo or {}).get("name") or ""
+        q_hpd = Question(
+            f"calendar_hours_per_day.{cid or 'UNASSIGNED'}",
+            "Converts this calendar's hours to working days for the day-based thresholds.",
+            f"The file does not state one day length for calendar '{cid}' ({cname}); working hours by "
+            f"weekday in the file: {evidence}. How many hours make one working day on this calendar?",
+            f"لا يحدد الملف طول يوم العمل للتقويم '{cid}'؛ ساعات العمل حسب أيام الأسبوع في الملف: {evidence}. "
+            "كم ساعة تساوي يوم عمل واحد في هذا التقويم؟")
+        v = fb.get(f"calendar_hours_per_day.{cid or 'UNASSIGNED'}", q_hpd, kind="decimal", minimum=Decimal("0"))
+        if v is not None and v == 0:
+            fb._miss(q_hpd, "must be greater than zero hours", None)  # qs_eitl has no exclusive minimum (see B2 log)
+        elif v is not None:
+            cal_hpd[cid] = v
+    fb.require_complete()
+
+    hard_set = {str(x).strip().upper() for x in (hard_types if isinstance(hard_types, list) else str(hard_types).split(","))
+                if str(x).strip()}
+    pool = acts
+    normal = [a for a in pool if not a["is_milestone_by_type"]
+              and not (zero_is_mile and a["orig_duration_hours"] is not None and Decimal(a["orig_duration_hours"]) == 0)]
+    n_pool, n_normal = len(pool), len(normal)
+
+    def _over_days(a: dict[str, Any], field: str, days: Decimal) -> bool | None:
+        if a[field] is None:
+            return None
+        return Decimal(a[field]) > days * cal_hpd[a["calendar_id"] or ""]
+
+    high_float = [a["activity_code"] for a in normal if _over_days(a, "total_float_hours", thr["high_float_working_days"])]
+    high_dur = [a["activity_code"] for a in normal if _over_days(a, "orig_duration_hours", thr["high_duration_working_days"])]
+    float_unknown = [a["activity_code"] for a in normal if a["total_float_hours"] is None]
+    hard = [a["activity_code"] for a in pool if {a["constraint_type"], a["constraint_type2"]} & hard_set]
+    missing_logic = list(parsed["open_end_activities"])
+    exempted: list[str] = []
+    if exempt_ends:
+        # The exempt start / finish is identified by the file when there is exactly one candidate; with several
+        # candidates the Engineer names it (options = the candidates, cited to the file). The engine never picks.
+        for key, label_en, label_ar in (
+            ("open_start_candidates", "project start", "بداية المشروع"),
+            ("open_finish_candidates", "project finish", "نهاية المشروع"),
+        ):
+            cands = parsed[key]
+            if len(cands) == 1:
+                exempted.append(cands[0])
+            elif len(cands) > 1:
+                fk = f"definitions.{key.replace('open_', '').replace('_candidates', '')}_activity"
+                pick = fb.get(fk, Question(
+                    fk, "Only the single project start / finish is exempt from missing logic.",
+                    f"Several activities in '{f}' have no {'predecessor' if 'start' in key else 'successor'}: which one is the "
+                    f"{label_en}?", f"توجد عدة أنشطة في '{f}' يمكن أن تكون {label_ar}: أيها هو {label_ar}؟"),
+                    kind="enum", choices=cands,
+                    candidates=[{"value": c, "source": {"type": "document", "file": f, "locator": f"Activity {c}"}} for c in cands])
+                if pick is not None:
+                    exempted.append(pick)
+        fb.require_complete()
+        missing_logic = [c for c in missing_logic if c not in exempted]
+    n_links = m["evaluated_relationships"]
+    fs = sum(v for k, v in m["relationship_type_counts"].items() if k.endswith("FS"))
+    missing_rsrc = parsed["missing_resource_activities"]
+    rsrc_den = sum(1 for a in normal if a["orig_duration_hours"] is not None and Decimal(a["orig_duration_hours"]) > 0)
+
+    checks = [
+        {"check": "missing_logic", "count": len(missing_logic), "denominator": n_pool, "pct": _pct(len(missing_logic), n_pool),
+         "limit_pct_max": _s(thr["missing_logic_max_pct"]), "pass": _pct_ok(len(missing_logic), n_pool, thr["missing_logic_max_pct"]),
+         "activities": missing_logic, "exempted_as_project_start_or_finish": exempted,
+         "note": None if not exempt_ends or len(exempted) == 2 else
+         "Exemption applies only where the file has exactly one open start / one open finish candidate; "
+         f"candidates: starts {parsed['open_start_candidates']}, finishes {parsed['open_finish_candidates']}."},
+        {"check": "leads", "count": m["leads_negative_lag_count"], "limit_count_max": thr["leads_max_count"],
+         "pass": m["leads_negative_lag_count"] <= thr["leads_max_count"]},
+        {"check": "lags", "count": m["positive_lags_count"], "denominator": n_links, "pct": _pct(m["positive_lags_count"], n_links),
+         "limit_pct_max": _s(thr["lags_max_pct"]), "pass": _pct_ok(m["positive_lags_count"], n_links, thr["lags_max_pct"])},
+        {"check": "fs_relationships", "count": fs, "denominator": n_links, "pct": _pct(fs, n_links),
+         "limit_pct_min": _s(thr["fs_relationships_min_pct"]),
+         "pass": _pct_ok(fs, n_links, thr["fs_relationships_min_pct"], minimum=True)},
+        {"check": "hard_constraints", "count": len(hard), "denominator": n_pool, "pct": _pct(len(hard), n_pool),
+         "limit_pct_max": _s(thr["hard_constraints_max_pct"]), "hard_constraint_types": sorted(hard_set),
+         "pass": _pct_ok(len(hard), n_pool, thr["hard_constraints_max_pct"]), "activities": hard},
+        {"check": "high_float", "count": len(high_float), "denominator": n_normal, "pct": _pct(len(high_float), n_normal),
+         "threshold_working_days": _s(thr["high_float_working_days"]), "limit_pct_max": _s(thr["high_float_max_pct"]),
+         "pass": None if float_unknown else _pct_ok(len(high_float), n_normal, thr["high_float_max_pct"]),
+         "activities": high_float, "total_float_not_stated": float_unknown},
+        {"check": "negative_float", "count": m["negative_float_count"], "limit_count_max": thr["negative_float_max_count"],
+         "pass": m["negative_float_count"] <= thr["negative_float_max_count"],
+         "activities": parsed["negative_float_activities"]},
+        {"check": "high_duration", "count": len(high_dur), "denominator": n_normal, "pct": _pct(len(high_dur), n_normal),
+         "threshold_working_days": _s(thr["high_duration_working_days"]), "limit_pct_max": _s(thr["high_duration_max_pct"]),
+         "pass": _pct_ok(len(high_dur), n_normal, thr["high_duration_max_pct"]), "activities": high_dur},
+        {"check": "invalid_dates", "count": m["invalid_dates_count"], "limit_count_max": thr["invalid_dates_max_count"],
+         "pass": None if m["invalid_dates_count"] is None else m["invalid_dates_count"] <= thr["invalid_dates_max_count"],
+         "note": None if m["invalid_dates_count"] is not None else "The file states no data date."},
+        {"check": "missing_resources",
+         "count": None if missing_rsrc is None else sum(1 for c in missing_rsrc if c in {a["activity_code"] for a in normal}),
+         "denominator": rsrc_den, "limit_pct_max": _s(thr["missing_resources_max_pct"]),
+         "pass": None if missing_rsrc is None else _pct_ok(
+             sum(1 for c in missing_rsrc if c in {a["activity_code"] for a in normal}), rsrc_den, thr["missing_resources_max_pct"]),
+         "note": None if missing_rsrc is not None else "The file has no resource assignment table (TASKRSRC): not measurable."},
+    ]
+    not_measurable = [c["check"] for c in checks if c["pass"] is None]
+    failed = [c["check"] for c in checks if c["pass"] is False]
+    # A measured failure is definitive. PASS needs every check measured; otherwise the result is NOT_ASSESSABLE.
+    if failed:
+        overall = "FAIL"
+    elif not_measurable:
+        overall = "NOT_ASSESSABLE"
+    else:
+        overall = "PASS"
+    return {
+        "file_name": f,
+        "overall": overall,
+        "failed_checks": failed,
+        "not_measurable_checks": not_measurable,
+        "integrity_issues": integrity_issues,
+        "integrity": integrity,
+        "checks": checks,
+        "population": {"evaluated_activities": n_pool, "non_milestone_activities": n_normal, "evaluated_relationships": n_links},
+        "provenance": fb.ledger(),
     }
 
 
 def probe_schedule_structure(sched_path: Path) -> dict[str, Any]:
-    """Pass-1 compact schedule X-ray for Primavera `.xer` or MS Project `.xml`."""
-    parsed = parse_xer_file(sched_path) if sched_path.suffix.lower() == ".xer" else parse_msp_xml_file(sched_path)
+    """Pass-1 compact schedule X-ray for Primavera `.xer` or MS Project `.xml` (threshold-free)."""
+    parsed = parse_schedule_file(sched_path)
     return {
         "file_name": parsed["file_name"],
         "format": parsed["format"],
@@ -881,28 +1188,32 @@ def probe_schedule_structure(sched_path: Path) -> dict[str, Any]:
         "total_activities": parsed["total_activities"],
         "milestones_count": parsed["milestones_count"],
         "critical_activities_count": parsed["critical_activities_count"],
-        "calendars": parsed.get("calendars", [])[:40],
+        "calendars": parsed.get("calendars", []),
         "dcma_14_health": parsed["dcma_14_health"],
         "integrity_warnings": parsed.get("integrity_warnings", []),
-        "hard_constraint_activities": parsed.get("hard_constraint_activities", [])[:25],
-        "out_of_sequence_links": parsed.get("out_of_sequence_links", [])[:25],
+        "open_start_candidates": parsed.get("open_start_candidates", []),
+        "open_finish_candidates": parsed.get("open_finish_candidates", []),
+        "zero_duration_tasks": parsed.get("zero_duration_tasks", []),
+        "out_of_sequence_links": parsed.get("out_of_sequence_links", []),
+        "stored_dates_contradict_logic": parsed.get("stored_dates_contradict_logic", []),
         "milestones_preview": parsed["milestones"][:15],
+        "milestones_preview_truncated": len(parsed["milestones"]) > 15,
     }
 
 
 def schedule_to_graph_entities(
-    sched_path: Path, discipline: str = "Project Controls & Planning", rev_code: str = "REV-00"
+    sched_path: Path, *, rev_code: str, discipline: str = "Project Controls & Planning"
 ) -> tuple[dict[str, Any], list[GraphNode], list[GraphEdge]]:
     """Convert Primavera `.xer` or MS Project `.xml` into `SCHEDULE_ACTIVITY` nodes and `PRECEDES_ACTIVITY` edges."""
-    parsed = parse_xer_file(sched_path) if sched_path.suffix.lower() == ".xer" else parse_msp_xml_file(sched_path)
+    parsed = parse_schedule_file(sched_path)
     nodes: list[GraphNode] = []
     edges: list[GraphEdge] = []
     id_map: dict[str, str] = {}
 
+    # Flags only from threshold-free facts of the file itself (no standard applied here).
     bad_codes = (
         set(parsed["negative_float_activities"])
-        | set(parsed["missing_logic_activities"])
-        | set(parsed["hard_constraint_activities"])
+        | set(parsed.get("orphan_activities", []))
         | set(parsed.get("cyclic_activities", []))
         | set(parsed.get("invalid_date_activities", []))
     )
@@ -912,11 +1223,13 @@ def schedule_to_graph_entities(
             continue
         nid = f"SCHED:{sched_path.stem}:{act['activity_code']}"
         id_map[act["internal_id"]] = nid
-        has_flag = act["activity_code"] in bad_codes
+        dur = f"{act['orig_duration_days']}d" if act["orig_duration_days"] is not None else f"{act['orig_duration_hours']}h"
+        tfl = (f"{act['total_float_days']}d" if act["total_float_days"] is not None
+               else (f"{act['total_float_hours']}h" if act["total_float_hours"] is not None else "not stated"))
         body_parts = [
             f"[{act['wbs_path'] or parsed['project_code']}] {act['activity_name']}",
-            f"Duration: {act['orig_duration_days']}d | Start: {act['start_date']} | Finish: {act['finish_date']}",
-            f"Total Float: {act['total_float_days']}d | Critical: {act['is_critical']} | Milestone: {act['is_milestone']}",
+            f"Duration: {dur} | Start: {act['start_date']} | Finish: {act['finish_date']}",
+            f"Total Float: {tfl} | Critical: {act['is_critical']} | Milestone: {act['is_milestone']}",
         ]
         if act["constraint_type"]:
             body_parts.append(f"Constraint: {act['constraint_type']}")
@@ -931,10 +1244,10 @@ def schedule_to_graph_entities(
                 tracking_stage="VERIFIED",
                 first_seen_rev=rev_code,
                 last_modified_rev=rev_code,
-                quantity=act["orig_duration_days"],
-                unit="days",
+                quantity=act["orig_duration_days"] if act["orig_duration_days"] is not None else act["orig_duration_hours"],
+                unit="days" if act["orig_duration_days"] is not None else "hours",
                 confidence_mode="EXTRACTED_CODE",
-                status_flag="RFI_CONFLICT" if has_flag else "OK",
+                status_flag="RFI_CONFLICT" if act["activity_code"] in bad_codes else "OK",
                 source_file=sched_path.name,
                 source_locator=f"Activity {act['activity_code']}",
                 metadata=act,
@@ -948,9 +1261,13 @@ def schedule_to_graph_entities(
         src = id_map.get(rel.get("pred_task_id", ""))
         dst = id_map.get(rel.get("task_id", ""))
         if src and dst:
-            lag_d = Decimal(rel["lag_days"]) if rel.get("lag_days") else _dec_div(rel.get("lag_hr_cnt"), Decimal("8"))
-            lag_txt = f"{rel['lag_percent']}%" if rel.get("lag_percent") else f"{lag_d}d"
-            merged.setdefault((src, dst), []).append(f"{rel.get('pred_type', 'PR_FS')} (Lag: {lag_txt})")
+            if rel.get("lag_percent"):
+                lag_txt = f"{rel['lag_percent']}%"
+            elif rel.get("lag_days") is not None:
+                lag_txt = f"{rel['lag_days']}d"
+            else:
+                lag_txt = f"{rel.get('lag_hr_cnt') or '0'}h"
+            merged.setdefault((src, dst), []).append(f"{rel.get('pred_type')} (Lag: {lag_txt})")
     for (src, dst), reasons in merged.items():
         edges.append(
             GraphEdge(

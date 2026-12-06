@@ -317,21 +317,21 @@ def test_xer_lags_follow_p6_lag_calendar_option_and_windows_codepage_is_decoded(
     assert res["source_encoding"] == "cp1252"
     acts = {a["activity_code"]: a for a in res["activities"]}
     assert acts["A200"]["activity_name"] == "Béton coulé"  # no silent U+FFFD replacement
-    assert acts["A200"]["orig_duration_days"] == "5.00"  # 50 h on a 10 h/day calendar
-    # No SCHEDOPTIONS row: P6's default "calendar for scheduling relationship lag" is the predecessor's
-    # (MPXJ reads such exports as RelationshipLagCalendar.PREDECESSOR as well).
-    lags = {(r["pred_task_id"], r["task_id"]): r["lag_days"] for r in res["relationships"]}
-    assert lags[("T1", "T2")] == "5.00"   # 40 h on the predecessor's 8 h calendar
-    assert lags[("T2", "T3")] == "-1.60"  # -16 h on the predecessor's 10 h calendar
+    assert acts["A200"]["orig_duration_days"] == "5"  # 50 h on a 10 h/day calendar
+    # No SCHEDOPTIONS row: the file does not state which calendar converts relationship lag. The P6 application
+    # setting is not in the export, so lag stays in exact hours and no lag is converted to days on a guess.
+    rels = {(r["pred_task_id"], r["task_id"]): r for r in res["relationships"]}
+    assert rels[("T1", "T2")]["lag_hr_cnt"] == "40" and rels[("T1", "T2")]["lag_days"] is None
+    assert rels[("T2", "T3")]["lag_hr_cnt"] == "-16" and rels[("T2", "T3")]["lag_days"] is None
     assert res["dcma_14_health"]["leads_negative_lag_count"] == 1
-    assert res["dcma_14_health"]["lag_calendar_basis"] == "rcal_Predecessor"
-    # Explicit project option: successor calendar / 24-hour calendar.
+    assert res["dcma_14_health"]["lag_calendar_basis"] is None
+    # Explicit project option: successor calendar / 24-hour calendar (exact decimals, no rounding).
     succ = parse_xer_file(_xer(tmp_path / "succ.xer", "cp1252", "rcal_Successor"))
     lags = {(r["pred_task_id"], r["task_id"]): r["lag_days"] for r in succ["relationships"]}
-    assert lags[("T1", "T2")] == "4.00" and lags[("T2", "T3")] == "-2.00"
+    assert lags[("T1", "T2")] == "4" and lags[("T2", "T3")] == "-2"
     h24 = parse_xer_file(_xer(tmp_path / "h24.xer", "cp1252", "rcal_24Hour"))
-    lags = {(r["pred_task_id"], r["task_id"]): r["lag_days"] for r in h24["relationships"]}
-    assert lags[("T1", "T2")] == "1.67" and lags[("T2", "T3")] == "-0.67"
+    lags = {(r["pred_task_id"], r["task_id"]): Decimal(r["lag_days"]) for r in h24["relationships"]}
+    assert abs(lags[("T1", "T2")] * 24 - 40) < Decimal("1e-20") and abs(lags[("T2", "T3")] * 24 + 16) < Decimal("1e-20")
     assert parse_xer_file(_xer(tmp_path / "utf8.xer", "utf-8"))["source_encoding"] == "utf-8"
 
 
@@ -350,8 +350,8 @@ def test_msproject_durations_honour_minutes_per_day(tmp_path: Path) -> None:
     )
     res = parse_msp_xml_file(xml)
     durs = {a["activity_name"]: a["orig_duration_days"] for a in res["activities"]}
-    assert durs == {"Start": "0.00", "Pour": "2.50", "Cure": "0.75"}
-    assert res["relationships"][0]["lag_days"] == "2.00"  # 12000 tenths-of-minute = 20 h / 10 h-day
+    assert durs == {"Start": "0", "Pour": "2.5", "Cure": "0.75"}
+    assert res["relationships"][0]["lag_days"] == "2"  # 12000 tenths-of-minute = 20 h / 10 h-day
 
 
 # --------------------------------------------------------------------------------------------

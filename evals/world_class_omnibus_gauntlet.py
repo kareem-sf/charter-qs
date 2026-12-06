@@ -30,7 +30,35 @@ sys.path.insert(0, str(REPO_ROOT / "_shared"))
 
 from qs_excel_engine import parse_boq_with_schema, probe_workbook_structure, to_decimal  # noqa: E402
 from qs_graph_db import GraphNode, TenderGraphDB  # noqa: E402
-from qs_schedule_engine import parse_msp_xml_file, parse_xer_file  # noqa: E402
+from qs_eitl import NeedsEngineer  # noqa: E402
+from qs_schedule_engine import (  # noqa: E402
+    ASSESSMENT_THRESHOLDS,
+    assess_schedule_quality,
+    parse_msp_xml_file,
+    parse_xer_file,
+)
+
+# Strict EITL: schedule assessment limits are facts cited from a (fixture) standard, never engine constants.
+_SCHED_STD = {"type": "document", "file": "Fixture_Schedule_Standard.pdf", "locator": "Table 1"}
+_SCHED_LIMITS = {"high_float_working_days": "44", "high_duration_working_days": "44", "leads_max_count": 0,
+                 "negative_float_max_count": 0, "invalid_dates_max_count": 0, "fs_relationships_min_pct": "90"}
+
+
+def _sched_facts() -> dict:
+    thr = {}
+    for key, kind, *_ in ASSESSMENT_THRESHOLDS:
+        leaf = key.split(".", 1)[1]
+        thr[leaf] = {"value": _SCHED_LIMITS.get(leaf, "5"), "source": _SCHED_STD}
+    return {
+        "assessment_standard": {"value": "Fixture schedule standard", "source": _SCHED_STD},
+        "definitions": {
+            "hard_constraint_types": {"value": ["CS_MSO", "CS_MEO", "CS_MANDSTART", "CS_MANDFIN"], "source": _SCHED_STD},
+            "zero_duration_task_is_milestone": {"value": False, "source": _SCHED_STD},
+            "exempt_one_open_start_and_one_open_finish": {"value": True, "source": _SCHED_STD},
+        },
+        "thresholds": thr,
+    }
+
 
 from _fixtures import fixture_dir, output_dir, require_fixtures  # noqa: E402
 
@@ -127,8 +155,8 @@ def _write_clean_xer(xer_path: Path) -> None:
     lines = [
         "ERMHDR\t20.12\t2026-12-01\tProject\tadmin\tCharterQS\tdb\tPM\tEUR",
         "%T\tPROJECT",
-        "%F\tproj_id\tproj_short_name",
-        "%R\t200\tCLEAN-CPM",
+        "%F\tproj_id\tproj_short_name\tlast_recalc_date",
+        "%R\t200\tCLEAN-CPM\t2026-04-01",
         "%T\tCALENDAR",
         "%F\tclndr_id\tclndr_name\tday_hr_cnt",
         "%R\t1\tStandard 8h\t8",
@@ -148,6 +176,11 @@ def _write_clean_xer(xer_path: Path) -> None:
         "%R\t2\t3\t2\tPR_FS\t0",
         "%R\t3\t4\t3\tPR_FS\t0",
         "%R\t4\t5\t4\tPR_FS\t0",
+        "%T\tTASKRSRC",
+        "%F\ttaskrsrc_id\ttask_id\trsrc_id",
+        "%R\t1\t2\t9",
+        "%R\t2\t3\t9",
+        "%R\t3\t4\t9",
         "%E",
     ]
     xer_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -380,52 +413,69 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
         rfi_sched_nodes = [r for r in sched_nodes if r["status_flag"] == "RFI_CONFLICT"]
         sdb.close()
 
+        xer_assess = assess_schedule_quality(xer_res, _sched_facts())
+        xchk = {c["check"]: c for c in xer_assess["checks"]}
         ev.check(
             "Arena1_Schedule_CPM_&_DCMA14",
             "OMNI.01_Primavera_XER_MultiCal_&_DCMA_Forensics",
-            "Primavera P6 .xer parser resolves 10h vs 8h calendars (500h->50.00d, -40h->-4.00d float), excludes TT_LOE hammock from DCMA pool, and flags Negative Lead (-3.00d), Negative Float (2 acts), Hard MSO Constraint, Missing Logic (DR-300), & High Duration/Float (>44d)",
-            ew_act["orig_duration_days"] == "50.00"
-            and ew_act["total_float_days"] == "-4.00"
+            "Primavera P6 .xer parser resolves 10h vs 8h calendars (500h->50d, -40h->-4d float), excludes TT_LOE hammock from the population, and, against limits cited from a standard, flags the lead, negative float (2 acts), hard MSO constraint, missing logic (DR-300) and high duration/float",
+            ew_act["orig_duration_days"] == "50"
+            and ew_act["total_float_days"] == "-4"
             and dcma["evaluated_activities"] == 5
             and dcma["leads_negative_lag_count"] == 1
             and dcma["negative_float_count"] == 2
-            and dcma["hard_constraints_count"] == 1
-            and dcma["missing_logic_count"] == 1
-            and dcma["high_duration_gt_44d_count"] == 1
-            and dcma["high_float_gt_44d_count"] == 1
-            and dcma["dcma_compliant"] is False,
-            f"ew_dur={ew_act['orig_duration_days']}d, ew_tf={ew_act['total_float_days']}d, eval={dcma['evaluated_activities']}, neg_lag={dcma['leads_negative_lag_count']}, neg_tf={dcma['negative_float_count']}, hard_cstr={dcma['hard_constraints_count']}, miss_logic={dcma['missing_logic_count']}, compliant={dcma['dcma_compliant']}",
-            "50.00d, -4.00d, eval=5, neg_lag=1, neg_tf=2, hard_cstr=1, miss_logic=1, compliant=False",
+            and xchk["hard_constraints"]["count"] == 1
+            and xchk["missing_logic"]["activities"] == ["DR-300"]
+            and xchk["high_duration"]["count"] == 1
+            and xchk["high_float"]["count"] == 1
+            and xer_assess["overall"] == "FAIL"
+            and {p["field"] for p in xer_assess["provenance"]} >= {"assessment_standard", "thresholds.high_float_working_days"},
+            f"ew_dur={ew_act['orig_duration_days']}d, ew_tf={ew_act['total_float_days']}d, eval={dcma['evaluated_activities']}, neg_lag={dcma['leads_negative_lag_count']}, neg_tf={dcma['negative_float_count']}, hard_cstr={xchk['hard_constraints']['count']}, miss_logic={xchk['missing_logic']['activities']}, overall={xer_assess['overall']}",
+            "50d, -4d, eval=5, neg_lag=1, neg_tf=2, hard_cstr=1, miss_logic=['DR-300'], overall=FAIL",
         )
 
         msp_res = parse_msp_xml_file(adv_xml)
+        # The MSP file states no MinutesPerDay: the engine must ask for the day length instead of assuming 8 h.
+        try:
+            assess_schedule_quality(msp_res, _sched_facts())
+            msp_asked = None
+        except NeedsEngineer as err:
+            msp_asked = [m["field"] for m in err.missing]
+        msp_facts = _sched_facts()
+        msp_facts["calendar_hours_per_day"] = {"PROJECT": {"value": "8", "source": {
+            "type": "engineer", "question": "How many hours make one working day on this calendar?", "answer": "8",
+            "confirmed_at": "2026-12-06T09:00:00Z"}}}
+        msp_assess = assess_schedule_quality(msp_res, msp_facts)
+        mchk = {c["check"]: c for c in msp_assess["checks"]}
         ev.check(
             "Arena1_Schedule_CPM_&_DCMA14",
             "OMNI.02_MSProject_XML_Namespace_&_Graph_Ingestion",
-            "MS Project .xml parser handles XML namespace, ISO PT120H->15.00d durations, tenths-of-minute negative lag (-9600 -> -2.00d lead), MSO constraint, and ingests both .xer + .xml into SCHEDULE_ACTIVITY nodes & PRECEDES_ACTIVITY edges",
-            msp_res["dcma_14_health"]["evaluated_activities"] == 3
+            "MS Project .xml parser handles XML namespace, keeps PT120H as exact hours when MinutesPerDay is absent and asks the Engineer for the day length, reads the tenths-of-minute negative lag, MSO constraint, and ingests both .xer + .xml into SCHEDULE_ACTIVITY nodes & PRECEDES_ACTIVITY edges",
+            msp_asked == ["calendar_hours_per_day.PROJECT"]
+            and msp_res["dcma_14_health"]["evaluated_activities"] == 3
             and msp_res["dcma_14_health"]["leads_negative_lag_count"] == 1
-            and msp_res["dcma_14_health"]["hard_constraints_count"] == 1
-            and msp_res["dcma_14_health"]["dcma_compliant"] is False
+            and mchk["hard_constraints"]["count"] == 1
+            and msp_assess["overall"] == "FAIL"
             and len(sched_probe_json["schedules"]) == 2
             and len(sched_nodes) == 8
             and len(sched_edges) == 5
-            and len(rfi_sched_nodes) >= 4,
-            f"msp_eval={msp_res['dcma_14_health']['evaluated_activities']}, msp_leads={msp_res['dcma_14_health']['leads_negative_lag_count']}, probes={len(sched_probe_json['schedules'])}, graph_acts={len(sched_nodes)}, graph_links={len(sched_edges)}, rfi_flagged={len(rfi_sched_nodes)}",
-            "msp_eval=3, msp_leads=1, probes=2, graph_acts=8, graph_links=5, rfi_flagged>=4",
+            and len(rfi_sched_nodes) == 3,
+            f"asked={msp_asked}, msp_eval={msp_res['dcma_14_health']['evaluated_activities']}, msp_leads={msp_res['dcma_14_health']['leads_negative_lag_count']}, probes={len(sched_probe_json['schedules'])}, graph_acts={len(sched_nodes)}, graph_links={len(sched_edges)}, rfi_flagged={len(rfi_sched_nodes)}",
+            "asked=['calendar_hours_per_day.PROJECT'], msp_eval=3, msp_leads=1, probes=2, graph_acts=8, graph_links=5, rfi_flagged=3 (EW-100, MILE-TOC negative float; DR-300 orphan)",
         )
 
         clean_res = parse_xer_file(clean_xer)
+        clean_assess = assess_schedule_quality(clean_res, _sched_facts())
         ev.check(
             "Arena1_Schedule_CPM_&_DCMA14",
             "OMNI.03_Clean_CPM_Schedule_DCMA_Pass",
-            "Clean end-to-end FS-linked CPM .xer baseline passes DCMA 14-point audit with 0 false missing-logic flags on single project Start/Finish milestones",
-            clean_res["dcma_14_health"]["dcma_compliant"] is True
-            and clean_res["dcma_14_health"]["missing_logic_count"] == 0
+            "Clean FS-linked .xer with a stated data date and resource assignments passes every check of the cited standard, with no false missing-logic flag on the single project Start/Finish milestones",
+            clean_assess["overall"] == "PASS"
             and clean_res["dcma_14_health"]["leads_negative_lag_count"] == 0
             and clean_res["dcma_14_health"]["negative_float_count"] == 0,
-            clean_res["dcma_14_health"],
-            "dcma_compliant=True, missing_logic=0, leads=0, neg_float=0",
+            {"overall": clean_assess["overall"], "failed": clean_assess["failed_checks"],
+             "not_measurable": clean_assess["not_measurable_checks"]},
+            "overall=PASS, leads=0, neg_float=0",
         )
 
         # =====================================================================

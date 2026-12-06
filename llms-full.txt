@@ -1085,49 +1085,60 @@ metadata:
 
 # Tender Brief & EITL Go/No-Go Adjudicator (ملخص كراسة الشروط وقرار دخول المناقصة)
 
-Probes any incoming tender structure without hardcoded template assumptions, verifies referenced annexes dynamically, extracts citation-locked contractual facts, and runs a one-question-at-a-time EITL Go/No-Go evaluation.
+Probes any incoming tender structure without hardcoded template assumptions, verifies referenced annexes against agent-declared file-name tokens, extracts citation-locked contractual facts, audits the tender schedule against the assessment standard the Engineer confirms, and runs a fact-gated Go/No-Go decision.
+
+## Strict Rule (no default, no guess, no probability)
+
+Every value that changes a number or a decision is a Fact: cited from the documents (`{"type": "document", "file", "locator"}`) or confirmed by the Engineer (`{"type": "engineer", "question", "answer", "confirmed_at"}`). The scripts hold no weights, scores, thresholds, schedule limits or calendar hours of their own. When a Fact is missing they exit `3` with a `NEEDS_ENGINEER` envelope: search the documents first and cite the Fact; only if it is not written there, ask the Engineer `ask_now` (one question, their language, options only from the documents), record the answer as an engineer Fact, and re-run.
 
 ## When to Use
 
 - Receiving a new Invitation to Tender (ITT) or RFP package in any language or document structure.
 - Summarizing key tender dates, bond requirements, payment cycles, retention, liquidated damages, and contractual risks.
-- Deciding `GO`, `CONDITIONAL GO`, `NO-GO`, or `HOLD` strictly from verified document citations plus confirmed company capacity.
+- Auditing the tender programme (`.xer` / MSPDI `.xml`) against a confirmed schedule assessment standard.
+- Deciding `GO`, `CONDITIONAL GO`, `NO-GO`, or `HOLD` strictly from cited documents plus confirmed company policy and capacity.
 
 ## Steps
 
 1. **Pass 1 & 2 - Structural Probe & Completeness Audit:**
-   Run `probe_tender_structure.py` first to inspect all files, PDF front-matter/outlines, and Excel structures. Synthesize `tender_schema.json` (including `referenced_documents_to_verify` spotted in the ITT/BOQ text), then run:
+   Run `probe_tender_structure.py` first to inspect all files, PDF front-matter/outlines, and Excel structures. Synthesize `tender_schema.json`, including `referenced_documents_to_verify` spotted in the ITT/BOQ text, each with the `file_match_tokens` you read in the documents, then run:
 
    ```bash
    uv run --no-project scripts/audit_tender_docs.py --input "<tender_path>" --schema-json ".tender/tender_schema.json"
    ```
 
-   Inspect any `scanned_pages_requiring_llm_vision` crops visually using `../pdf/SKILL.md`.
+   `referenced_document_checks` reports `FILE_NAME_MATCH` (with the matched files), `NOT_FOUND`, or `NO_MATCH_RULE` (you gave no tokens: declare them or ask). Inspect any `scanned_pages_requiring_llm_vision` crops visually using `../pdf/SKILL.md`.
 
 2. **EITL Gate 1 - Document Completeness Checkpoint:**
-   Show the Engineer a concise inventory of detected files and `potentially_missing_referenced_documents`. Ask **one question**: proceed on available files (logging missing docs as open risks) or wait for uploads?
+   Show the Engineer the inventory and the referenced-document checks. Ask **one question**: proceed on the documents received (logging missing ones as open risks) or hold? Record the answer as the `hold_for_missing_documents` Fact.
 
 3. **Citation-Locked Fact Sheet Playback:**
-   Consult `references/contract-risk-checklist.md`. Query `.tender/tender_graph.db` (indexed via `scripts/ingest_tender.py`) for contract clauses in the project's native language. Present only verified facts with `[File - Page/Clause/Sheet]`, marking unstated items as `[Not Stated in Uploaded Documents]`.
+   Consult `references/contract-risk-checklist.md` for *what to look for* (it contains no values). Query `.tender/tender_graph.db` (indexed via `scripts/ingest_tender.py`) for contract clauses in the project's native language. Present only verified facts with `[File - Page/Clause/Sheet]`, marking unstated items as `[Not Stated in Uploaded Documents]`.
 
-4. **EITL Gate 2 - One-Question-at-a-Time Go/No-Go Interview:**
-   Consult `references/go-nogo-rubric.md`. Ask the 4 internal gates **one question per turn**:
-   - `eligibility_fit` (`PASS` | `JV_REQUIRED` | `FAIL_DISQUALIFIER`)
-   - `bonding_and_cashflow` (`STRONG` | `TIGHT_FINANCING_COST` | `BLOCKED`)
-   - `bidding_time_capacity` (`SUFFICIENT` | `EXTENSION_NEEDED` | `IMPOSSIBLE`)
-   - `execution_and_client` (`FAVORABLE` | `NEUTRAL_FIRST_TIME` | `HIGH_RISK`)
-
-5. **Deterministic Scoring & Engineer Sign-Off:**
+4. **Schedule Quality Audit (only when the tender includes a programme):**
+   The probe reports threshold-free measurements only (open ends, leads, lags, relationship and constraint types, negative float, invalid dates, out-of-sequence progress, loops, dangling links, stored dates that contradict logic, calendars whose day length the file does not state). Ask the Engineer which assessment standard applies, cite that standard for every threshold and definition (see `references/schedule-assessment-facts.md`), then run:
 
    ```bash
-   uv run --no-project scripts/score_gonogo.py --input-json "<eitl_answers.json>" --db ".tender/tender_graph.db"
+   uv run --no-project scripts/audit_schedule_health.py --schedule "<file.xer>" --config-json ".tender/schedule_facts.json" --language ar
    ```
 
-   Confirm the verdict with the Engineer before generating the final Executive Brief.
+   `overall` is `PASS`, `FAIL` or `NOT_ASSESSABLE` (loops, dangling links, truncated file, stored dates contradicting logic, or a check the file cannot measure). Report `NOT_ASSESSABLE` causes as findings; never fill them in.
+
+5. **EITL Gate 2 - Go/No-Go Interview:**
+   Read `references/go-nogo-rubric.md`. The scorecard (criteria, options, points, hard blockers, conditions) and the verdict thresholds come from the company's bid policy document (cite it) or are confirmed once by the Engineer. Then ask the criteria **one question per turn**, using the options of the confirmed scorecard only.
+
+6. **Deterministic Scoring & Engineer Sign-Off:**
+
+   ```bash
+   uv run --no-project scripts/score_gonogo.py --input-json "<gonogo_facts.json>" --db ".tender/tender_graph.db" --language ar
+   ```
+
+   Confirm the verdict with the Engineer before generating the final Executive Brief; quote the `provenance` ledger.
 
 ## Gotchas
 
-- `score_gonogo.py` exits with code `3` if any EITL answer is missing; never invent placeholder contractor answers.
+- Every script exits `3` with `NEEDS_ENGINEER` when a Fact is missing; ask only `ask_now`, never invent placeholder answers, weights, thresholds or calendar hours.
+- A schedule without `day_hr_cnt` and with unequal working days has no single day length: the audit asks for it per calendar instead of assuming one.
 
 === contractor/skills/tender-graph/SKILL.md ===
 ---

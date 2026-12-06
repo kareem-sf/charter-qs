@@ -910,7 +910,7 @@ def ingest_path(
                     manual_action_flags.append({"file": fpath.name, "flag": "SCHEDULE_FILE_INCOMPLETE", "eitl_prompt": warn})
                 db.record_manifest(
                     fpath, combined_sha, ext, "OK",
-                    f"{sched_info['total_activities']} activities, DCMA={'PASS' if dcma['dcma_compliant'] else 'ISSUES'}",
+                    f"{sched_info['total_activities']} activities (threshold-free metrics; assessed only against a confirmed standard)",
                     revision_code=eff_rev_code, change_type=f_change,
                 )
                 processed.append({

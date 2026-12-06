@@ -75,6 +75,8 @@ from qs_pdf_vision import (  # noqa: E402
     verify_vision_quote_math,
 )
 from qs_schedule_engine import (  # noqa: E402
+    ASSESSMENT_THRESHOLDS,
+    assess_schedule_quality,
     parse_msp_xml_file,
     parse_xer_file,
 )
@@ -877,8 +879,24 @@ def test_xer_arabic_cp1256_and_western_cp1252_auto_decode(tmp_path: Path) -> Non
     assert "Maçonnerie extérieure étage" in w_names
 
 
+def _sched_facts() -> dict:
+    """Assessment facts cited from a fixture standard; the engine holds no threshold of its own."""
+    std = {"type": "document", "file": "Fixture_Schedule_Standard.pdf", "locator": "Table 1"}
+    return {
+        "assessment_standard": {"value": "Fixture standard", "source": std},
+        "definitions": {
+            "hard_constraint_types": {"value": ["CS_MSO", "CS_MEO"], "source": std},
+            "zero_duration_task_is_milestone": {"value": False, "source": std},
+            "exempt_one_open_start_and_one_open_finish": {"value": False, "source": std},
+        },
+        "thresholds": {k.split(".", 1)[1]: {"value": 0 if kind == "int" else "5", "source": std}
+                       for k, kind, *_ in ASSESSMENT_THRESHOLDS},
+    }
+
+
 def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Path) -> None:
-    # 1. Empty MSP XML -> dcma_compliant=False
+    # Loops, dangling links and an empty file make any assessment NOT_ASSESSABLE (never a PASS).
+    # 1. Empty MSP XML
     empty_xml = tmp_path / "empty.xml"
     empty_xml.write_text(
         '<?xml version="1.0" encoding="UTF-8"?><Project xmlns="http://schemas.microsoft.com/project"><Name>Empty</Name><Tasks></Tasks></Project>',
@@ -886,7 +904,8 @@ def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Pa
     )
     res_empty = parse_msp_xml_file(empty_xml)
     assert res_empty["dcma_14_health"]["empty_schedule"] is True
-    assert res_empty["dcma_14_health"]["dcma_compliant"] is False
+    out = assess_schedule_quality(res_empty, _sched_facts())
+    assert out["overall"] == "NOT_ASSESSABLE" and "empty_schedule" in out["integrity_issues"]
 
     # 2. Cyclic XER (10 -> 20 -> 30 -> 10, plus downstream non-cyclic 40)
     cyc_xer = tmp_path / "cyclic.xer"
@@ -916,7 +935,7 @@ def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Pa
     )
     res_cyc_xer = parse_xer_file(cyc_xer)
     assert res_cyc_xer["dcma_14_health"]["cycle_count"] >= 1
-    assert res_cyc_xer["dcma_14_health"]["dcma_compliant"] is False
+    assert "logic_loops" in assess_schedule_quality(res_cyc_xer, _sched_facts())["integrity_issues"]
     assert set(res_cyc_xer["dcma_14_health"]["cyclic_activity_ids"]) == {"C1", "C2", "C3"}
 
     # 3. Cyclic + dangling predecessor MSP XML
@@ -940,9 +959,10 @@ def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Pa
     res_cyc_xml = parse_msp_xml_file(cyc_xml)
     assert res_cyc_xml["dcma_14_health"]["cycle_count"] >= 1
     assert res_cyc_xml["dcma_14_health"]["broken_links_count"] >= 1
-    assert res_cyc_xml["dcma_14_health"]["dcma_compliant"] is False
+    out = assess_schedule_quality(res_cyc_xml, _sched_facts())
+    assert out["overall"] == "NOT_ASSESSABLE" and {"logic_loops", "dangling_links"} <= set(out["integrity_issues"])
 
-    # 4. Dangling predecessor only in XER -> dcma_compliant=False
+    # 4. Dangling predecessor only in XER
     dang_xer = tmp_path / "dangling.xer"
     dang_xer.write_text(
         "\n".join(
@@ -968,7 +988,8 @@ def test_schedule_dcma14_empty_cycle_and_dangling_predecessor_gates(tmp_path: Pa
     )
     res_dang = parse_xer_file(dang_xer)
     assert res_dang["dcma_14_health"]["broken_links_count"] == 1
-    assert res_dang["dcma_14_health"]["dcma_compliant"] is False
+    out = assess_schedule_quality(res_dang, _sched_facts())
+    assert out["overall"] == "NOT_ASSESSABLE" and out["integrity_issues"] == ["dangling_links"]
 
 
 # ---------------------------------------------------------------------------

@@ -1,11 +1,18 @@
 # Main Contractor Commercial & Contractual Red-Flag Checklist
 
-Inspect General Conditions, Particular Conditions, and Instructions to Tenderers (ITT) for:
+What to look for in the General Conditions, Particular Conditions and Instructions to Tenderers. This list holds
+**no values**: every percentage, period, rate or cap in the brief is quoted from the tender documents with
+`[File - Page/Clause]`, or marked `[Not Stated in Uploaded Documents]`. Never fill a gap with a "typical" figure.
 
-- **Contract Pricing Basis:** Lump Sum Fixed Price vs. Re-measured (Admeasurement) vs. Design & Build (EPC).
-- **Order of Precedence:** Does the BOQ rank below Drawings and Specifications in a Lump Sum contract (meaning unbilled drawing items are at the Contractor's risk)?
-- **Bonds & Guarantees:** Bid Bond percentage and validity (120+ days?), Performance Bond (typically 5% or 10%), and whether bonds are unconditional on-demand bank guarantees.
-- **Cash-Flow & Payment Terms:** Advance Payment % (and amortization rate), payment certification + disbursement cycle (30 vs. 60 vs. 90 days), Retention % (e.g., 10% capped at 5% or uncapped 10%?), release of second half at Taking-Over vs. DLP expiry.
-- **Delay Damages & Caps:** Liquidated Damages (LD) rate per day/week, maximum LD cap (e.g., 10% of Contract Price vs. uncapped exposure), and milestone-specific LDs.
-- **Price Escalation & Variations:** Are material fluctuations (steel, copper, cement, fuel) compensated, or waived? Are variations valued at BOQ rates regardless of quantity swings?
-- **Risk Transfer Clauses:** Unforeseen subsurface/utility conditions, authority permit delays, nominated subcontractor default liability, and back-to-back pay-when-paid restrictions.
+- **Contract pricing basis:** lump sum fixed price, re-measured (admeasurement), or design and build (EPC).
+- **Order of precedence:** where the BOQ ranks against drawings and specifications (in a lump sum contract, items
+  drawn but not billed may be at the Contractor's risk).
+- **Bonds and guarantees:** bid bond amount and validity, performance bond amount, whether bonds are unconditional
+  on-demand guarantees, and their release dates.
+- **Cash flow and payment terms:** advance payment amount and its recovery rule, certification and payment periods,
+  retention rate and limit, and when retention is released.
+- **Delay damages and caps:** liquidated damages rate and period basis, maximum cap, milestone-specific damages.
+- **Price escalation and variations:** whether material fluctuations are compensated or waived, and how variations
+  are valued when quantities change.
+- **Risk transfer clauses:** unforeseen ground or utility conditions, permit delays, nominated subcontractor
+  default, and pay-when-paid restrictions.

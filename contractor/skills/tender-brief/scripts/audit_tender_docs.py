@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -45,7 +44,6 @@ def audit_folder(target: Path, schema_contract: dict[str, Any] | None = None) ->
         for f in raw_files
         if not any(part.startswith(("_", ".")) for part in f.relative_to(base).parts)
     ]
-    present_names_lower = " | ".join(f.name.lower() for f in files)
 
     excel_schemas = (schema_contract or {}).get("excel_schemas") or {}
     agent_referenced_docs: list[Any] = (schema_contract or {}).get("referenced_documents_to_verify") or []
@@ -114,15 +112,27 @@ def audit_folder(target: Path, schema_contract: dict[str, Any] | None = None) ->
         print("[FAIL] Zero tender documents detected in target path.", file=sys.stderr)
         sys.exit(2)
 
+    # Referenced-document check: exact, case-insensitive substring tests of the agent-declared `file_match_tokens`
+    # against each file name. No token is ever derived from the label by code: an entry without tokens is reported
+    # as NO_MATCH_RULE (the agent must declare tokens or the Engineer confirms presence), never as found or missing.
     missing_docs: list[str] = []
+    ref_checks: list[dict[str, Any]] = []
+    names = [f.name for f in files]
     for entry in agent_referenced_docs:
         if isinstance(entry, dict):
             label = str(entry.get("document_name") or "").strip()
             match_tokens = [str(t).lower() for t in (entry.get("file_match_tokens") or []) if str(t).strip()]
         else:
-            label = str(entry).strip()
-            match_tokens = [w.lower() for w in re.findall(r"[\w\u0600-\u06FF]+", label) if len(w) >= 4]
-        if label and match_tokens and not any(tok in present_names_lower for tok in match_tokens):
+            label, match_tokens = str(entry).strip(), []
+        if not label:
+            continue
+        if not match_tokens:
+            ref_checks.append({"document_name": label, "status": "NO_MATCH_RULE", "matched_files": []})
+            continue
+        matched = sorted(n for n in names if any(tok in n.lower() for tok in match_tokens))
+        ref_checks.append({"document_name": label, "status": "FILE_NAME_MATCH" if matched else "NOT_FOUND",
+                           "file_match_tokens": match_tokens, "matched_files": matched})
+        if not matched:
             missing_docs.append(label)
 
     return {
@@ -130,6 +140,7 @@ def audit_folder(target: Path, schema_contract: dict[str, Any] | None = None) ->
         "files_inventoried": len(inventory),
         "inventory": inventory,
         "potentially_missing_referenced_documents": missing_docs,
+        "referenced_document_checks": ref_checks,
         "scanned_pages_requiring_llm_vision": scanned_alerts,
         "next_eitl_gate": (
             "Present inventory, scanned-page flags, and missing-document alerts to Engineer first (EITL Gate 1)."

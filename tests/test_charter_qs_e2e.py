@@ -299,29 +299,45 @@ def test_tender_brief_audit_and_zero_assumption_gonogo(
     assert any("soil report" in d.lower() for d in ra["potentially_missing_referenced_documents"])
     assert len(ra["scanned_pages_requiring_llm_vision"]) == 1
 
-    bad_json = tmp_path / "incomplete_eitl.json"
-    bad_json.write_text(json.dumps({"eitl_answers": {"eligibility_fit": "PASS"}}), encoding="utf-8")
+    # Strict EITL: the scorecard and thresholds are company bid-policy facts (cited), answers are Engineer facts.
+    pol = {"type": "document", "file": "Fixture_Bid_Policy.pdf", "locator": "Section 3, Table 2"}
+    eng = {"type": "engineer", "question": "Scorecard answer", "answer": "confirmed", "confirmed_at": "2026-12-06T09:00:00Z"}
+    criteria = [
+        {"key": "eligibility_fit", "options": {"PASS": {"points": 25}, "FAIL": {"points": 0, "hard_blocker": "Not eligible"}}},
+        {"key": "bonding_and_cashflow", "options": {"HEALTHY": {"points": 25},
+                                                    "TIGHT_FINANCING_COST": {"points": 15, "condition": "Price financing cost"}}},
+        {"key": "bidding_time_capacity", "options": {"ADEQUATE": {"points": 25},
+                                                     "EXTENSION_NEEDED": {"points": 15, "condition": "Request extension"}}},
+        {"key": "execution_and_client", "options": {"FAVORABLE": {"points": 25}, "ADVERSE": {"points": 0}}},
+    ]
+    policy = {"scorecard": {"value": {"criteria": criteria}, "source": pol},
+              "verdict_thresholds": {"value": {"go_min_score": 85, "conditional_go_min_score": 60,
+                                               "go_requires_no_conditions": True}, "source": pol}}
     score_script = SKILLS_DIR / "tender-brief" / "scripts" / "score_gonogo.py"
-    run_cli(score_script, ["--input-json", str(bad_json)], expect_code=3)
+
+    # No policy at all -> exit 3 asking for the scorecard first.
+    bad_json = tmp_path / "incomplete_eitl.json"
+    bad_json.write_text(json.dumps({"answers": {"eligibility_fit": {"value": "PASS", "source": eng}}}), encoding="utf-8")
+    env = json.loads(run_cli(score_script, ["--input-json", str(bad_json)], expect_code=3).stdout)
+    assert env["ask_now"]["field"] == "bid_policy.scorecard"
+
+    answers = {"eligibility_fit": "PASS", "bonding_and_cashflow": "TIGHT_FINANCING_COST",
+               "bidding_time_capacity": "EXTENSION_NEEDED", "execution_and_client": "FAVORABLE"}
+    # Policy present but one answer missing -> exit 3 naming exactly that answer.
+    partial = tmp_path / "partial_eitl.json"
+    partial.write_text(json.dumps({"bid_policy": policy, "answers": {
+        k: {"value": v, "source": eng} for k, v in answers.items() if k != "execution_and_client"}}), encoding="utf-8")
+    env = json.loads(run_cli(score_script, ["--input-json", str(partial)], expect_code=3).stdout)
+    assert env["ask_now"]["field"] == "answers.execution_and_client"
 
     ok_json = tmp_path / "confirmed_eitl.json"
-    ok_json.write_text(
-        json.dumps(
-            {
-                "eitl_answers": {
-                    "eligibility_fit": "PASS",
-                    "bonding_and_cashflow": "TIGHT_FINANCING_COST",
-                    "bidding_time_capacity": "EXTENSION_NEEDED",
-                    "execution_and_client": "FAVORABLE",
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    ps = run_cli(score_script, ["--input-json", str(ok_json)])
-    rs = json.loads(ps.stdout)
+    ok_json.write_text(json.dumps({"bid_policy": policy,
+                                   "answers": {k: {"value": v, "source": eng} for k, v in answers.items()}}),
+                       encoding="utf-8")
+    rs = json.loads(run_cli(score_script, ["--input-json", str(ok_json)]).stdout)
     assert rs["verdict"] == "CONDITIONAL GO"
-    assert rs["weighted_score_out_of_100"] == "80"
+    assert rs["total_score"] == "80"
+    assert {p["field"] for p in rs["provenance"]} >= {"bid_policy.scorecard", "bid_policy.verdict_thresholds"}
 
 
 def test_rfi_price_leak_guard_and_dual_logs(tmp_path: Path) -> None:
