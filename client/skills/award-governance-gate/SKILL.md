@@ -15,5 +15,5 @@ Audits the Consultant's recommended contract award against the Employer's approv
 
 ## Workflow
 
-1. Pass the confirmed package budget, recommended award sum, compliant bidder count, bond percentage, and PQS front-loading flags. Override the policy thresholds with `min_compliant_bidders` (default 3) and `min_performance_security_pct` (default 10) when the Employer's procurement rules differ; the thresholds used are echoed in `thresholds_applied`.
+1. Pass the confirmed package budget, recommended award sum, compliant bidder count, bond percentage, and PQS front-loading flags. Override the policy thresholds with `min_compliant_bidders` (default 3) and `min_performance_security_pct` (default 10) when the Employer's procurement rules differ; the thresholds used are echoed in `thresholds_applied`. Defaults are listed in `assumptions_flagged` until the Engineer cites the policy. Pass `lowest_compliant_bid_amount` from the tender evaluation report so a recommendation above the lowest compliant corrected bid is flagged `NOT_LOWEST_COMPLIANT_BID`.
 2. Run `scripts/verify_award_recommendation.py --config-json <award_gate.json>`.

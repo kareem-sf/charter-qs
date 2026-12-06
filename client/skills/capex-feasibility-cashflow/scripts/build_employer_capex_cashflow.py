@@ -23,6 +23,11 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from qs_excel_engine import FILL_NAVY, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx, to_decimal  # noqa: E402
 
 
+def _fail(msg: str) -> None:
+    print(f"[FAIL] Zero-Assumption Gate: {msg}", file=sys.stderr)
+    sys.exit(3)
+
+
 def build_capex_model(cfg_path: Path, out_xlsx: Path) -> dict[str, Any]:
     cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
     dur_m = int(cfg.get("construction_months") or 0)
@@ -75,11 +80,50 @@ def build_capex_model(cfg_path: Path, out_xlsx: Path) -> dict[str, Any]:
     cont_amt = (base_capex * cont_pct / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     total_capex = base_capex + cont_amt
 
-    # Monthly Employer Funding Drawdown (Month 0 Advance + S-curve IPCs net of advance/retention + DLC retention release)
-    raw_s = [1.0 / (1.0 + math.exp(-6.0 * ((t / dur_m) - 0.5))) for t in range(dur_m + 1)]
-    s_norm = [(raw_s[t] - raw_s[0]) / (raw_s[-1] - raw_s[0]) for t in range(dur_m + 1)]
-    weights = [Decimal(str(round(s_norm[t] - s_norm[t - 1], 6))) for t in range(1, dur_m + 1)]
-    weights[-1] += Decimal("1") - sum(weights)
+    # Monthly Employer Funding Drawdown (Month 0 Advance + progress IPCs net of advance/retention + retention release)
+    assumptions: list[str] = []
+    profile = cfg.get("monthly_progress_pct")
+    if profile is not None:
+        # Explicit progress profile from the contractor's programme / cash-flow forecast (preferred, cited).
+        if not isinstance(profile, list) or len(profile) != dur_m:
+            _fail(f"monthly_progress_pct must list exactly construction_months={dur_m} percentages.")
+        weights = []
+        for i, v in enumerate(profile, start=1):
+            w = to_decimal(v)
+            if w is None or w < 0:
+                _fail(f"monthly_progress_pct[{i}] must be a non-negative number.")
+            weights.append(w / Decimal("100"))
+        if sum(weights) != Decimal("1"):
+            _fail(f"monthly_progress_pct must sum to exactly 100 (got {sum(weights) * 100}).")
+        profile_source = str(cfg.get("progress_profile_source") or "")
+        if not profile_source:
+            assumptions.append("PROGRESS_PROFILE_UNCITED: monthly_progress_pct has no progress_profile_source citation.")
+    else:
+        steep = float(to_decimal(cfg.get("s_curve_steepness")) or Decimal("6"))
+        raw_s = [1.0 / (1.0 + math.exp(-steep * ((t / dur_m) - 0.5))) for t in range(dur_m + 1)]
+        s_norm = [(raw_s[t] - raw_s[0]) / (raw_s[-1] - raw_s[0]) for t in range(dur_m + 1)]
+        weights = [Decimal(str(round(s_norm[t] - s_norm[t - 1], 6))) for t in range(1, dur_m + 1)]
+        weights[-1] += Decimal("1") - sum(weights)
+        profile_source = f"generic logistic S-curve (steepness {steep})"
+        assumptions.append("PROGRESS_PROFILE_DEFAULT_LOGISTIC: no programme-based monthly_progress_pct supplied; replace with the contractor's cash-flow forecast.")
+    if cfg.get("contingency_drawdown_basis") is None:
+        assumptions.append("CONTINGENCY_DRAWN_PRO_RATA_TO_PROGRESS: confirm when the employer expects to spend the contingency.")
+
+    ret_limit_pct = to_decimal(cfg.get("retention_limit_pct"))
+    if ret_limit_pct is not None and not (Decimal("0") <= ret_limit_pct <= Decimal("100")):
+        _fail("retention_limit_pct must be between 0 and 100.")
+    release_sched = cfg.get("retention_release_schedule") or [{"month_after_completion": 1, "pct": "100"}]
+    rel_total = Decimal("0")
+    for r in release_sched:
+        mac = r.get("month_after_completion")
+        rp = to_decimal(r.get("pct"))
+        if not isinstance(mac, int) or mac < 1 or rp is None or rp < 0:
+            _fail("retention_release_schedule entries need integer month_after_completion >= 1 and a non-negative pct.")
+        rel_total += rp
+    if rel_total != Decimal("100"):
+        _fail(f"retention_release_schedule percentages must sum to 100 (got {rel_total}).")
+    if cfg.get("retention_release_schedule") is None:
+        assumptions.append("RETENTION_RELEASED_IN_FULL_ONE_MONTH_AFTER_COMPLETION: confirm the release split (completion / end of defects period).")
 
     ws_d.append(["Month", "Monthly Funding Drawdown", "Cumulative Funding Required"])
     for c in range(1, 4):
@@ -87,6 +131,7 @@ def build_capex_model(cfg_path: Path, out_xlsx: Path) -> dict[str, Any]:
         ws_d.cell(1, c).fill = FILL_NAVY
 
     adv_amt = (base_capex * adv_pct / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    ret_cap = None if ret_limit_pct is None else (base_capex * ret_limit_pct / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     ret_total = Decimal("0.00")
     gross_acc = Decimal("0.00")
     rec_acc = Decimal("0.00")
@@ -106,9 +151,19 @@ def build_capex_model(cfg_path: Path, out_xlsx: Path) -> dict[str, Any]:
         rec_acc += rec
         cont_acc += cont_draw
         ret = (gross * ret_pct / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if ret_cap is not None:
+            ret = max(Decimal("0.00"), min(ret, ret_cap - ret_total))
         ret_total += ret
         monthly_draws.append((f"Month {m}", gross - rec - ret + cont_draw))
-    monthly_draws.append((f"Month {dur_m + 1} (Retention Release)", ret_total))
+    released = Decimal("0.00")
+    sched = sorted(release_sched, key=lambda r: r["month_after_completion"])
+    for k, r in enumerate(sched):
+        if k == len(sched) - 1:
+            part = ret_total - released
+        else:
+            part = (ret_total * to_decimal(r["pct"]) / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        released += part
+        monthly_draws.append((f"Month {dur_m + r['month_after_completion']} (Retention Release {r['pct']}%)", part))
 
     for idx_d, (mlbl, mval) in enumerate(monthly_draws, start=2):
         ws_d.append([mlbl, float(mval), "=B2" if idx_d == 2 else f"=C{idx_d-1}+B{idx_d}"])
@@ -126,6 +181,11 @@ def build_capex_model(cfg_path: Path, out_xlsx: Path) -> dict[str, Any]:
         "base_capex": str(base_capex),
         "contingency_reserve": str(cont_amt),
         "total_approved_capex": str(total_capex),
+        "progress_profile_source": profile_source,
+        "retention_held_at_completion": str(ret_total),
+        "retention_limit_amount": None if ret_cap is None else str(ret_cap),
+        "monthly_drawdowns": [{"period": lbl, "amount": str(v)} for lbl, v in monthly_draws],
+        "assumptions_flagged": assumptions,
         "formula_verification": recalc,
     }
 
