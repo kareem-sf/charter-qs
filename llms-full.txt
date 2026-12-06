@@ -1057,8 +1057,10 @@ Extracts exact geometric quantities from CAD drawings (`.dxf` open lines, polyli
 ## Constitutional Gate (Zero Assumptions)
 
 Read `references/qto-reconciliation-rules.md` before interpreting variances:
-1. Confirm the contract measurement basis (`REMEASURED` vs `LUMP_SUM`) and drawing unit scale factor (e.g. `mm` `0.001` vs `m` `1.0`) with the Engineer via a single EITL question if not explicitly stated in the contract.
-2. Never invent layer-to-BOQ mappings; inspect layers/classes via `probe_tender_structure.py` first and confirm ambiguous layer roles with the Engineer.
+1. Confirm the contract measurement basis (`REMEASURED` vs `LUMP_SUM`) with the Engineer via a single EITL question if it is not stated in the contract.
+2. Units are never guessed. DXF quantities are converted to metres from the drawing's own `$INSUNITS`; IFC quantities to SI from the model's own `IfcUnitAssignment`. If the probe reports a unitless drawing or a unit plausibility warning, ask the Engineer and pass the answer as `confirmed_insunits` on that DXF entry. `unit_scale_factor` only converts the measured SI quantity into the BOQ unit (e.g. m3 to tonnes); never use it to fix drawing units.
+3. Every EITL status (`NO_MODEL_SOURCE`, `NOT_MEASURABLE`, `PARTIAL_MODEL_COVERAGE`, `AMBIGUOUS_QUANTITY_SET`, `UNIT_CHECK_REQUIRED`, `POSSIBLE_EXPLODED_BLOCK`, `UNREADABLE_SOURCE`) means the model cannot answer the item yet: ask the Engineer one question at a time; never report it as a variance.
+4. Never invent layer-to-BOQ mappings; inspect layers/classes via `probe_tender_structure.py` first and confirm ambiguous layer roles with the Engineer.
 
 ## Workflow
 
