@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -28,6 +28,7 @@ from typing import Any
 from qs_eitl import NeedsEngineer
 from qs_excel_engine import (
     ParsedBOQRow,
+    document_consistency_checks,
     _number_issue_questions,
     _sheet_semantics_facts,
     parse_number_text,
@@ -84,8 +85,13 @@ class PDFBOQParseResult(list):
         open_questions: list[dict[str, Any]] | None = None,
         fact_ledger: list[dict[str, Any]] | None = None,
         number_anomalies: list[dict[str, Any]] | None = None,
+        anomalies: list[dict[str, Any]] | None = None,
+        text_overlay_findings: list[dict[str, Any]] | None = None,
     ) -> None:
         super().__init__(rows)
+        # Bill-level findings (stated value vs amount, unit families, duplicates) and text overlays on the bill pages.
+        self.anomalies: list[dict[str, Any]] = list(anomalies or [])
+        self.text_overlay_findings: list[dict[str, Any]] = list(text_overlay_findings or [])
         # Facts the extraction could not settle (undeclared currency token, ambiguous decimal mark, unsourced
         # row_semantics fact): NEEDS_ENGINEER-shaped. While any is open the bill is never pricing-ready.
         self.open_questions: list[dict[str, Any]] = list(open_questions or [])
@@ -129,6 +135,8 @@ class PDFBOQParseResult(list):
             "open_questions": self.open_questions,
             "fact_ledger": self.fact_ledger,
             "number_anomalies": self.number_anomalies,
+            "anomalies": self.anomalies,
+            "text_overlay_findings": self.text_overlay_findings,
             "rows": [asdict(r) for r in self],
         }
 
@@ -196,6 +204,9 @@ class PDFTriageResult:
     toc_bookmarks: list[list[Any]]
     pages: list[PageTriageInfo]
     extracted_tables: list[dict[str, Any]]
+    # Text hidden under a later opaque box, text pasted over it, two texts printed at one place (see
+    # `detect_text_overlays`). Every entry is a flag; a different visible value is a DOCUMENT_CONFLICT question.
+    text_overlay_findings: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -348,8 +359,13 @@ def probe_pdf_structure(
     except Exception:
         pass
 
+    try:
+        overlays = detect_text_overlays(pdf_path, vector_pages)
+    except Exception as exc:  # noqa: BLE001 - reported, never silently dropped
+        overlays = [{"type": "OVERLAY_SCAN_FAILED", "detail": str(exc)[:200]}]
     return {
         "pdf_file": pdf_path.name,
+        "text_overlay_findings": overlays,
         "total_pages": total,
         "vector_pages_count": total - len(scanned_pages),
         "scanned_pages_count": len(scanned_pages),
@@ -359,6 +375,171 @@ def probe_pdf_structure(
         "sampled_page_headers": sampled_headers,
         "sampled_tables_preview": table_previews,
     }
+
+
+def _fill_rects(drawing: dict[str, Any]) -> list[Any]:
+    """Rectangles an opaque filled path paints (rectangles and quads only; curves are not boxes)."""
+    if drawing.get("fill") is None or drawing.get("type") not in ("f", "fs"):
+        return []
+    op = drawing.get("fill_opacity")
+    if op is not None and op < 1:
+        return []  # a translucent fill leaves the text under it readable
+    rects = []
+    for it in drawing.get("items") or ():
+        if not it:
+            continue
+        if it[0] == "re":
+            rects.append(it[1])
+        elif it[0] == "qu":
+            rects.append(it[1].rect)
+    if not rects and drawing.get("items") and all(it[0] == "l" for it in drawing["items"]):
+        rects.append(drawing["rect"])  # a box drawn as four lines
+    return rects
+
+
+def _chars_of(span: dict[str, Any]) -> list[tuple[str, float, float, tuple[float, float, float, float]]]:
+    out = []
+    for c in span.get("chars") or ():
+        ch = chr(c[0])
+        bb = c[3]
+        if not ch.strip() or unicodedata.category(ch) in ("Mn", "Me", "Cf"):
+            continue  # spaces and combining marks (Arabic harakat sit on their letter by design)
+        out.append((ch, (bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0, bb))
+    return out
+
+
+def _inside(x: float, y: float, r: Any) -> bool:
+    x0, y0, x1, y1 = (r.x0, r.y0, r.x1, r.y1) if hasattr(r, "x0") else r
+    return x0 <= x <= x1 and y0 <= y <= y1
+
+
+def detect_text_overlays(pdf_path: Path, pages: list[int] | None = None) -> list[dict[str, Any]]:
+    """Find text a later drawing hides, text pasted over it, and two different texts printed at the same place.
+
+    Uses the page's own paint order (content-stream sequence numbers), so the rules are exact and structural:
+      TEXT_COVERED_BY_FILLED_BOX: glyphs whose whole box lies inside an opaque filled box painted AFTER them;
+      OVERLAY_TEXT_REPLACES_COVERED_TEXT: as above, and other glyphs painted after the box sit on it, so the reader
+        sees a different value than the one the file still contains (a white-box edit);
+      OVERLAPPING_TEXT_DIFFERENT_CONTENT: two glyphs of different text objects each centred inside the other's box
+        with different characters (one value typed over another). Re-printing the same glyph (simulated bold) is not
+        reported.
+    Every finding cites the page and both texts; it is never resolved by the engine.
+    """
+    import pymupdf as fitz
+
+    out: list[dict[str, Any]] = []
+    doc = fitz.open(str(pdf_path))
+    try:
+        rng = pages if pages is not None else range(1, len(doc) + 1)
+        for pno in rng:
+            if not (1 <= pno <= len(doc)):
+                continue
+            page = doc[pno - 1]
+            try:
+                spans = page.get_texttrace()
+            except Exception:  # noqa: BLE001 - a page whose text cannot be traced is reported by the triage instead
+                continue
+            if not spans:
+                continue
+            traced = [sp for sp in spans if sp.get("type", 0) != 3]
+            span_chars = [(sp.get("seqno", 0), _chars_of(sp)) for sp in traced]
+            span_boxes = [sp.get("bbox") for sp in traced]
+            try:
+                drawings = page.get_drawings()
+            except Exception:  # noqa: BLE001
+                drawings = []
+            for d in drawings:
+                sq = d.get("seqno")
+                if sq is None:
+                    continue
+                for rect in _fill_rects(d):
+                    # Hidden = the whole glyph box lies inside the opaque box (an underline or a rule through a
+                    # glyph does not hide it).
+                    covered = [(ch, cx, cy) for s_sq, chars in span_chars if s_sq < sq for ch, cx, cy, gb in chars
+                               if _inside(gb[0], gb[1], rect) and _inside(gb[2], gb[3], rect)]
+                    if not covered:
+                        continue
+                    visible = [(ch, cx, cy) for s_sq, chars in span_chars if s_sq > sq for ch, cx, cy, _ in chars
+                               if _inside(cx, cy, rect)]
+                    order = lambda t: (round(t[2], 0), t[1])  # noqa: E731
+                    c_txt = "".join(ch for ch, *_ in sorted(covered, key=order))
+                    v_txt = "".join(ch for ch, *_ in sorted(visible, key=order))
+                    kind = ("OVERLAY_TEXT_REPLACES_COVERED_TEXT" if v_txt and v_txt != c_txt
+                            else "TEXT_COVERED_BY_FILLED_BOX")
+                    out.append({
+                        "page": pno, "type": kind, "covered_text": c_txt, "visible_text": v_txt,
+                        "box": [round(rect.x0, 2), round(rect.y0, 2), round(rect.x1, 2), round(rect.y1, 2)],
+                        "fill": d.get("fill"),
+                        "detail": (f"Page {pno}: '{c_txt}' is painted over by an opaque box"
+                                   + (f" and '{v_txt}' is printed on top of it" if v_txt else "")
+                                   + " (paint order from the page content)."),
+                    })
+            # Two different glyphs at the same place (bucketed by position only to keep the search fast).
+            bucket: dict[tuple[int, int], list[tuple[int, str, float, float, Any]]] = {}
+            for idx, (_sq, chars) in enumerate(span_chars):
+                for ch, cx, cy, bb in chars:
+                    bucket.setdefault((int(cx // 4), int(cy // 4)), []).append((idx, ch, cx, cy, bb))
+            pairs: dict[tuple[int, int], list[tuple[str, str]]] = {}
+            for (bx, by), lst in bucket.items():
+                near = [e for dx in (-1, 0, 1) for dy in (-1, 0, 1) for e in bucket.get((bx + dx, by + dy), [])]
+                for a in lst:
+                    for b in near:
+                        if b[0] <= a[0] or a[1] == b[1]:
+                            continue
+                        if _inside(a[2], a[3], b[4]) and _inside(b[2], b[3], a[4]):
+                            pairs.setdefault((a[0], b[0]), []).append((a[1], b[1]))
+            boxed_visible = {f["visible_text"] for f in out if f["page"] == pno and f["visible_text"]}
+            for (ia, ib), chs in pairs.items():
+                ba, bb_ = span_boxes[ia], span_boxes[ib]
+                if not (ba and bb_ and _inside((ba[0] + ba[2]) / 2, (ba[1] + ba[3]) / 2, bb_)
+                        and _inside((bb_[0] + bb_[2]) / 2, (bb_[1] + bb_[3]) / 2, ba)):
+                    continue  # text running into a neighbouring cell is not two texts printed at one place
+                txt_a = "".join(ch for ch, _, _, _ in span_chars[ia][1])
+                txt_b = "".join(ch for ch, _, _, _ in span_chars[ib][1])
+                if txt_b in boxed_visible or txt_a in boxed_visible:
+                    continue  # the same pasted text is already reported as a box overlay
+                out.append({
+                    "page": pno, "type": "OVERLAPPING_TEXT_DIFFERENT_CONTENT",
+                    "covered_text": txt_a, "visible_text": txt_b, "overlapping_glyphs": len(chs),
+                    "detail": (f"Page {pno}: '{txt_a}' and '{txt_b}' are printed at the same position "
+                               f"({len(chs)} overlapping glyphs with different characters); the later one is read on top."),
+                })
+    finally:
+        doc.close()
+    return out
+
+
+def overlay_conflict_questions(file_name: str, findings: list[dict[str, Any]], rulings: dict[str, Any] | None = None
+                               ) -> list[dict[str, Any]]:
+    """One DOCUMENT_CONFLICT question per overlay that shows a different value than the file contains."""
+    from qs_eitl import Question, _source_problem
+
+    rulings = rulings or {}
+    out: list[dict[str, Any]] = []
+    for n, f in enumerate(findings, start=1):
+        if f["type"] == "TEXT_COVERED_BY_FILLED_BOX":
+            continue
+        fld = f"pdf_overlay[{file_name}:P{f['page']}:{f['covered_text'][:40]}->{f['visible_text'][:40]}]"
+        ruled = rulings.get(fld)
+        if isinstance(ruled, dict) and "value" in ruled and _source_problem(ruled.get("source")) is None:
+            continue
+        loc = f"Page {f['page']}"
+        q = Question(
+            fld,
+            "The PDF contains one value and shows another at the same place: either value may be the issued one.",
+            f"{file_name} {loc}: the visible text '{f['visible_text']}' is printed over '{f['covered_text']}', which is "
+            "still in the file. Which is the issued value (ask the issuer if unsure)?",
+            f"{file_name} {loc}: النص الظاهر '{f['visible_text']}' مطبوع فوق '{f['covered_text']}' الموجود في الملف. "
+            "أي القيمتين هي الصادرة رسمياً؟",
+            [{"value": f["visible_text"], "label": "visible (on top)",
+              "source": {"type": "document", "file": file_name, "locator": f"{loc}, painted on top"}},
+             {"value": f["covered_text"], "label": "covered (in the file underneath)",
+              "source": {"type": "document", "file": file_name, "locator": f"{loc}, painted underneath"}}],
+            "DECISIVE",
+        )
+        out.append({"field": fld, "reason": f"'{fld}' shows a different value than the file contains",
+                    "question": q.as_dict()})
+    return out
 
 
 def fold_arabic_presentation_forms(text: str) -> str:
@@ -467,7 +648,13 @@ def triage_and_extract_pdf(
             plumber_doc.close()
         doc.close()
 
+    vec = [p.page_number for p in pages_info if p.mode == "VECTOR_TEXT"]
+    try:
+        overlays = detect_text_overlays(pdf_path, vec) if vec else []
+    except Exception as exc:  # noqa: BLE001 - reported, never silently dropped
+        overlays = [{"type": "OVERLAY_SCAN_FAILED", "detail": str(exc)[:200]}]
     return PDFTriageResult(
+        text_overlay_findings=overlays,
         file_name=pdf_path.name,
         total_pages=len(pages_info),
         vector_pages_count=sum(1 for p in pages_info if p.mode == "VECTOR_TEXT"),
@@ -1497,11 +1684,23 @@ def parse_pdf_boq_with_schema(
             row_obj.anomalies.append("EMPTY_PDF_DESCRIPTION")
 
     open_questions = list(num_fb.missing) + _number_issue_questions(pdf_path.name, pdf_path.name, number_issues)
+    rulings = pdf_schema.get("engineer_rulings") or {}
+    zones = {r.sheet_name for r in rows_out}
+    zone_cells = {z: {"pdf": True, "currency_tokens": currency_tokens, "decimal_comma_mode": dec_comma_mode,
+                      "ditto_phrases": []} for z in zones}
+    c_anoms, c_questions = document_consistency_checks(pdf_path.name, rows_out, zone_cells, rulings)
+    bill_pages = sorted({p for sec in sections
+                         for p in range(max(1, int(sec.get("start_page", 1))), int(sec.get("end_page", total_p)) + 1)
+                         if p <= total_p})
+    overlays = detect_text_overlays(pdf_path, bill_pages) if bill_pages else []
+    open_questions += c_questions + overlay_conflict_questions(pdf_path.name, overlays, rulings)
     result = PDFBOQParseResult(
         rows_out,
         open_questions=open_questions,
         fact_ledger=num_fb.ledger(),
         number_anomalies=number_anomalies,
+        anomalies=c_anoms,
+        text_overlay_findings=overlays,
         file_name=pdf_path.name,
         unverified_qty_rows=unverified_qty_rows,
         multiline_split_rows_count=multiline_split_rows_count,

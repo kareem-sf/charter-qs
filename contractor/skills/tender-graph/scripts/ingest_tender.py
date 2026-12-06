@@ -39,7 +39,17 @@ from typing import Any
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from qs_excel_engine import parse_boq_with_schema  # noqa: E402
+from openpyxl.utils import get_column_letter  # noqa: E402
+from qs_eitl import _ask_order  # noqa: E402
+from qs_excel_engine import (  # noqa: E402
+    compare_boq_documents,
+    contract_form_conflicts,
+    fact_probe_conflicts,
+    find_contract_form_mentions,
+    materialize_openxml_workbook,
+    parse_boq_with_schema,
+    text_words_figures_conflicts,
+)
 from qs_graph_db import (  # noqa: E402
     GraphEdge,
     GraphNode,
@@ -47,7 +57,7 @@ from qs_graph_db import (  # noqa: E402
     parse_dxf_drawing,
     stream_parse_ifc,
 )
-from qs_pdf_vision import parse_pdf_boq_with_schema, triage_and_extract_pdf  # noqa: E402
+from qs_pdf_vision import overlay_conflict_questions, parse_pdf_boq_with_schema, triage_and_extract_pdf  # noqa: E402
 from qs_qto_engine import (  # noqa: E402
     IFC_ELEMENT_CLASSES,
     IFC_MEASURED_SPATIAL_CLASSES,
@@ -76,6 +86,51 @@ def _dxf_flags(fname: str, nodes: list[GraphNode]) -> list[dict[str, Any]]:
                         "audit_errors": md.get("audit_errors"),
                         "eitl_prompt": f"'{fname}' was read in recover mode; check its quantities or ask for a "
                                        "clean re-export."})
+    return out
+
+
+def _anomaly_flags(fname: str, anomalies: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every parse anomaly surfaces as an EITL flag: one flag per anomaly type, listing every instance with its cell."""
+    by_type: dict[str, list[dict[str, Any]]] = {}
+    for a in anomalies:
+        by_type.setdefault(str(a.get("type") or "ANOMALY"), []).append(a)
+    out = []
+    for t, lst in by_type.items():
+        out.append({
+            "file": fname, "flag": t, "count": len(lst),
+            "instances": [{k: v for k, v in a.items() if k != "type"} for a in lst],
+            "eitl_prompt": str(lst[0].get("detail") or t) + (f" (+{len(lst) - 1} more, all listed)" if len(lst) > 1 else ""),
+        })
+    return out
+
+
+def _excel_cells(wb_schema: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Column of each field per bound bill, so a cross-document finding cites the exact cell."""
+    out: dict[str, dict[str, Any]] = {}
+    for sp in wb_schema.get("sheets") or []:
+        cols = sp.get("columns") or {}
+        out[str(sp.get("sheet_name"))] = {"description": int(cols.get("description_col") or 0),
+                                         "unit": int(cols.get("unit_col") or 0), "qty": int(cols.get("qty_col") or 0),
+                                         "rate": int(cols.get("rate_col") or 0), "amount": int(cols.get("amount_col") or 0),
+                                         "code": int(cols.get("code_col") or 0)}
+    return out
+
+
+def _workbook_texts(fpath: Path) -> list[tuple[str, str, str]]:
+    """Every text cell of a workbook (hidden sheets included) as (file, 'Sheet!A1', text)."""
+    import openpyxl
+
+    out: list[tuple[str, str, str]] = []
+    wb = openpyxl.load_workbook(str(materialize_openxml_workbook(fpath)), read_only=True, data_only=True)
+    try:
+        for ws in wb.worksheets:
+            for row in ws.iter_rows():
+                for c in row:
+                    v = getattr(c, "value", None)
+                    if isinstance(v, str) and v.strip() and getattr(c, "coordinate", None):
+                        out.append((fpath.name, f"{ws.title}!{c.coordinate}", v))
+    finally:
+        wb.close()
     return out
 
 
@@ -155,6 +210,9 @@ def ingest_path(
             "skipped_unchanged_cached_files": skipped_cached,
             "reconciliation_reports": {},
             "eitl_action_flags": [],
+            "eitl_questions": [],
+            "needs_engineer": None,
+            "note": "No file changed since the last ingest; flags and questions of that run still apply.",
             "excluded_paths": excluded_paths,
             "graph_summary": stats,
         }
@@ -168,6 +226,11 @@ def ingest_path(
 
     processed: list[dict[str, Any]] = []
     manual_action_flags: list[dict[str, Any]] = []
+    # Questions the documents raise themselves (number conventions, document conflicts, overlays, unit families).
+    eitl_questions: list[dict[str, Any]] = []
+    rulings: dict[str, Any] = contract.get("engineer_rulings") or {}
+    doc_texts: list[tuple[str, str, str]] = []  # (file, locator, text) for cross-document fact checks
+    boq_docs: list[tuple[str, list[Any], dict[str, dict[str, Any]]]] = []
     reconciliation_reports: dict[str, Any] = {}
     rev_totals = {"files_added": 0, "files_modified": 0, "items_added": 0, "items_modified": 0, "items_deleted": 0, "stale_packages": 0, "ambiguous_matches": 0}
     system_nodes_map: dict[str, GraphNode] = {}
@@ -242,10 +305,25 @@ def ingest_path(
                 )
                 sys.exit(3)
 
-            report = parse_boq_with_schema(fpath, wb_schema)
+            report = parse_boq_with_schema(fpath, {**wb_schema, "engineer_rulings": {
+                **(wb_schema.get("engineer_rulings") or {}), **rulings}})
             reconciliation_reports[fpath.name] = report.reconciliation_diagnostics
+            manual_action_flags.extend(_anomaly_flags(fpath.name, report.formula_anomalies))
+            eitl_questions.extend(report.open_questions)
+            bound = {str(sp.get("sheet_name")) for sp in wb_schema.get("sheets") or []
+                     if str(sp.get("sheet_role", "")).upper() == "BOQ_BILL"}
+            wb_texts = _workbook_texts(fpath)
+            doc_texts.extend(wb_texts)
+            for f_n, loc, txt in wb_texts:
+                if loc.split("!")[0] in bound:
+                    continue
+                wa, wq = text_words_figures_conflicts(f_n, loc, txt, rulings)
+                manual_action_flags.extend(_anomaly_flags(f_n, wa))
+                eitl_questions.extend(wq)
+            boq_docs.append((fpath.name, report.rows, _excel_cells(wb_schema)))
 
             boq_item_nodes: list[GraphNode] = []
+            cells_by_sheet = _excel_cells(wb_schema)
             struct_nodes: list[GraphNode] = []
             edges: list[GraphEdge] = []
             seen_sections: set[str] = set()
@@ -332,7 +410,7 @@ def ingest_path(
                     )
 
                 elif row.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY"):
-                    status = "RFI_CONFLICT" if row.anomalies else "OK"
+                    status = "RFI_CONFLICT" if row.anomalies else "OK"  # every row anomaly also reaches a flag
                     if row.row_kind == "PROVISIONAL_SUM":
                         stage = "PROVISIONAL_SUM"
                     elif row.row_kind == "RATE_ONLY":
@@ -374,6 +452,9 @@ def ingest_path(
                             "formula_str": row.formula_str,
                             "is_hidden_row": row.is_hidden_row,
                             "anomalies": row.anomalies,
+                            # The exact cell of each value, so every later step cites the cell it carries.
+                            "cells": {k: f"{row.sheet_name}!{get_column_letter(c)}{row.row_number}"
+                                      for k, c in (cells_by_sheet.get(row.sheet_name) or {}).items() if c},
                         },
                     )
                     boq_item_nodes.append(bnode)
@@ -518,6 +599,15 @@ def ingest_path(
 
         elif ext == ".pdf":
             pdf_res = triage_and_extract_pdf(fpath, crops_dir=crops_root / fpath.stem, max_scanned_crops=max_scanned_crops, max_chars_per_page=None)
+            manual_action_flags.extend(_anomaly_flags(fpath.name, pdf_res.text_overlay_findings))
+            eitl_questions.extend(overlay_conflict_questions(fpath.name, pdf_res.text_overlay_findings, rulings))
+            for p_pg in pdf_res.pages:
+                if p_pg.mode != "VECTOR_TEXT" or not p_pg.extracted_text:
+                    continue
+                doc_texts.append((fpath.name, f"Page {p_pg.page_number}", p_pg.extracted_text))
+                wa, wq = text_words_figures_conflicts(fpath.name, f"Page {p_pg.page_number}", p_pg.extracted_text, rulings)
+                manual_action_flags.extend(_anomaly_flags(fpath.name, wa))
+                eitl_questions.extend(wq)
             p_nodes: list[GraphNode] = []
             p_edges: list[GraphEdge] = []
             compiled_rules = [
@@ -741,7 +831,27 @@ def ingest_path(
             pdf_boq_diff_stats: dict[str, int] = {}
             pdf_boq_measured_cnt = 0
             if fpath.name in pdf_boq_schemas:
-                pdf_rows = parse_pdf_boq_with_schema(fpath, pdf_boq_schemas[fpath.name])
+                pdf_rows = parse_pdf_boq_with_schema(fpath, {**pdf_boq_schemas[fpath.name], "engineer_rulings": {
+                    **(pdf_boq_schemas[fpath.name].get("engineer_rulings") or {}), **rulings}})
+                manual_action_flags.extend(_anomaly_flags(fpath.name, pdf_rows.anomalies))
+                manual_action_flags.extend(_anomaly_flags(fpath.name, pdf_rows.number_anomalies))
+                if pdf_rows.unverified_qty_rows:
+                    manual_action_flags.append({
+                        "file": fpath.name, "flag": "PDF_QUANTITY_NOT_VERIFIED", "count": len(pdf_rows.unverified_qty_rows),
+                        "instances": pdf_rows.unverified_qty_rows,
+                        "eitl_prompt": f"{len(pdf_rows.unverified_qty_rows)} PDF bill quantities could not be read one "
+                                       "way; read them from the page image before pricing (all listed)."})
+                if pdf_rows.no_actionable_rows:
+                    manual_action_flags.append({
+                        "file": fpath.name, "flag": "PDF_BILL_NO_ACTIONABLE_ROWS", "count": 1,
+                        "eitl_prompt": "The PDF bill schema produced no priceable row; check the schema against the probe."})
+                row_anoms = [{"type": a.split(":")[0], "sheet": r.sheet_name, "row": r.row_number,
+                              "detail": f"{r.master_boq_id} ({r.item_code}) {r.raw_description[:60]!r}: {a}"}
+                             for r in pdf_rows for a in r.anomalies
+                             if a.split(":")[0] not in ("UNVERIFIED_PDF_QTY", "UNREADABLE_PDF_QTY", "MULTILINE_CELL_UNVERIFIED")]
+                manual_action_flags.extend(_anomaly_flags(fpath.name, row_anoms))
+                eitl_questions.extend(pdf_rows.open_questions)
+                boq_docs.append((fpath.name, list(pdf_rows), {z: {"pdf": True} for z in {r.sheet_name for r in pdf_rows}}))
                 pdf_boq_nodes: list[GraphNode] = []
                 seen_p_secs: set[str] = set()
                 seq_p_lkey: Counter[str] = Counter()
@@ -795,7 +905,7 @@ def ingest_path(
                                 unit_rate=row.rate,
                                 total_amount=row.amount,
                                 confidence_mode="EXTRACTED_CODE",
-                                status_flag="OK",
+                                status_flag="RFI_CONFLICT" if row.anomalies else "OK",
                                 source_file=fpath.name,
                                 source_locator=pno_loc,
                                 metadata={
@@ -806,7 +916,7 @@ def ingest_path(
                                     "parent_heading": row.parent_heading,
                                     "preamble": row.preamble_context,
                                     "formula_str": "",
-                                    "anomalies": [],
+                                    "anomalies": list(row.anomalies),
                                 },
                             )
                         )
@@ -1001,6 +1111,17 @@ def ingest_path(
             wdoc = docx.Document(str(fpath))
             paras = [p.text.strip() for p in wdoc.paragraphs if p.text.strip()]
             full_txt = "\n\n".join(paras)  # FULL UNTRUNCATED DOCX TEXT!
+            d_texts = [(fpath.name, f"Paragraph {i}", t) for i, t in enumerate(paras, start=1)]
+            for t_i, tbl in enumerate(wdoc.tables, start=1):
+                for r_i, trow in enumerate(tbl.rows, start=1):
+                    cells_txt = " | ".join(dict.fromkeys(c.text.strip() for c in trow.cells if c.text.strip()))
+                    if cells_txt:
+                        d_texts.append((fpath.name, f"Table {t_i} row {r_i}", cells_txt))
+            doc_texts.extend(d_texts)
+            for f_n, loc, txt in d_texts:
+                wa, wq = text_words_figures_conflicts(f_n, loc, txt, rulings)
+                manual_action_flags.extend(_anomaly_flags(f_n, wa))
+                eitl_questions.extend(wq)
             cid = f"CLAUSE:{fpath.stem}"
             db.upsert_nodes(
                 [
@@ -1032,6 +1153,34 @@ def ingest_path(
         stale_packages=rev_totals["stale_packages"],
     )
 
+    # Cross-document facts: conditions of contract, Agent-declared fact probes, and every pair of bills.
+    form_mentions = [{**m, "file": f_n, "locator": loc} for f_n, loc, txt in doc_texts
+                     for m in find_contract_form_mentions(txt)]
+    xa, xq = contract_form_conflicts(form_mentions, rulings)
+    pa, pq = fact_probe_conflicts(contract.get("fact_probes") or [], doc_texts, rulings)
+    manual_action_flags.extend(_anomaly_flags("(tender documents)", xa + pa))
+    eitl_questions.extend(xq + pq)
+    for i_a in range(len(boq_docs)):
+        for i_b in range(i_a + 1, len(boq_docs)):
+            fa, ra, ca = boq_docs[i_a]
+            fb_name, rb, cb = boq_docs[i_b]
+            rel = "supersedes" if supersedes_map.get(fa) == fb_name or supersedes_map.get(fb_name) == fa else "same_tender"
+            ba, bq = compare_boq_documents(fa, ra, ca, fb_name, rb, cb, relation=rel, rulings=rulings)
+            manual_action_flags.extend(_anomaly_flags(f"{fa} | {fb_name}", ba))
+            eitl_questions.extend(bq)
+    seen_q: set[str] = set()
+    conflict_rank = {id(q): i for i, q in enumerate(_ask_order(eitl_questions))}
+    first_non_conflict = _ask_order(eitl_questions)
+    is_conflict = {id(q) for q in first_non_conflict
+                   if len({str(o.get("value")) for o in (q["question"].get("options") or [])
+                           if isinstance(o, dict) and (o.get("source") or {}).get("type") == "document"}) >= 2}
+    impact_rank = {"DECISIVE": 0, "MATERIAL": 1, "PRESENTATION": 2}
+    # Document conflicts first (qs_eitl rule); within each group the decisive questions before material ones.
+    eitl_questions = sorted(eitl_questions, key=lambda q: (0 if id(q) in is_conflict else 1,
+                                                          impact_rank.get(q["question"].get("impact"), 1),
+                                                          conflict_rank[id(q)]))
+    eitl_questions = [q for q in eitl_questions if not (q["field"] in seen_q or seen_q.add(q["field"]))]
+
     linker_report = _apply_cross_document_intelligence(db, cross_ref_rules, explicit_edges_cfg,
                                                        contract.get("candidate_linker"))
     stats = db.summary_stats()
@@ -1047,6 +1196,10 @@ def ingest_path(
         "skipped_unchanged_cached_files": skipped_cached,
         "reconciliation_reports": reconciliation_reports,
         "eitl_action_flags": manual_action_flags,
+        "eitl_questions": eitl_questions,
+        # The one question to ask first (document conflicts, then decisive facts); the graph is built either way.
+        "needs_engineer": {"ask_now": eitl_questions[0]["question"], "missing_count": len(eitl_questions)}
+        if eitl_questions else None,
         "excluded_paths": excluded_paths,
         "candidate_linker": linker_report,
         "graph_summary": stats,

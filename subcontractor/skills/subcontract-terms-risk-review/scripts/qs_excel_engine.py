@@ -39,7 +39,7 @@ import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import column_index_from_string, get_column_letter
 
-from qs_eitl import FactBook, NeedsEngineer, Question
+from qs_eitl import EXIT_NEEDS_ENGINEER, FactBook, NeedsEngineer, Question, _ask_order, _source_problem
 
 # ECMA-376 / ISO-29500 standard spreadsheet formula error literals (file-format specification, not domain language)
 EXCEL_ERROR_TOKENS = ("#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "Err:")
@@ -301,6 +301,327 @@ def to_decimal(
 ) -> Decimal | None:
     """Exact Decimal of a cell value, or None. See `parse_number_text`: no undeclared currency, no separator guess."""
     return parse_number_text(val, null_tokens, decimal_comma_mode, currency_tokens)[0]
+
+
+def emit_needs_engineer_with(err: NeedsEngineer, *, language: str | None = None, **result: Any) -> None:
+    """The NEEDS_ENGINEER envelope (same shape and order as `qs_eitl.emit_needs_engineer`) plus the engine's own
+    result, for engines that finished their analysis and still need a decision (a failed verification, a document
+    conflict). Prints UTF-8 JSON and exits 3."""
+    import json
+    import sys
+
+    ordered = _ask_order(err.missing)
+    envelope = {
+        "status": "NEEDS_ENGINEER",
+        "exit_code": EXIT_NEEDS_ENGINEER,
+        "rule": "No default, no guess, no probability: every fact is cited from the documents or confirmed by the Engineer.",
+        "instruction_to_agent": (
+            "First search the tender documents for each missing fact and cite it. Only if it is not written there, "
+            "ask the Engineer ask_now (one question, in their language, options only from the documents), "
+            "record the answer as an engineer-sourced fact, and re-run."
+        ),
+        "language": language,
+        "missing_count": len(err.missing),
+        "ask_now": ordered[0]["question"] if ordered else None,
+        "missing": ordered,
+        **result,
+    }
+    text = json.dumps(envelope, ensure_ascii=False, indent=2, default=str)
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is None:
+        print(text)
+    else:
+        sys.stdout.flush()
+        buffer.write((text + "\n").encode("utf-8"))
+        buffer.flush()
+    sys.exit(EXIT_NEEDS_ENGINEER)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Stated values: an amount written in words or in figures inside a description, a bid form or a letter.
+# The lexicons below are DEFINITIONS (how English / Arabic write numbers; ISO-4217 codes and currency symbols), not
+# project assumptions. They only find a value a document states so it can be compared EXACTLY with another value the
+# same documents state; a difference is never resolved by the engine: it becomes a DOCUMENT_CONFLICT question.
+# ---------------------------------------------------------------------------------------------------------------------
+_EN_SMALL = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fourty": 40,
+    "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}
+_EN_SCALE = {"hundred": 100, "hundreds": 100, "thousand": 1000, "thousands": 1000, "lakh": 100000, "lakhs": 100000,
+             "lac": 100000, "lacs": 100000, "crore": 10000000, "crores": 10000000, "million": 10**6, "millions": 10**6,
+             "billion": 10**9, "billions": 10**9}
+_EN_FILLER = {"and"}
+
+
+def _ar_norm(tok: str) -> str:
+    """Normalise one Arabic word for lexicon lookup: no diacritics/tatweel, one alef, final yaa/taa unified."""
+    t = re.sub(r"[ً-ْـ]", "", tok)
+    t = t.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ى", "ي").replace("ة", "ه")
+    return t
+
+
+_AR_UNITS_RAW = {
+    "صفر": 0, "واحد": 1, "واحده": 1, "احد": 1, "اثنان": 2, "اثنين": 2, "اثنتان": 2, "اثنتين": 2, "اثنا": 2, "اثني": 2,
+    "ثلاثه": 3, "ثلاث": 3, "اربعه": 4, "اربع": 4, "خمسه": 5, "خمس": 5, "سته": 6, "ست": 6, "سبعه": 7, "سبع": 7,
+    "ثمانيه": 8, "ثماني": 8, "ثمان": 8, "تسعه": 9, "تسع": 9, "عشره": 10, "عشر": 10,
+    "عشرون": 20, "عشرين": 20, "ثلاثون": 30, "ثلاثين": 30, "اربعون": 40, "اربعين": 40, "خمسون": 50, "خمسين": 50,
+    "ستون": 60, "ستين": 60, "سبعون": 70, "سبعين": 70, "ثمانون": 80, "ثمانين": 80, "تسعون": 90, "تسعين": 90,
+    "مائه": 100, "مئه": 100, "مائتان": 200, "مائتين": 200, "مئتان": 200, "مئتين": 200,
+    "ثلاثمائه": 300, "ثلاثمئه": 300, "اربعمائه": 400, "اربعمئه": 400, "خمسمائه": 500, "خمسمئه": 500,
+    "ستمائه": 600, "ستمئه": 600, "سبعمائه": 700, "سبعمئه": 700, "ثمانمائه": 800, "ثمانمئه": 800,
+    "تسعمائه": 900, "تسعمئه": 900,
+}
+_AR_SCALE_RAW = {"الف": 1000, "الفا": 1000, "آلاف": 1000, "الاف": 1000, "الفان": 2000, "الفين": 2000,
+                 "مليون": 10**6, "مليونا": 10**6, "ملايين": 10**6, "مليونان": 2 * 10**6, "مليونين": 2 * 10**6,
+                 "مليار": 10**9, "مليارا": 10**9, "مليارات": 10**9}
+_AR_UNITS = {_ar_norm(k): v for k, v in _AR_UNITS_RAW.items()}
+_AR_SCALE = {_ar_norm(k): v for k, v in _AR_SCALE_RAW.items()}
+# Scales that already carry their own multiplier ("ألفان" = 2000) are not multiplied by a preceding unit.
+_AR_SELF_COUNTED = {_ar_norm(k) for k in ("الفان", "الفين", "مليونان", "مليونين")}
+
+# ISO-4217 alphabetic codes and printed currency symbols / names (definitional). Used only to recognise that a figure
+# printed in a description is a money amount; a token declared in the schema contract is always recognised too.
+_ISO4217 = set(
+    "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF "
+    "CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG "
+    "HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA "
+    "MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD "
+    "RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD "
+    "UYU UZS VES VND VUV WST XAF XCD XOF XPF YER ZAR ZMW ZWL".split()
+)
+_CURRENCY_SYMBOLS = ("US$", "$", "€", "£", "¥", "₹", "₦", "₱", "₩", "₪", "₺", "₫", "₨", "﷼", "R", "Rs", "Rs.", "KSh",
+                     "KShs", "Ksh", "Kshs", "N", "E£", "LE", "SR", "QR", "AED", "Dhs", "RM", "S$", "A$", "C$", "R$")
+_CURRENCY_WORDS = {
+    "dollar", "dollars", "rand", "rands", "pound", "pounds", "euro", "euros", "shilling", "shillings", "riyal",
+    "riyals", "rial", "rials", "dirham", "dirhams", "dinar", "dinars", "rupee", "rupees", "naira", "cedi", "cedis",
+    "kwacha", "pula", "birr", "franc", "francs", "lira", "liras", "pesos", "peso", "yen", "yuan", "ringgit",
+}
+_AR_CURRENCY_WORDS = {_ar_norm(w) for w in ("ريال", "ريالا", "ريالات", "دينار", "دينارا", "دنانير", "درهم", "درهما",
+                                             "دراهم", "جنيه", "جنيها", "جنيهات", "ليره", "ليرة", "ليرات", "دولار",
+                                             "دولارا", "دولارات", "يورو", "روبيه")}
+_WORD_TOKEN_RE = re.compile(r"[A-Za-z]+|[؀-ۿ]+")
+_FIGURE_RE = re.compile(r"(?<![\d.,])\(?\s*(\d{1,3}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?|\d{1,3}(?:[ ,.\u00A0\u202F]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*\)?(?![\w])")
+
+
+def _words_spans(text: str) -> list[dict[str, Any]]:
+    """Maximal runs of English / Arabic number words that contain a scale word (hundred, thousand, ألف ...).
+
+    A run without a scale word ("two coats", "three layers") is not reported: only an amount written out in full is.
+    Returns [{value, text, start, end}] with the exact integer value of the words.
+    """
+    toks = [(m.group(0), m.start(), m.end()) for m in _WORD_TOKEN_RE.finditer(text)]
+    spans: list[dict[str, Any]] = []
+    i = 0
+    while i < len(toks):
+        run: list[tuple[str, int, int, str, int, str]] = []  # (raw, s, e, kind, value, lang)
+        j = i
+        while j < len(toks):
+            raw, s, e = toks[j]
+            # The gap to the previous word must be blank, a hyphen or a comma (one written-out number).
+            if run and re.search(r"[^\s\-,،]", text[run[-1][2]:s]):
+                break
+            low = raw.lower()
+            if low in _EN_SMALL:
+                run.append((raw, s, e, "unit", _EN_SMALL[low], "en"))
+            elif low in _EN_SCALE:
+                run.append((raw, s, e, "scale", _EN_SCALE[low], "en"))
+            elif low in _EN_FILLER and run and run[-1][5] == "en":
+                run.append((raw, s, e, "filler", 0, "en"))
+            else:
+                n = _ar_norm(raw)
+                base = n[1:] if n.startswith("و") and len(n) > 2 and (n[1:] in _AR_UNITS or n[1:] in _AR_SCALE) else n
+                if base in _AR_UNITS:
+                    run.append((raw, s, e, "unit", _AR_UNITS[base], "ar"))
+                elif base in _AR_SCALE:
+                    run.append((raw, s, e, "scale", _AR_SCALE[base], "ar:self" if base in _AR_SELF_COUNTED else "ar"))
+                else:
+                    break
+            j += 1
+        while run and run[-1][3] == "filler":
+            run.pop()
+        # A written-out amount starts with a number word ("Fifty thousand"); an English scale word on its own or right
+        # after digits ("50 million", "30M") is a figure with a word scale, not an amount in words.
+        if run and run[0][5] == "en" and run[0][3] == "scale":
+            run = []
+        if run and re.search(r"\d[\d.,]*\s*$", text[max(0, run[0][1] - 12):run[0][1]]):
+            run = []
+        if run and any(r[3] == "scale" for r in run):
+            total = 0
+            current = 0
+            for raw, _s, _e, kind, val, lang in run:
+                if kind == "unit":
+                    current += val
+                elif kind == "scale":
+                    if val == 100:
+                        current = (current or 1) * 100
+                    elif lang == "ar:self":
+                        total += current + val
+                        current = 0
+                    else:
+                        total += (current or 1) * val
+                        current = 0
+            value = total + current
+            spans.append({"value": Decimal(value), "text": text[run[0][1]:run[-1][2]], "start": run[0][1],
+                          "end": run[-1][2]})
+            i = j
+        else:
+            i = max(j, i + 1)
+    return spans
+
+
+def _money_marked(text: str, start: int, end: int, tokens: tuple[str, ...]) -> bool:
+    """True when a figure is printed beside a currency code, symbol or name (or a token declared for this bill)."""
+    before = text[max(0, start - 14):start].rstrip()
+    after = text[end:end + 14].lstrip()
+    m_b = re.search(r"([^\s\d(]+)\s*\(?$", before)
+    m_a = re.match(r"\)?\s*([^\s\d)]+)", after)
+    cands = []
+    if m_b:
+        cands.append(m_b.group(1).strip(".:"))
+    if m_a:
+        cands.append(m_a.group(1).strip(".,;:"))
+    for c in cands:
+        if not c:
+            continue
+        if c in tokens or c.upper() in _ISO4217 or c in _CURRENCY_SYMBOLS or c.lower() in _CURRENCY_WORDS \
+                or _ar_norm(c) in _AR_CURRENCY_WORDS:
+            return True
+        if any(c.endswith(sym) or c.startswith(sym) for sym in ("$", "€", "£", "₹", "₦", "﷼")):
+            return True
+    return False
+
+
+def extract_stated_values(text: str, currency_tokens: Any = None, decimal_comma_mode: str = "auto") -> list[dict[str, Any]]:
+    """Every amount a text states: written-out numbers with a scale word, and figures printed beside a currency.
+
+    Returns [{kind: WORDS|FIGURES, value: Decimal, text, start, end}]. A figure whose decimal mark is ambiguous is
+    not read (it is never guessed); a figure printed in brackets right after a written-out amount is always read,
+    because that pairing is how an amount is stated "in words and figures".
+    """
+    if not text:
+        return []
+    tokens = _norm_currency_tokens(currency_tokens)
+    clean = _INVISIBLE_BIDI_RE.sub(" ", str(text)).translate(_ARABIC_DIGITS_MAP)
+    out: list[dict[str, Any]] = []
+    words = []
+    for w in _words_spans(clean):
+        prev = words[-1] if words else None
+        if prev is not None and prev.get("minor") is not None and prev["minor"] == w["value"] \
+                and 0 <= w["start"] - prev["end"] <= 80:
+            continue  # "... dinars and five hundred fils": the minor units belong to the amount before them
+        w["minor"] = _minor_units_after(clean, w["end"])
+        words.append(w)
+    for w in words:
+        out.append({"kind": "WORDS", **w})
+    for m in _FIGURE_RE.finditer(clean):
+        raw = m.group(1)
+        s, e = m.start(1), m.end(1)
+        paired = any(0 <= s - w["end"] <= 40 and "(" in clean[w["end"]:s] and not re.search(r"[\d]", clean[w["end"]:s])
+                     for w in words) or any(0 <= w["start"] - e <= 40 and "(" in clean[e:w["start"]] for w in words)
+        if not paired and not _money_marked(clean, s, e, tokens):
+            continue
+        readings = _figure_readings(re.sub(r"[\u00A0\u202F]", " ", raw), decimal_comma_mode)
+        if not readings:
+            continue
+        out.append({"kind": "FIGURES", "value": readings[0] if len(readings) == 1 else None, "readings": readings,
+                    "text": raw, "start": s, "end": e, "paired_with_words": paired})
+    out.sort(key=lambda d: d["start"])
+    return out
+
+
+def _figure_readings(raw: str, decimal_comma_mode: str) -> list[Decimal]:
+    """The value(s) a printed figure can have. Under an undeclared convention "50,000" has two readings (50000 and
+    50.000); both are kept so a comparison flags only a disagreement that holds under every reading."""
+    val, issue, _ = parse_number_text(raw, None, decimal_comma_mode, ())
+    if val is not None:
+        return [val]
+    if issue == "AMBIGUOUS_DECIMAL_SEPARATOR":
+        out = []
+        for mode in ("false", "true"):
+            v, _i, _t = parse_number_text(raw, None, mode, ())
+            if v is not None and v not in out:
+                out.append(v)
+        return out
+    return []
+
+
+def words_vs_figures_pairs(text: str, currency_tokens: Any = None, decimal_comma_mode: str = "auto") -> list[dict[str, Any]]:
+    """Amounts stated twice in one place ("Fifty thousand (50,000)", "50,000 (خمسون ألف)"): each pair and whether
+    its two readings agree. Pairing is structural: a figure in brackets beside the written-out amount."""
+    vals = extract_stated_values(text, currency_tokens, decimal_comma_mode)
+    words = [v for v in vals if v["kind"] == "WORDS"]
+    figs = [v for v in vals if v["kind"] == "FIGURES" and v.get("paired_with_words")]
+    pairs: list[dict[str, Any]] = []
+    used: set[int] = set()
+    for w in words:
+        best = None
+        for k, f in enumerate(figs):
+            if k in used:
+                continue
+            gap = f["start"] - w["end"] if f["start"] >= w["end"] else w["start"] - f["end"]
+            if gap < 0 or gap > 40:
+                continue
+            if best is None or gap < best[0]:
+                best = (gap, k, f)
+        if best is None:
+            continue
+        used.add(best[1])
+        f = best[2]
+        pairs.append({"words_text": w["text"], "words_value": w["value"], "figures_text": f["text"],
+                      "figures_value": f["value"] if f["value"] is not None else f["readings"],
+                      "agree": any(_amounts_agree(w["value"], r, w.get("minor")) for r in f["readings"]),
+                      "words_start": w["start"], "figures_start": f["start"]})
+    return pairs
+
+
+_MINOR_LEAD_RE = re.compile(r"^\s*(?:[A-Za-z\u0600-\u06FF.]+\s+)?(?:and\b|&|و)\s*")
+
+
+def _minor_units_after(text: str, end: int) -> Decimal | None:
+    """The minor-unit count written right after a written-out amount ("... dollars and fifty cents" -> 50,
+    "... dinars and five hundred fils" -> 500). It must be followed by a word (the minor unit's name)."""
+    tail = text[end:end + 80]
+    m = _MINOR_LEAD_RE.match(tail)
+    if not m:
+        return None
+    rest = tail[m.end():]
+    spans = _words_spans(rest)
+    if spans and spans[0]["start"] == 0:
+        after = rest[spans[0]["end"]:]
+        return spans[0]["value"] if re.match(r"\s+[A-Za-z\u0600-\u06FF]", after) else None
+    dm = re.match(r"(\d{1,3})\s+[A-Za-z\u0600-\u06FF]", rest)
+    if dm:
+        return Decimal(dm.group(1))
+    total = 0
+    pos = 0
+    for tm in re.finditer(r"[A-Za-z\u0600-\u06FF]+", rest):
+        if rest[pos:tm.start()].strip(" -"):
+            break
+        low = tm.group(0).lower()
+        n = _ar_norm(tm.group(0))
+        n = n[1:] if n.startswith("و") and n[1:] in _AR_UNITS else n
+        if low in _EN_SMALL:
+            total += _EN_SMALL[low]
+        elif n in _AR_UNITS and _AR_UNITS[n] < 100:
+            total += _AR_UNITS[n]
+        elif low in _EN_FILLER:
+            pass
+        else:
+            return Decimal(total) if total and pos > 0 else None
+        pos = tm.end()
+    return None
+
+
+def _amounts_agree(words_value: Decimal, other: Decimal, minor: Decimal | None = None) -> bool:
+    """Exact equality. Written-out words state whole units plus, when written, a count of minor units (cents = 1/100,
+    fils / millimes = 1/1000 by definition of those denominations): 50,000.00 equals "fifty thousand" exactly."""
+    if minor is None:
+        return words_value == other
+    whole = Decimal(int(other))
+    frac = other - whole
+    return whole == words_value and (frac == minor / 100 or frac == minor / 1000)
 
 
 @dataclass
@@ -961,8 +1282,9 @@ def _decimals_of(d: Decimal) -> int:
     return -exp if isinstance(exp, int) and exp < 0 else 0
 
 
-def _q(field_name: str, why: str, en: str, ar: str, options: list[dict[str, Any]] | None = None) -> Question:
-    return Question(field_name, why, en, ar, list(options or []))
+def _q(field_name: str, why: str, en: str, ar: str, options: list[dict[str, Any]] | None = None,
+       impact: str = "MATERIAL") -> Question:
+    return Question(field_name, why, en, ar, list(options or []), impact)
 
 
 def _open_question(q: Question, reason: str) -> dict[str, Any]:
@@ -993,6 +1315,7 @@ def _sheet_semantics_facts(sheet_name: str, sem: dict[str, Any]) -> tuple[dict[s
                 f"ما رموز العملة المطبوعة في خانات المبالغ في '{sheet_name}'؟",
             ),
             kind="text",
+            impact="MATERIAL",
         )
         if val is not None:
             toks = [val] if isinstance(val, str) else list(val) if isinstance(val, (list, tuple)) else None
@@ -1017,6 +1340,7 @@ def _sheet_semantics_facts(sheet_name: str, sem: dict[str, Any]) -> tuple[dict[s
             ),
             kind="enum",
             choices=["true", "false"],
+            impact="DECISIVE",
         )
         if val is not None:
             out["decimal_comma_mode"] = val
@@ -1030,6 +1354,7 @@ def _sheet_semantics_facts(sheet_name: str, sem: dict[str, Any]) -> tuple[dict[s
                 f"إلى كم منزلة عشرية تُقرّب المبالغ في '{sheet_name}'؟",
             ),
             kind="int",
+            impact="PRESENTATION",
         )
         mode = fb.get(
             "amount_rounding_mode",
@@ -1041,6 +1366,7 @@ def _sheet_semantics_facts(sheet_name: str, sem: dict[str, Any]) -> tuple[dict[s
             ),
             kind="enum",
             choices=list(ROUNDING_MODE_CHOICES),
+            impact="PRESENTATION",
         )
         if dec is not None and mode is not None:
             out["amount_rounding"] = (int(dec), _ROUNDING_MODES[mode])
@@ -1056,6 +1382,7 @@ def _sheet_semantics_facts(sheet_name: str, sem: dict[str, Any]) -> tuple[dict[s
             ),
             kind="enum",
             choices=["qty_x_rate", "qty_x_rate_div_100"],
+            impact="DECISIVE",
         )
     return out, fb
 
@@ -1147,6 +1474,8 @@ def parse_boq_with_schema(
     reconciliation_diagnostics: list[dict[str, Any]] = []
     open_questions: list[dict[str, Any]] = []
     fact_ledger: list[dict[str, Any]] = []
+    # Per bound bill: the column of each field (so every finding cites the exact cell) and its number conventions.
+    sheet_cells: dict[str, dict[str, Any]] = {}
 
     for sheet_idx, sheet_name in enumerate(wb_f.sheetnames, start=1):
         ws_f = wb_f[sheet_name]
@@ -1272,6 +1601,9 @@ def parse_boq_with_schema(
             return d
         null_tokens = {str(t).strip().lower() for t in (sem.get("null_tokens") or []) if str(t).strip()}
         rate_only_tokens = {str(t).strip().lower() for t in (sem.get("rate_only_tokens") or []) if str(t).strip()}
+        # Quantity-cell tokens the document uses for a single lump-sum line (e.g. "Item", "Sum", "L.S."): the line is
+        # priced by its amount, not extended as qty x rate. Declared from the document; none is assumed.
+        lump_qty_tokens = {str(t).strip().lower() for t in (sem.get("lump_sum_qty_tokens") or []) if str(t).strip()}
         rate_only_phrases = [str(t).strip().lower() for t in (sem.get("rate_only_phrases") or []) if str(t).strip()]
         skip_unit_tokens = {str(t).strip().upper() for t in (sem.get("skip_unit_tokens") or []) if str(t).strip()}
         preamble_unit_tokens = {str(t).strip().upper() for t in (sem.get("preamble_unit_tokens") or []) if str(t).strip()}
@@ -1354,6 +1686,12 @@ def parse_boq_with_schema(
                         )
                     )
 
+        sheet_cells[sheet_name] = {
+            "code": code_c, "description": desc_c, "unit": unit_c, "qty": qty_c, "rate": rate_c, "amount": amt_c,
+            "currency_tokens": currency_tokens, "decimal_comma_mode": dec_comma_mode,
+            "ditto_phrases": [str(t).strip().lower() for t in (sem.get("ditto_phrases") or []) if str(t).strip()],
+        }
+        non_item_amounts: list[dict[str, Any]] = []
         sheet_measured_cnt = 0
         sheet_ro_cnt = 0
         sheet_ps_cnt = 0
@@ -1449,7 +1787,8 @@ def parse_boq_with_schema(
             rate_raw_s = str(rate_val or "").strip().lower()
             unit_low = unit_str.lower()
 
-            eff_nulls = null_tokens | rate_only_tokens
+            eff_nulls = null_tokens | rate_only_tokens | lump_qty_tokens
+            is_lump = bool(qty_raw_s) and qty_raw_s in lump_qty_tokens
             n_issues_before_qty = len(number_issues)
             qty_dec = _num(qty_val, qty_c, eff_nulls, r, money=False) if qty_c else None
             qty_unreadable = len(number_issues) > n_issues_before_qty
@@ -1494,6 +1833,7 @@ def parse_boq_with_schema(
                 and not qty_has_formula
                 and qty_raw_s not in eff_nulls
                 and not is_explicit_ro
+                and not is_lump
                 and not qty_unreadable
                 and not any(tok in qty_val for tok in EXCEL_ERROR_TOKENS)
             )
@@ -1571,8 +1911,26 @@ def parse_boq_with_schema(
                 parent_crumb = section_heading
             elif (
                 qty_dec is None and not qty_has_formula and not qty_unreadable and not unit_str and not default_unit
-                and not is_explicit_ro
+                and not is_explicit_ro and not is_lump
             ):
+                if amt_dec is not None and amt_dec != Decimal("0"):
+                    # A priced amount on a line read as narrative/heading never disappears from the reconciliation.
+                    non_item_amounts.append({"row": r, "cell": f"{get_column_letter(amt_c)}{r}", "value": str(amt_dec),
+                                             "text": desc_str[:80]})
+                    row_anomalies.append("AMOUNT_ON_NON_ITEM_ROW")
+                    anomalies.append(
+                        {
+                            "sheet": sheet_name,
+                            "row": r,
+                            "cell": f"{get_column_letter(amt_c)}{r}",
+                            "type": "AMOUNT_ON_NON_ITEM_ROW",
+                            "detail": (
+                                f"Row {r} ({desc_str[:60]!r}) has no quantity or unit, so it is read as narrative, but "
+                                f"{sheet_name}!{get_column_letter(amt_c)}{r} holds {amt_dec}. Declare the quantity token "
+                                "or confirm the line's role before the bill total is relied on."
+                            ),
+                        }
+                    )
                 last_clause_text = desc_str
                 cased_chars = [ch for ch in desc_str if ch.isalpha() and (ch.isupper() or ch.islower())]
                 is_caps_banner = bool(cased_chars) and (sum(1 for ch in cased_chars if ch.isupper()) / len(cased_chars) >= 0.78)
@@ -1661,10 +2019,33 @@ def parse_boq_with_schema(
                                 ),
                             }
                         )
+                elif is_lump:
+                    # Declared lump-sum quantity token: priced by its amount; never extended or given a quantity.
+                    row_kind = "MEASURED_ITEM"
+                    sheet_measured_cnt += 1
+                    row_anomalies.append("LUMP_SUM_ITEM")
+                    if amt_dec is not None:
+                        sheet_computed_sum += amt_dec
+                    if amt_dec is not None and rate_dec is not None and rate_dec != Decimal("0") and rate_dec != amt_dec:
+                        row_anomalies.append(f"LUMP_SUM_RATE_AMOUNT_DIFFER:{rate_dec}!={amt_dec}")
+                        anomalies.append(
+                            {
+                                "sheet": sheet_name,
+                                "row": r,
+                                "type": "LUMP_SUM_RATE_AMOUNT_DIFFER",
+                                "detail": (
+                                    f"Lump-sum line {code_str or r} ({qty_val!r}): rate {rate_dec} and amount {amt_dec} "
+                                    "differ; a lump sum states one price."
+                                ),
+                            }
+                        )
                 elif is_explicit_ro:
                     row_kind = "RATE_ONLY"
                     sheet_ro_cnt += 1
                     row_anomalies.append("ZERO_OR_RATE_ONLY_QTY")
+                    if amt_dec is not None:
+                        # A printed amount on a rate-only line is part of the bill total the subtotal adds up.
+                        sheet_computed_sum += amt_dec
                 elif qty_dec is None and qty_unreadable and not qty_has_formula:
                     # A quantity printed as text that cannot be read one way (undeclared token / ambiguous decimal
                     # mark) stays a measured item with NO quantity until the Engineer or the document settles it.
@@ -1694,6 +2075,8 @@ def parse_boq_with_schema(
                     row_kind = "RATE_ONLY"
                     sheet_ro_cnt += 1
                     row_anomalies.append("ZERO_OR_RATE_ONLY_QTY")
+                    if amt_dec is not None:
+                        sheet_computed_sum += amt_dec
                 else:
                     row_kind = "MEASURED_ITEM"
                     sheet_measured_cnt += 1
@@ -1842,10 +2225,17 @@ def parse_boq_with_schema(
         # Exact sums (no quantize, no tolerance): a subtotal reconciles only if it equals the sum of the items at the
         # spreadsheet's own stored precision.
         q_sum = _clean_sum(sheet_computed_sum)
+        non_item_sum = sum((Decimal(x["value"]) for x in non_item_amounts), Decimal("0"))
         rec_status = "UNPRICED_TENDER_BOQ" if q_sum == Decimal("0") else "PRICED_COMPUTED"
         if detected_subtotals and q_sum != Decimal("0"):
             last_sub = Decimal(detected_subtotals[-1]["value"])
-            rec_status = "RECONCILED_EXACT" if _same_sheet_number(q_sum, last_sub) else f"DELTA_{_clean_sum(q_sum - last_sub)}"
+            if _same_sheet_number(q_sum, last_sub):
+                rec_status = "RECONCILED_EXACT"
+            elif non_item_amounts and _same_sheet_number(q_sum + non_item_sum, last_sub):
+                # Not a delta: the subtotal also adds amounts printed on lines the schema reads as narrative.
+                rec_status = "RECONCILED_ONLY_WITH_NON_ITEM_ROW_AMOUNTS"
+            else:
+                rec_status = f"DELTA_{_clean_sum(q_sum - last_sub)}"
 
         reconciliation_diagnostics.append(
             {
@@ -1856,12 +2246,19 @@ def parse_boq_with_schema(
                 "computed_items_sum": str(q_sum),
                 "computed_qty_x_rate_sum": str(_clean_sum(sheet_extension_sum)),
                 "detected_sheet_subtotals": detected_subtotals,
+                "amounts_on_non_item_rows": non_item_amounts,
                 "reconciliation_status": rec_status,
             }
         )
         open_questions.extend(_number_issue_questions(source_path.name, sheet_name, number_issues))
 
     anomalies.extend(_hidden_sheet_findings(wb_v, wb_f, parsed_rows, spec_by_name))
+    anomalies.extend(_hidden_column_findings(wb_v, wb_f, sheet_cells))
+    c_anoms, c_questions = document_consistency_checks(
+        source_path.name, parsed_rows, sheet_cells, schema.get("engineer_rulings") or {}
+    )
+    anomalies.extend(c_anoms)
+    open_questions.extend(c_questions)
 
     wb_f.close()
     wb_v.close()
@@ -1915,6 +2312,7 @@ def _number_issue_questions(file_name: str, sheet_name: str, issues: list[dict[s
             f"In '{sheet_name}', which of these printed tokens is the currency of the amounts?",
             f"في '{sheet_name}'، أيّ من هذه الرموز المطبوعة هو عملة المبالغ؟",
             options,
+            impact="MATERIAL",
         )
         out.append(_open_question(q, f"has {sum(len(v) for v in tok_cells.values())} money cells with an undeclared token"))
     amb = [it for it in issues if it["issue"] == "AMBIGUOUS_DECIMAL_SEPARATOR"]
@@ -1929,6 +2327,7 @@ def _number_issue_questions(file_name: str, sheet_name: str, issues: list[dict[s
                 {"value": "true", "label": "comma = decimal mark (1.250,50)"},
                 {"value": "false", "label": "comma = thousands separator (1,250.50)"},
             ],
+            impact="DECISIVE",
         )
         out.append(_open_question(q, f"has {len(amb)} numeric cells with an ambiguous decimal mark"))
     other = [it for it in issues if it["issue"] not in ("UNDECLARED_CURRENCY_TOKEN", "AMBIGUOUS_DECIMAL_SEPARATOR")]
@@ -1949,18 +2348,22 @@ def _hidden_sheet_findings(
 ) -> list[dict[str, Any]]:
     """Flag hidden sheets that carry numbers, and hidden sheets that are a priced copy of the bound bill.
 
-    Exact comparison only: a hidden-sheet row counts as a copy of a bill item when one of its text cells equals that
-    item's description character for character and the same row holds a non-zero number. The finding is a flag for
-    the Engineer (a leaked estimate or a legacy IPC tab); nothing is excluded or priced from it.
+    EVERY matching row is reported (no cap), each with the rule that matched it. The rules are exact:
+      R1 description: a text cell equals a bill item's description (whitespace collapsed, case folded) and the row
+         holds a non-zero number;
+      R2 description_start+quantity+rate: the row holds the item's own quantity AND rate (both non-zero, exact) and a
+         text cell that begins the item's description (a copy whose description was cut short);
+      R3 item_code+quantity: a cell equals an item code that is unique in the bill, another cell equals that item's
+         quantity exactly, and the row holds at least one more non-zero number (a rate or amount).
+    The finding is a flag for the Engineer (a leaked estimate or a legacy IPC tab); nothing is excluded or priced.
     """
     findings: list[dict[str, Any]] = []
-    bill_desc = {
-        r.raw_description.strip(): r
-        for r in parsed_rows
-        if r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY") and len(r.raw_description.strip()) > 0
-    }
-    # Second exact test for copies whose description was cut short: the hidden row holds the item's own quantity AND
-    # its own rate (both non-zero, compared exactly) and a text cell that begins the item's description.
+    actionable = [r for r in parsed_rows if r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY")]
+    bill_desc: dict[str, ParsedBOQRow] = {}
+    for r in actionable:
+        k = _norm_text(r.raw_description)
+        if k:
+            bill_desc.setdefault(k, r)
     by_qty_rate: dict[tuple[Decimal, Decimal], list[ParsedBOQRow]] = {}
     for r in parsed_rows:
         if r.row_kind != "MEASURED_ITEM":
@@ -1968,6 +2371,13 @@ def _hidden_sheet_findings(
         q, rt = to_decimal(r.quantity), to_decimal(r.rate)
         if q and rt:
             by_qty_rate.setdefault((q, rt), []).append(r)
+    code_count = Counter(r.item_code.strip() for r in actionable if r.item_code.strip())
+    by_code = {r.item_code.strip(): r for r in actionable if r.item_code.strip() and code_count[r.item_code.strip()] == 1}
+    rules = {
+        "description": "R1: text cell equals the bill item's description (whitespace/case normalised) + a non-zero number",
+        "description_start+quantity+rate": "R2: the item's exact quantity and rate + a text cell beginning its description",
+        "item_code+quantity": "R3: a unique bill item code + that item's exact quantity + another non-zero number",
+    }
     for sname in wb_f.sheetnames:
         ws_f = wb_f[sname]
         if ws_f.sheet_state == "visible":
@@ -1989,9 +2399,13 @@ def _hidden_sheet_findings(
             ]
             numeric_cells += len(nums)
             formula_cells += sum(1 for f in f_row if isinstance(f, str) and f.startswith("="))
-            match = next((t for t in texts if t in bill_desc), None)
-            item = bill_desc[match] if match else None
-            how = "description"
+            if not nums:
+                continue
+            item = None
+            how = ""
+            match = next((t for t in texts if _norm_text(t) in bill_desc), None)
+            if match:
+                item, how = bill_desc[_norm_text(match)], "description"
             if item is None and len(nums) >= 2 and texts:
                 vals = {Decimal(str(v)) for _, v in nums}
                 for q in vals:
@@ -2004,25 +2418,41 @@ def _hidden_sheet_findings(
                             break
                     if item:
                         break
-            if item is not None and nums and len(copy_rows) < 50:
+            if item is None and len(nums) >= 2 and by_code:
+                cell_strs = [re.sub(r"^(\d+)\.0+$", r"\1", str(v).strip()) for v in v_row if v is not None]
+                for cs in cell_strs:
+                    cand = by_code.get(cs)
+                    if cand is None or cand.quantity is None:
+                        continue
+                    cq = Decimal(cand.quantity)
+                    qty_hits = [c for c, v in nums if Decimal(str(v)) == cq]
+                    others = [c for c, v in nums if Decimal(str(v)) != cq or len(qty_hits) > 1]
+                    if qty_hits and others:
+                        item, how = cand, "item_code+quantity"
+                        break
+            if item is not None:
                 copy_rows.append(
                     {
                         "hidden_cell_row": r_idx,
                         "bill_item": item.master_boq_id,
                         "matched_on": how,
-                        "numbers": [f"{get_column_letter(c)}{r_idx}={v}" for c, v in nums[:4]],
+                        "rule": rules[how],
+                        "numbers": [f"{get_column_letter(c)}{r_idx}={v}" for c, v in nums],
                     }
                 )
         if copy_rows:
+            by_rule = Counter(c["matched_on"] for c in copy_rows)
             findings.append(
                 {
                     "sheet": sname,
                     "type": "HIDDEN_SHEET_PRICED_COPY_OF_BILL",
                     "detail": (
-                        f"Hidden sheet '{sname}' ({ws_f.sheet_state}) repeats {len(copy_rows)} bill item descriptions "
-                        "verbatim with non-zero numbers (quantities and/or rates) on the same rows: a possible leaked estimate or legacy "
-                        "priced copy. Raise it with the Engineer before any file leaves the company."
+                        f"Hidden sheet '{sname}' ({ws_f.sheet_state}) repeats {len(copy_rows)} bill item rows with non-zero "
+                        "numbers (quantities and/or rates): a possible leaked estimate or legacy priced copy. Every "
+                        "matching row is listed; matched by " + ", ".join(f"{rules[k]} ({n})" for k, n in by_rule.items())
+                        + ". Raise it with the Engineer before any file leaves the company."
                     ),
+                    "matched_rows_count": len(copy_rows),
                     "rows": copy_rows,
                 }
             )
@@ -2033,11 +2463,496 @@ def _hidden_sheet_findings(
                     "type": "HIDDEN_SHEET_WITH_NUMERIC_CONTENT",
                     "detail": (
                         f"Hidden sheet '{sname}' ({ws_f.sheet_state}) holds {numeric_cells} non-zero numeric cells and "
-                        f"{formula_cells} formulas. Not parsed; confirm its purpose with the Engineer."
+                        f"{formula_cells} formulas. No row matched a bill item by rules R1-R3; confirm its purpose with "
+                        "the Engineer."
                     ),
                 }
             )
     return findings
+
+
+def _hidden_column_findings(wb_v: Any, wb_f: Any, sheet_cells: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Hidden columns inside a bound bill that hold numbers (a leaked estimate column, an old rate column).
+
+    Every non-empty numeric cell of every hidden column is listed with its cell reference; nothing is excluded."""
+    out: list[dict[str, Any]] = []
+    for sname in sheet_cells:
+        ws_f = wb_f[sname]
+        ws_v = wb_v[sname]
+        hidden_cols: set[int] = set()
+        for key, dim in ws_f.column_dimensions.items():
+            if not dim.hidden:
+                continue
+            lo = int(dim.min or column_index_from_string(key))
+            hi = int(dim.max or lo)
+            hidden_cols.update(range(lo, min(hi, ws_f.max_column or hi) + 1))
+        for c in sorted(hidden_cols):
+            cells = []
+            for r in range(1, (ws_v.max_row or 0) + 1):
+                v = ws_v.cell(r, c).value
+                if isinstance(v, (int, float, Decimal)) and not isinstance(v, bool) and v != 0:
+                    cells.append(f"{get_column_letter(c)}{r}={v}")
+            if cells:
+                out.append({
+                    "sheet": sname, "type": "HIDDEN_COLUMN_WITH_NUMBERS", "cell": get_column_letter(c),
+                    "detail": (f"Column {get_column_letter(c)} of bill '{sname}' is hidden and holds {len(cells)} non-zero "
+                               "numbers (all listed). Rule: any non-zero numeric cell in a hidden column of a bound bill."),
+                    "rows": cells,
+                })
+    return out
+
+
+def _ruling(rulings: dict[str, Any], field_name: str) -> Any:
+    """An Engineer ruling (or document citation) recorded for a question, or None. Only a sourced Fact counts."""
+    raw = rulings.get(field_name) if isinstance(rulings, dict) else None
+    if isinstance(raw, dict) and "value" in raw and _source_problem(raw.get("source")) is None:
+        return raw
+    return None
+
+
+def _norm_text(t: str) -> str:
+    return re.sub(r"\s+", " ", str(t or "")).strip().casefold().rstrip(" .;:,")
+
+
+def _family_stem(t: str) -> str:
+    """A description with every number removed: '100mm blockwork wall' and '200mm blockwork wall' share one stem."""
+    s = str(t or "").casefold().translate(_ARABIC_DIGITS_MAP)
+    s = re.sub(r"\d+(?:[.,/x×:\-]\d+)*", " ", s)
+    s = re.sub(r"[^\w\s]|_", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _norm_unit(u: str) -> str:
+    return str(u or "").casefold().replace(" ", "").replace(".", "").replace("²", "2").replace("³", "3")
+
+
+def _cell_locator(sheet_cells: dict[str, dict[str, Any]], row: "ParsedBOQRow", fld: str) -> str:
+    spec = sheet_cells.get(row.sheet_name) or {}
+    if spec.get("pdf"):
+        return f"Page {row.row_number // 1000}, table row {row.row_number % 1000} ({fld})"
+    col = int(spec.get(fld) or 0)
+    return f"{row.sheet_name}!{get_column_letter(col)}{row.row_number}" if col else f"{row.sheet_name}!R{row.row_number}"
+
+
+def document_consistency_checks(
+    file_name: str,
+    rows: list["ParsedBOQRow"],
+    sheet_cells: dict[str, dict[str, Any]],
+    rulings: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Checks a QS makes on every bill before pricing; each finding is a flag, and a contradiction is a question.
+
+    1. Stated value vs amount: a provisional sum or single-quantity line whose description states an amount in words
+       or in figures (beside a currency) that differs from its amount column -> DOCUMENT_CONFLICT with both cells.
+       A description that states the amount twice (words and figures) differently -> DOCUMENT_CONFLICT.
+    2. Unit family: items whose descriptions are identical except for their numbers, under the same heading, measured
+       in different units -> flag + question. The engine never converts a unit.
+    3. Duplicates: measured items with the same description, unit and quantity, and provisional sums with the same
+       description, within or across bills -> flag listing every occurrence.
+    Comparisons are exact; nothing here changes a parsed value. `rulings` holds recorded answers (sourced Facts).
+    """
+    rulings = rulings or {}
+    anomalies: list[dict[str, Any]] = []
+    questions: list[dict[str, Any]] = []
+    items = [r for r in rows if r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY")]
+
+    def doc(loc: str) -> dict[str, Any]:
+        return {"type": "document", "file": file_name, "locator": loc}
+
+    # 1. Stated value vs amount column, and words vs figures inside one description.
+    for r in items:
+        spec = sheet_cells.get(r.sheet_name) or {}
+        qty = to_decimal(r.quantity)
+        single = r.row_kind == "PROVISIONAL_SUM" or qty is None or qty == Decimal("1")
+        vals = extract_stated_values(r.raw_description, spec.get("currency_tokens"), spec.get("decimal_comma_mode") or "auto")
+        if not vals:
+            continue
+        desc_loc = _cell_locator(sheet_cells, r, "description")
+        pairs = words_vs_figures_pairs(r.raw_description, spec.get("currency_tokens"), spec.get("decimal_comma_mode") or "auto")
+        for pr in pairs:
+            if pr["agree"]:
+                continue
+            fld = f"stated_amount[{r.master_boq_id}]"
+            ruled = _ruling(rulings, fld)
+            anomalies.append({"sheet": r.sheet_name, "row": r.row_number, "type": "WORDS_VS_FIGURES_CONFLICT",
+                              "detail": (f"{desc_loc} states the amount in words as {pr['words_text']!r} "
+                                         f"({pr['words_value']}) and in figures as {pr['figures_text']!r}."),
+                              "ruling": None if ruled is None else ruled["value"]})
+            if ruled is None:
+                q = Question(fld, "The same description states two different amounts.",
+                             f"{desc_loc} writes the amount in words as '{pr['words_text']}' ({pr['words_value']}) but in "
+                             f"figures as '{pr['figures_text']}'. Which amount does the document intend?",
+                             f"{desc_loc} يذكر المبلغ كتابةً '{pr['words_text']}' ({pr['words_value']}) وبالأرقام "
+                             f"'{pr['figures_text']}'. أي المبلغين هو المقصود؟",
+                             [{"value": str(pr["words_value"]), "label": "in words", "source": doc(f"{desc_loc} (words: {pr['words_text']})")},
+                              {"value": str(pr["figures_value"]), "label": "in figures", "source": doc(f"{desc_loc} (figures: {pr['figures_text']})")}],
+                             impact="DECISIVE")
+                questions.append(_open_question(q, "is stated twice with different values in the same cell"))
+        if not single:
+            continue
+        target = to_decimal(r.amount)
+        target_fld = "amount"
+        if target is None and r.rate is not None:
+            target, target_fld = to_decimal(r.rate), "rate"
+        stated = vals
+        if target is None:
+            if r.row_kind == "PROVISIONAL_SUM":
+                anomalies.append({"sheet": r.sheet_name, "row": r.row_number, "type": "STATED_VALUE_WITHOUT_AMOUNT",
+                                  "detail": f"{desc_loc} states " + ", ".join(repr(v["text"]) for v in stated)
+                                            + " but the line carries no amount; a candidate for the provisional sum value.",
+                                  "candidates": [{"value": str(v["value"] if v["value"] is not None else v["readings"]),
+                                                  "source": doc(f"{desc_loc} ({v['text']})")} for v in stated]})
+            continue
+        for v in stated:
+            readings = [v["value"]] if v["kind"] == "WORDS" else v["readings"]
+            if any(_amounts_agree(rd, target, v.get("minor")) if v["kind"] == "WORDS" else rd == target for rd in readings):
+                continue
+            fld = f"stated_amount[{r.master_boq_id}]"
+            ruled = _ruling(rulings, fld)
+            tgt_loc = _cell_locator(sheet_cells, r, target_fld)
+            shown = v["value"] if v["value"] is not None else " or ".join(str(x) for x in v["readings"])
+            anomalies.append({"sheet": r.sheet_name, "row": r.row_number, "type": "STATED_VALUE_CONFLICT",
+                              "detail": (f"{desc_loc} states {v['text']!r} ({shown}) but {tgt_loc} holds {target}."),
+                              "ruling": None if ruled is None else ruled["value"]})
+            if ruled is None and not any(qq["field"] == fld for qq in questions):
+                q = Question(fld, "The description and the amount column state different values for the same line.",
+                             f"{desc_loc} states the amount as '{v['text']}' ({shown}) but {tgt_loc} holds {target}. "
+                             "Which value does the document intend?",
+                             f"{desc_loc} يذكر المبلغ '{v['text']}' ({shown}) بينما {tgt_loc} يحمل {target}. "
+                             "أي القيمتين هي المقصودة؟",
+                             [{"value": str(target), "label": f"{target_fld} column", "source": doc(tgt_loc)},
+                              {"value": str(shown), "label": "stated in the description", "source": doc(f"{desc_loc} ({v['text']})")}],
+                             impact="DECISIVE")
+                questions.append(_open_question(q, "is stated differently in the description and the amount column"))
+
+    # 2. Unit inconsistent with its description family.
+    fam: dict[tuple[str, str], list["ParsedBOQRow"]] = {}
+    for r in items:
+        if r.row_kind == "PROVISIONAL_SUM" or not str(r.unit or "").strip() or "LUMP_SUM_ITEM" in r.anomalies \
+                or "PERCENTAGE_OF_BASE_ITEM" in r.anomalies:
+            continue
+        stem = _family_stem(r.raw_description)
+        if not stem:
+            continue
+        parent = _family_stem(str(r.parent_heading or "").split(">")[-1])
+        fam.setdefault((parent, stem), []).append(r)
+    for (parent, stem), grp in fam.items():
+        units: dict[str, list["ParsedBOQRow"]] = {}
+        for r in grp:
+            units.setdefault(_norm_unit(r.unit), []).append(r)
+        if len(units) < 2:
+            continue
+        fld = f"unit_family[{(parent + ' / ' if parent else '') + stem}]"[:160]
+        ruled = _ruling(rulings, fld)
+        listing = "; ".join(f"{rs[0].unit}: " + ", ".join(_cell_locator(sheet_cells, x, "unit") for x in rs) for rs in units.values())
+        anomalies.append({"sheet": grp[0].sheet_name, "row": grp[0].row_number, "type": "UNIT_INCONSISTENT_WITH_FAMILY",
+                          "detail": (f"Items with the same description apart from their numbers ('{grp[0].raw_description[:70]}') "
+                                     f"are measured in different units: {listing}. Not converted."),
+                          "rows": [x.master_boq_id for x in grp], "ruling": None if ruled is None else ruled["value"]})
+        if ruled is None:
+            opts = [{"value": rs[0].unit, "label": f"{len(rs)} line(s)", "source": doc(", ".join(_cell_locator(sheet_cells, x, "unit") for x in rs))}
+                    for rs in units.values()]
+            opts.append({"value": "each_unit_as_printed", "label": "every line is right as printed"})
+            q = Question(fld, "One description family is measured in two units; pricing one of them in the wrong unit "
+                              "misprices it by the unit ratio.",
+                         f"These items differ only in their numbers but are measured in different units ({listing}). "
+                         "Which unit does the bill intend? (The engine does not convert; a wrong unit is raised as an RFI.)",
+                         f"هذه البنود لا تختلف إلا في أرقامها لكنها مقاسة بوحدات مختلفة ({listing}). ما الوحدة المقصودة في "
+                         "المقايسة؟ (لا يحوّل المحرك الوحدة؛ الوحدة الخاطئة تُرفع كاستيضاح.)", opts, impact="MATERIAL")
+            questions.append(_open_question(q, "has items of one description family in different units"))
+
+    # 3. Duplicates (flags only: a repeated line may be legitimate, e.g. identical blocks).
+    def _is_ditto(r: "ParsedBOQRow") -> bool:
+        phr = (sheet_cells.get(r.sheet_name) or {}).get("ditto_phrases") or []
+        return any(p in r.raw_description.lower() for p in phr)
+
+    dup_m: dict[tuple[str, str, str], list["ParsedBOQRow"]] = {}
+    dup_ps: dict[str, list["ParsedBOQRow"]] = {}
+    for r in items:
+        key_d = _norm_text(r.raw_description)
+        if not key_d:
+            continue
+        if r.row_kind == "PROVISIONAL_SUM":
+            dup_ps.setdefault(key_d, []).append(r)
+        elif r.row_kind == "MEASURED_ITEM" and r.quantity is not None and not _is_ditto(r):
+            dup_m.setdefault((key_d, _norm_unit(r.unit), str(to_decimal(r.quantity))), []).append(r)
+    for grp, kind in [(g, "DUPLICATE_MEASURED_ITEM") for g in dup_m.values()] + [(g, "DUPLICATE_PROVISIONAL_SUM") for g in dup_ps.values()]:
+        if len(grp) < 2:
+            continue
+        occ = [{"master_boq_id": x.master_boq_id, "locator": _cell_locator(sheet_cells, x, "description"),
+                "quantity": x.quantity, "unit": x.unit, "amount": x.amount} for x in grp]
+        same_amount = kind == "DUPLICATE_PROVISIONAL_SUM" and len({x.amount for x in grp}) == 1
+        anomalies.append({"sheet": grp[0].sheet_name, "row": grp[0].row_number, "type": kind,
+                          "detail": (f"'{grp[0].raw_description[:80]}' appears {len(grp)} times"
+                                     + (" with the same amount" if same_amount else "")
+                                     + ": " + ", ".join(o["locator"] for o in occ)
+                                     + ". Rule: identical description" + (", unit and quantity" if kind == "DUPLICATE_MEASURED_ITEM" else "")
+                                     + ". Confirm it is not counted twice."),
+                          "occurrences": occ})
+    return anomalies, questions
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Cross-document facts: conditions of contract named by each document, agent-declared fact probes, amounts written in
+# words and figures in letters / bid forms, and item-level comparison of two bills of the same tender.
+# The contract-form lexicon is a list of PUBLISHED standard forms (a definition, like the ISO currency list); a match
+# only produces a cited mention. Two documents naming different forms is asked, never decided.
+# ---------------------------------------------------------------------------------------------------------------------
+_FORM_FAMILIES: list[tuple[str, re.Pattern[str]]] = [
+    ("FIDIC", re.compile(r"\bFIDIC\b|فيديك")),
+    ("JBCC", re.compile(r"\bJBCC\b")),
+    ("NEC", re.compile(r"\bNEC\s?[34]\b|\bNEC\s+Engineering\s+and\s+Construction", re.I)),
+    ("JCT", re.compile(r"\bJCT\b")),
+    ("GCC (Construction Works)", re.compile(r"General\s+Conditions\s+of\s+Contract\s+for\s+Construction\s+Works", re.I)),
+    ("AIA A201", re.compile(r"\bAIA\b[^.\n]{0,30}\bA201\b")),
+    ("ICE Conditions", re.compile(r"\bICE\s+Conditions\s+of\s+Contract", re.I)),
+]
+_FIDIC_BOOKS = [
+    ("Red Book", re.compile(r"\bRed\b|Conditions\s+of\s+Contract\s+for\s+Construction\b(?!\s+Works)|الأحمر|الاحمر", re.I)),
+    ("Yellow Book", re.compile(r"\bYellow\b|Plant\s+and\s+Design|Design[\s-]+Build\b(?!\s+and\s+Operate)|الأصفر|الاصفر", re.I)),
+    ("Silver Book", re.compile(r"\bSilver\b|EPC\s*/?\s*Turnkey|الفضي", re.I)),
+    ("Green Book", re.compile(r"\bGreen\b|Short\s+Form", re.I)),
+    ("Pink Book", re.compile(r"\bPink\b|MDB\s+Harmoni[sz]ed", re.I)),
+    ("Gold Book", re.compile(r"\bGold\b|Design[\s,]+Build\s+and\s+Operate", re.I)),
+    ("White Book", re.compile(r"\bWhite\s+Book\b|Client\s*/\s*Consultant", re.I)),
+    ("Emerald Book", re.compile(r"\bEmerald\b|Underground\s+Works", re.I)),
+]
+_YEAR_RE = re.compile(r"\b(19[5-9]\d|20\d\d)\b")
+_EDITION_RE = re.compile(r"\b(\d+\.\d+)\s*Edition|Edition\s*(\d+(?:\.\d+)?)\b", re.I)
+
+
+def find_contract_form_mentions(text: str) -> list[dict[str, Any]]:
+    """Standard conditions of contract a text names, with book, year and edition when the same sentence states them."""
+    out: list[dict[str, Any]] = []
+    if not text:
+        return out
+    flat = re.sub(r"\s+", " ", str(text))
+    for family, rx in _FORM_FAMILIES:
+        for m in rx.finditer(flat):
+            end = flat.find(". ", m.end())
+            window = flat[m.start(): (end if end != -1 else len(flat))][:140]
+            nxt = [om.start() for _f, orx in _FORM_FAMILIES for om in orx.finditer(window) if om.start() > 0]
+            if nxt:
+                window = window[:min(nxt)]  # the sentence names another form: its details are not this one's
+            year_m = _YEAR_RE.search(window)
+            ed_m = _EDITION_RE.search(window)
+            book = None
+            if family == "FIDIC":
+                book = next((b for b, brx in _FIDIC_BOOKS if brx.search(window)), None)
+            mention = {"family": family, "book": book, "year": year_m.group(1) if year_m else None,
+                       "edition": (ed_m.group(1) or ed_m.group(2)) if ed_m else None,
+                       "text": window[:160], "start": m.start()}
+            mention["value"] = " ".join(x for x in (family, book, mention["year"],
+                                                    f"ed. {mention['edition']}" if mention["edition"] else None) if x)
+            out.append(mention)
+    return out
+
+
+def _forms_compatible(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    if a["family"] != b["family"]:
+        return False
+    for k in ("book", "year", "edition"):
+        if a.get(k) and b.get(k) and a[k] != b[k]:
+            return False
+    return True
+
+
+def contract_form_conflicts(mentions: list[dict[str, Any]], rulings: dict[str, Any] | None = None
+                            ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """`mentions` carry `file` and `locator`. Incompatible mentions (another form, or another book, year or edition of
+    the same form) are a DOCUMENT_CONFLICT: one question listing each distinct value with its first citation."""
+    if not mentions:
+        return [], []
+    distinct: list[dict[str, Any]] = []
+    for m in mentions:
+        if not any(d["value"] == m["value"] for d in distinct):
+            distinct.append(m)
+    clash = [(a, b) for i, a in enumerate(distinct) for b in distinct[i + 1:] if not _forms_compatible(a, b)]
+    if not clash:
+        return [], []
+    cites = {d["value"]: [f"{x['file']} {x['locator']}" for x in mentions if x["value"] == d["value"]] for d in distinct}
+    anomalies = [{"type": "CONTRACT_FORM_CONFLICT",
+                  "detail": "The documents name different conditions of contract: "
+                            + "; ".join(f"{v} ({', '.join(c[:4])}{' ...' if len(c) > 4 else ''})" for v, c in cites.items()),
+                  "mentions": [{k: x[k] for k in ("value", "file", "locator", "text")} for x in mentions]}]
+    fld = "conditions_of_contract"
+    if _ruling(rulings or {}, fld) is not None:
+        anomalies[0]["ruling"] = _ruling(rulings or {}, fld)["value"]
+        return anomalies, []
+    opts = [{"value": d["value"], "label": d["text"][:90],
+             "source": {"type": "document", "file": d["file"], "locator": d["locator"]}} for d in distinct]
+    q = Question(fld, "The conditions of contract decide retention, advance, payment, time-bar and risk terms.",
+                 "The tender documents name different conditions of contract ("
+                 + ", ".join(f"{d['value']} in {d['file']} {d['locator']}" for d in distinct)
+                 + "). Which one governs this tender (an addendum or the instructions to tenderers may say)?",
+                 "تذكر وثائق العطاء شروط تعاقد مختلفة ("
+                 + "، ".join(f"{d['value']} في {d['file']} {d['locator']}" for d in distinct)
+                 + "). أيها يحكم هذا العطاء (قد ينص على ذلك ملحق أو تعليمات المناقصين)؟", opts, "DECISIVE")
+    return anomalies, [{"field": fld, "reason": f"'{fld}' is named differently by the documents", "question": q.as_dict()}]
+
+
+def fact_probe_conflicts(probes: list[dict[str, Any]], texts: list[tuple[str, str, str]],
+                         rulings: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Agent-declared fact probes ({"fact", "regex", "group"}) run over every (file, locator, text): a fact the
+    documents state with two different values is a DOCUMENT_CONFLICT. The regex is the Agent's, read from the
+    documents; the engine only collects every cited value and compares them exactly (whitespace collapsed)."""
+    anomalies: list[dict[str, Any]] = []
+    questions: list[dict[str, Any]] = []
+    for pr in probes or []:
+        fact = str(pr.get("fact") or "").strip()
+        rx_src = pr.get("regex")
+        if not fact or not rx_src:
+            raise ValueError("[AGENT_SCHEMA_REQUIRED] each fact_probes entry needs 'fact' and 'regex'.")
+        rx = re.compile(str(rx_src), re.I)
+        grp = int(pr.get("group") or 0)
+        hits: list[dict[str, Any]] = []
+        for f_name, loc, txt in texts:
+            for m in rx.finditer(re.sub(r"\s+", " ", txt or "")):
+                val = re.sub(r"\s+", " ", (m.group(grp) if grp <= (m.lastindex or 0) else m.group(0)) or "").strip()
+                if val:
+                    hits.append({"value": val, "file": f_name, "locator": loc, "text": m.group(0)[:120]})
+        values = list(dict.fromkeys(h["value"] for h in hits))
+        if len(values) < 2:
+            continue
+        fld = f"fact[{fact}]"
+        anomalies.append({"type": "FACT_STATED_DIFFERENTLY", "fact": fact,
+                          "detail": f"'{fact}' is stated as " + "; ".join(
+                              f"{v} ({', '.join(h['file'] + ' ' + h['locator'] for h in hits if h['value'] == v)})" for v in values),
+                          "mentions": hits})
+        if _ruling(rulings or {}, fld) is not None:
+            continue
+        first = {v: next(h for h in hits if h["value"] == v) for v in values}
+        q = Question(fld, "The documents state this fact with different values.",
+                     f"The documents state '{fact}' as " + ", ".join(f"{v} ({first[v]['file']} {first[v]['locator']})" for v in values)
+                     + ". Which value applies?",
+                     f"تذكر الوثائق '{fact}' بقيم مختلفة: " + "، ".join(f"{v} ({first[v]['file']} {first[v]['locator']})" for v in values)
+                     + ". أي قيمة تنطبق؟",
+                     [{"value": v, "label": first[v]["text"][:90],
+                       "source": {"type": "document", "file": first[v]["file"], "locator": first[v]["locator"]}} for v in values],
+                     "DECISIVE")
+        questions.append({"field": fld, "reason": f"'{fld}' is stated with different values", "question": q.as_dict()})
+    return anomalies, questions
+
+
+def text_words_figures_conflicts(file_name: str, locator: str, text: str, rulings: dict[str, Any] | None = None,
+                                 currency_tokens: Any = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """An amount written in words and in figures that disagree in a letter, form of tender or bid form."""
+    anomalies: list[dict[str, Any]] = []
+    questions: list[dict[str, Any]] = []
+    for n, pr in enumerate(words_vs_figures_pairs(text, currency_tokens), start=1):
+        if pr["agree"]:
+            continue
+        fld = f"stated_amount_text[{file_name}:{locator}:{n}]"
+        anomalies.append({"type": "WORDS_VS_FIGURES_CONFLICT", "file": file_name, "locator": locator,
+                          "detail": f"{file_name} {locator}: words '{pr['words_text']}' ({pr['words_value']}) vs "
+                                    f"figures '{pr['figures_text']}'."})
+        if _ruling(rulings or {}, fld) is not None:
+            continue
+        fv = pr["figures_value"]
+        fv_s = str(fv) if not isinstance(fv, list) else " or ".join(str(x) for x in fv)
+        q = Question(fld, "An amount written in words and in figures must agree; which one governs is a contract "
+                          "matter (often stated in the instructions to tenderers).",
+                     f"{file_name} {locator} writes the amount as '{pr['words_text']}' ({pr['words_value']}) in words "
+                     f"and '{pr['figures_text']}' in figures. Which governs?",
+                     f"{file_name} {locator} يكتب المبلغ '{pr['words_text']}' ({pr['words_value']}) كتابةً و"
+                     f"'{pr['figures_text']}' بالأرقام. أيهما يحكم؟",
+                     [{"value": str(pr["words_value"]), "label": "in words",
+                       "source": {"type": "document", "file": file_name, "locator": f"{locator} (words)"}},
+                      {"value": fv_s, "label": "in figures",
+                       "source": {"type": "document", "file": file_name, "locator": f"{locator} (figures)"}}],
+                     "DECISIVE")
+        questions.append({"field": fld, "reason": f"'{fld}' is written differently in words and figures",
+                          "question": q.as_dict()})
+    return anomalies, questions
+
+
+def compare_boq_documents(
+    file_a: str, rows_a: list["ParsedBOQRow"], cells_a: dict[str, dict[str, Any]],
+    file_b: str, rows_b: list["ParsedBOQRow"], cells_b: dict[str, dict[str, Any]],
+    *, relation: str, rulings: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Item-level comparison of two bills of the same tender (Excel vs PDF, REV-00 vs REV-01).
+
+    Items are paired exactly: same item code and description (whitespace/case normalised), else same description and
+    unit; a key that is not unique in either bill is not paired. Paired items with a different unit, quantity, rate or
+    amount are listed with both cited cells. `relation` is "supersedes" when a cited addendum says which bill replaces
+    the other (the differences are revisions, flagged) or "same_tender" (the differences are DOCUMENT_CONFLICTs: one
+    question asks which bill governs).
+    """
+    def items(rows: list["ParsedBOQRow"]) -> list["ParsedBOQRow"]:
+        return [r for r in rows if r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY")]
+
+    ia, ib = items(rows_a), items(rows_b)
+
+    def keyed(rows: list["ParsedBOQRow"], fn: Any) -> dict[Any, "ParsedBOQRow"]:
+        cnt = Counter(fn(r) for r in rows)
+        return {fn(r): r for r in rows if cnt[fn(r)] == 1 and fn(r) is not None}
+
+    k1 = lambda r: (_norm_text(r.item_code), _norm_text(r.raw_description)) if r.item_code.strip() and r.raw_description.strip() else None  # noqa: E731
+    k2 = lambda r: (_norm_text(r.raw_description), _norm_unit(r.unit)) if r.raw_description.strip() else None  # noqa: E731
+    pairs: list[tuple["ParsedBOQRow", "ParsedBOQRow"]] = []
+    used_a: set[str] = set()
+    used_b: set[str] = set()
+    for fn in (k1, k2):
+        ma = keyed([r for r in ia if r.master_boq_id not in used_a], fn)
+        mb = keyed([r for r in ib if r.master_boq_id not in used_b], fn)
+        for k, ra in ma.items():
+            rb = mb.get(k)
+            if rb is not None:
+                pairs.append((ra, rb))
+                used_a.add(ra.master_boq_id)
+                used_b.add(rb.master_boq_id)
+    diffs: list[dict[str, Any]] = []
+    for ra, rb in pairs:
+        changed = []
+        if _norm_unit(ra.unit) != _norm_unit(rb.unit):
+            changed.append(("unit", ra.unit, rb.unit))
+        for fld in ("quantity", "rate", "amount"):
+            va, vb = to_decimal(getattr(ra, fld)), to_decimal(getattr(rb, fld))
+            if va is not None and vb is not None and va != vb:
+                changed.append((fld, str(va), str(vb)))
+            elif (va is None) != (vb is None) and fld == "quantity":
+                changed.append((fld, str(va), str(vb)))
+        for fld, va, vb in changed:
+            cell = {"unit": "unit", "quantity": "qty", "rate": "rate", "amount": "amount"}[fld]
+            diffs.append({"item_code": ra.item_code, "description": ra.raw_description[:90], "field": fld,
+                          file_a: va, file_b: vb,
+                          "locator_a": _cell_locator(cells_a, ra, cell), "locator_b": _cell_locator(cells_b, rb, cell)})
+    kind = "BOQ_REVISION_CHANGE" if relation == "supersedes" else "BOQ_DOCUMENTS_DIFFER"
+    anomalies: list[dict[str, Any]] = []
+    questions: list[dict[str, Any]] = []
+    unpaired_a = [r for r in ia if r.master_boq_id not in used_a]
+    unpaired_b = [r for r in ib if r.master_boq_id not in used_b]
+    if diffs or (pairs and (unpaired_a or unpaired_b)):
+        anomalies.append({
+            "type": kind, "files": [file_a, file_b], "paired_items": len(pairs),
+            "differences": diffs,
+            "only_in_a": [{"item_code": r.item_code, "description": r.raw_description[:80],
+                           "locator": _cell_locator(cells_a, r, "description")} for r in unpaired_a],
+            "only_in_b": [{"item_code": r.item_code, "description": r.raw_description[:80],
+                           "locator": _cell_locator(cells_b, r, "description")} for r in unpaired_b],
+            "detail": (f"{file_a} vs {file_b}: {len(pairs)} items paired exactly, {len(diffs)} differences "
+                       f"({', '.join(sorted({d['field'] for d in diffs})) or 'none'}), {len(unpaired_a)} items only in "
+                       f"{file_a}, {len(unpaired_b)} only in {file_b}."),
+        })
+    if diffs and relation != "supersedes":
+        fld = f"governing_boq[{file_a}|{file_b}]"
+        if _ruling(rulings or {}, fld) is None:
+            ex = "; ".join(f"{d['item_code'] or d['description'][:30]} {d['field']} {d[file_a]} ({d['locator_a']}) vs "
+                           f"{d[file_b]} ({d['locator_b']})" for d in diffs[:4])
+            q = Question(fld, "Two bills of the same tender state different quantities / units / amounts for the same "
+                              "items; pricing the wrong one misprices every differing line.",
+                         f"{file_a} and {file_b} differ on {len(diffs)} paired items (e.g. {ex}). Which bill governs, "
+                         "or is one superseded by an addendum?",
+                         f"تختلف {file_a} و{file_b} في {len(diffs)} بنداً متطابقاً (مثال: {ex}). أي المقايستين هي "
+                         "الحاكمة، أم أن إحداهما ملغاة بملحق؟",
+                         [{"value": file_a, "label": f"{file_a} governs",
+                           "source": {"type": "document", "file": file_a, "locator": diffs[0]["locator_a"]}},
+                          {"value": file_b, "label": f"{file_b} governs",
+                           "source": {"type": "document", "file": file_b, "locator": diffs[0]["locator_b"]}}],
+                         "DECISIVE")
+            questions.append({"field": fld, "reason": f"'{fld}': two bills of the tender disagree", "question": q.as_dict()})
+    return anomalies, questions
 
 
 def find_soffice() -> str | None:

@@ -41,7 +41,9 @@ Read `references/tender-pdf-workflows.md` for full details:
 
    Comparisons are exact. A rounding rule (`amount_rounding_decimals` + `amount_rounding_mode`), a `tolerance`, the printed `currency_tokens` or the `decimal_comma_mode` change the verdict, so each is given only as a Fact (`{"value","source"}` cited to the quote or confirmed by the Engineer); a bare value stops the run with a `NEEDS_ENGINEER` question. A number whose decimal mark is ambiguous (for example `10.005`) is reported as unparseable until `decimal_comma_mode` is a Fact.
 
-   Exit `3` means `verification_failed` / `unverifiable` (a digit was misread, a line could not be read, or the supplier made an arithmetic error) or `NEEDS_ENGINEER`. Re-inspect that exact row, or ask the Engineer the single `ask_now` question.
+   Exit `3` is always a `NEEDS_ENGINEER` envelope: a missing Fact, or a verification that did not pass (the result is attached as `verification`), with one question per disagreeing line (printed amount vs quantity x rate, both shown), total or unreadable line. Re-inspect that exact row first; ask the Engineer only what the page cannot settle.
+
+   The triage (and the tender-graph probe and ingest) also reports `text_overlay_findings`: text hidden under an opaque box painted after it, a different value pasted on top of it (`OVERLAY_TEXT_REPLACES_COVERED_TEXT`), and two different texts printed at the same place. A different visible value is a DOCUMENT_CONFLICT question showing the covered and the visible text.
 
 ## Gotchas
 

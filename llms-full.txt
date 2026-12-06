@@ -1159,7 +1159,9 @@ Read `references/tender-pdf-workflows.md` for full details:
 
    Comparisons are exact. A rounding rule (`amount_rounding_decimals` + `amount_rounding_mode`), a `tolerance`, the printed `currency_tokens` or the `decimal_comma_mode` change the verdict, so each is given only as a Fact (`{"value","source"}` cited to the quote or confirmed by the Engineer); a bare value stops the run with a `NEEDS_ENGINEER` question. A number whose decimal mark is ambiguous (for example `10.005`) is reported as unparseable until `decimal_comma_mode` is a Fact.
 
-   Exit `3` means `verification_failed` / `unverifiable` (a digit was misread, a line could not be read, or the supplier made an arithmetic error) or `NEEDS_ENGINEER`. Re-inspect that exact row, or ask the Engineer the single `ask_now` question.
+   Exit `3` is always a `NEEDS_ENGINEER` envelope: a missing Fact, or a verification that did not pass (the result is attached as `verification`), with one question per disagreeing line (printed amount vs quantity x rate, both shown), total or unreadable line. Re-inspect that exact row first; ask the Engineer only what the page cannot settle.
+
+   The triage (and the tender-graph probe and ingest) also reports `text_overlay_findings`: text hidden under an opaque box painted after it, a different value pasted on top of it (`OVERLAY_TEXT_REPLACES_COVERED_TEXT`), and two different texts printed at the same place. A different visible value is a DOCUMENT_CONFLICT question showing the covered and the visible text.
 
 ## Gotchas
 
@@ -1391,7 +1393,8 @@ Transforms any construction tender (regardless of language, country, Excel/PDF B
 - Always check `reconciliation_reports` and `stale_packages` after ingesting a new revision or Addendum.
 - Strict rule: the contract states every choice. `cross_reference_rules` need `edge_type`, `explicit_edges` need `edge_type` and `confidence_mode`, and the optional `candidate_linker` needs all four of its parameters (exit 2 otherwise).
 - Lexical links are proposals only (`CANDIDATE_LINK`). They never count as `SPECIFIES` / `DRAWN_ON`, so `--orphans` still lists the item until the Engineer confirms a link (then add it to `explicit_edges`).
-- Read `eitl_action_flags` after each ingest: scanned pages needing vision (with or without a crop), `SPEC_DEFINITION_PAGE_CANDIDATES`, `DRAWING_DISCIPLINE_AMBIGUOUS`, and parse failures. Each one is a question for the Engineer, not something to resolve silently.
+- Read `eitl_action_flags` after each ingest: every parse anomaly of every workbook and PDF bill is a flag (one per type, every instance listed with its cell), plus scanned pages needing vision (with or without a crop), `SPEC_DEFINITION_PAGE_CANDIDATES`, `DRAWING_DISCIPLINE_AMBIGUOUS`, and parse failures. Each one is a question for the Engineer, not something to resolve silently.
+- Read `eitl_questions` / `needs_engineer.ask_now` after each ingest (the graph is built either way). The engine asks itself, document conflicts first: an amount stated in words or figures that differs from the amount column or from itself (English and Arabic number words, bid forms in DOCX/PDF), items of one description family in different units, PDF text hidden under a white box or overprinted with another value, two bills of the tender that disagree item by item (`governing_boq[...]`; declare `supersedes_files` when an addendum replaces a bill, then the differences are revisions), documents naming different conditions of contract (`conditions_of_contract`), and any `fact_probes` the Agent declares (`[{"fact", "regex", "group"}]`) stated with two values. Record each answer under `engineer_rulings` (`{"<field>": {"value", "source"}}`) in the contract and re-run; a ruled question is not asked again.
 - `excluded_paths` lists every file that was not ingested (inside `_` / `.` folders or an unsupported extension). Tell the Engineer if a tender document appears there.
 - `query_graph.py` and `render_tender_map.py` return every hit or node unless `--limit` / `--max-nodes` is given. When a cap is given, the totals and `nodes_omitted` are reported. A search hit marked `ANY_TERM_FALLBACK` matched only some of the terms.
 
@@ -1507,7 +1510,7 @@ Read `references/qs-spreadsheet-standards.md` before writing custom `openpyxl` c
    uv run --no-project scripts/recalc_and_validate_xlsx.py --xlsx "<workbook.xlsx>" --boq-audit
    ```
 
-   Inspect the JSON output and fix any `#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, unbalanced parentheses, or `MATH_MISMATCH` errors before delivering the file to the user. Without LibreOffice the recalculation reports `NOT_VERIFIED` (never a silent pass): say so to the Engineer. `MATH_MISMATCH` is an exact comparison; a rounding rule for extensions is used only when the BOQ states it.
+   Inspect the JSON output and fix any `#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, unbalanced parentheses, or `MATH_MISMATCH` errors before delivering the file to the user. Without LibreOffice the recalculation reports `NOT_VERIFIED` (never a silent pass): say so to the Engineer. `MATH_MISMATCH` is an exact comparison; a rounding rule for extensions is used only when the BOQ states it. The audit also asks the bill's own contradictions (exit `3`, audit attached to the envelope): an amount stated in words or figures in a description that differs from the amount column, a description that states two amounts, and items of one description family in different units; and it flags duplicates, every leaked row of a hidden sheet (with the rule that matched it), hidden bill columns holding numbers, and amounts printed on lines read as narrative. Declare a quantity token the bill uses for a lump-sum line in `row_semantics.lump_sum_qty_tokens` (for example "Item"), so its amount reconciles instead of showing a false delta. Record answers in the schema's `engineer_rulings`.
 
 ## Gotchas
 

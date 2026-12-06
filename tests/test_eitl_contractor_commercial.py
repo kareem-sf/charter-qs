@@ -493,10 +493,16 @@ def _vm(tmp: Path, payload: dict) -> subprocess.CompletedProcess:
 def test_pdf_verify_math_is_exact_unless_a_sourced_fact_says_otherwise(tmp_path: Path) -> None:
     quote = {"items": [{"quantity": "3", "unit_rate": "10.005", "amount": "30.02"}], "printed_grand_total": "30.02"}
     # "10.005" alone is ambiguous (10.005 or 10005): refused until the decimal mark is a sourced Fact.
-    assert json.loads(_vm(tmp_path, quote).stdout)["status"] == "unverifiable"
+    # A verification that does not pass is a decision: NEEDS_ENGINEER (exit 3) with the verification attached.
+    env = json.loads(_vm(tmp_path, quote).stdout)
+    assert env["status"] == "NEEDS_ENGINEER" and env["verification"]["status"] == "unverifiable"
+    assert env["ask_now"]["field"] == "line[1].unread"
     quote["decimal_comma_mode"] = doc("false", "quote, amounts written 1,250.00")
-    res = json.loads(_vm(tmp_path, quote).stdout)
-    assert res["status"] == "verification_failed"  # 30.015 != 30.02: no rounding is assumed
+    proc = _vm(tmp_path, quote)
+    env = json.loads(proc.stdout)
+    assert proc.returncode == 3 and env["verification"]["status"] == "verification_failed"  # 30.015 != 30.02
+    assert env["ask_now"]["field"] == "line[1].amount" and env["ask_now"]["impact"] == "DECISIVE"
+    assert {o["value"] for o in env["ask_now"]["options"]} == {"30.02", "30.015"}
     for key, bare in (("amount_rounding_decimals", 2), ("tolerance", "0.01"), ("currency_tokens", ["SAR"])):
         env = json.loads(_vm(tmp_path, {**quote, key: bare}).stdout)
         assert env["status"] == "NEEDS_ENGINEER" and env["ask_now"]["field"] == key  # one question asked now
