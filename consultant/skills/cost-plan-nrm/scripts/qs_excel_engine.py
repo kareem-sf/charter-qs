@@ -1504,6 +1504,8 @@ def parse_boq_with_schema(
                         "row": r,
                         "cell": f"{get_column_letter(qty_c)}{r}",
                         "type": "NON_NUMERIC_QTY_TEXT",
+                        "quantity_text": qty_val,
+                        "unit": unit_str,  # kept so an Engineer-confirmed rate-only line still carries the client's unit
                         "detail": (
                             f"Row {r}: quantity cell holds free text {qty_val[:40]!r}; treated as narrative. Declare it in "
                             "`rate_only_tokens`/`null_tokens` if it is a pricing marker."
@@ -1760,6 +1762,10 @@ def parse_boq_with_schema(
                         if amt_c and (amt_val is not None or formula_str):
                             if amt_is_error:
                                 err_tag = "AMOUNT_CELL_ERROR"
+                            elif amt_dec is None and formula_str:
+                                # The amount is a formula with no calculated value saved in the file (written by a
+                                # tool that does not calculate). It is not zero: it is unknown until recalculated.
+                                err_tag = "AMOUNT_FORMULA_NOT_CALCULATED"
                             elif _same_sheet_number(actual, expected):
                                 err_tag = ""
                             elif rounding is None and amt_dec is not None and any(
@@ -1774,7 +1780,8 @@ def parse_boq_with_schema(
                             else:
                                 err_tag = "ZEROED_EXTENSION_ERROR" if actual == Decimal("0") else "MATH_MISMATCH"
                             if err_tag:
-                                row_anomalies.append(f"{err_tag}:{expected}!={actual}")
+                                row_anomalies.append(
+                                    f"{err_tag}:{expected}!=" + ("?" if err_tag == "AMOUNT_FORMULA_NOT_CALCULATED" else f"{actual}"))
                                 anomalies.append(
                                     {
                                         "sheet": sheet_name,
@@ -1782,7 +1789,9 @@ def parse_boq_with_schema(
                                         "type": err_tag,
                                         "detail": (
                                             f"Item {code_str or r}: {qty_dec} * {rate_dec} = {base_qr} "
-                                            f"(expected {expected}), sheet shows {actual}"
+                                            f"(expected {expected}), sheet shows "
+                                            + ("no calculated value (recalculate the file)"
+                                               if err_tag == "AMOUNT_FORMULA_NOT_CALCULATED" else f"{actual}")
                                         ),
                                     }
                                 )
@@ -1950,6 +1959,15 @@ def _hidden_sheet_findings(
         for r in parsed_rows
         if r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY") and len(r.raw_description.strip()) > 0
     }
+    # Second exact test for copies whose description was cut short: the hidden row holds the item's own quantity AND
+    # its own rate (both non-zero, compared exactly) and a text cell that begins the item's description.
+    by_qty_rate: dict[tuple[Decimal, Decimal], list[ParsedBOQRow]] = {}
+    for r in parsed_rows:
+        if r.row_kind != "MEASURED_ITEM":
+            continue
+        q, rt = to_decimal(r.quantity), to_decimal(r.rate)
+        if q and rt:
+            by_qty_rate.setdefault((q, rt), []).append(r)
     for sname in wb_f.sheetnames:
         ws_f = wb_f[sname]
         if ws_f.sheet_state == "visible":
@@ -1972,11 +1990,26 @@ def _hidden_sheet_findings(
             numeric_cells += len(nums)
             formula_cells += sum(1 for f in f_row if isinstance(f, str) and f.startswith("="))
             match = next((t for t in texts if t in bill_desc), None)
-            if match and nums and len(copy_rows) < 50:
+            item = bill_desc[match] if match else None
+            how = "description"
+            if item is None and len(nums) >= 2 and texts:
+                vals = {Decimal(str(v)) for _, v in nums}
+                for q in vals:
+                    for rt in vals:
+                        for cand in by_qty_rate.get((q, rt), []):
+                            if any(cand.raw_description.strip().startswith(t) for t in texts):
+                                item, how = cand, "description_start+quantity+rate"
+                                break
+                        if item:
+                            break
+                    if item:
+                        break
+            if item is not None and nums and len(copy_rows) < 50:
                 copy_rows.append(
                     {
                         "hidden_cell_row": r_idx,
-                        "bill_item": bill_desc[match].master_boq_id,
+                        "bill_item": item.master_boq_id,
+                        "matched_on": how,
                         "numbers": [f"{get_column_letter(c)}{r_idx}={v}" for c, v in nums[:4]],
                     }
                 )

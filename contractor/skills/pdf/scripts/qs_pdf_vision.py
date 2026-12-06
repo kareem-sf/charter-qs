@@ -19,6 +19,7 @@ Zero hardcoded annex or language regexes:
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import asdict, dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -360,6 +361,21 @@ def probe_pdf_structure(
     }
 
 
+def fold_arabic_presentation_forms(text: str) -> str:
+    """Map Arabic presentation-form glyphs (U+FB50-U+FDFF, U+FE70-U+FEFF) to their base letters (Unicode NFKC).
+
+    Many Arabic PDFs store shaped glyphs (for example U+FEB3 for seen), so extracted text does not match the same word
+    typed by the Engineer and full-text search misses it. Only those two blocks are folded: other compatibility
+    characters (m², ½, ligatures in Latin text) are left exactly as printed.
+    """
+    if not any(0xFB50 <= ord(ch) <= 0xFDFF or 0xFE70 <= ord(ch) <= 0xFEFF for ch in text):
+        return text
+    return "".join(
+        unicodedata.normalize("NFKC", ch) if (0xFB50 <= ord(ch) <= 0xFDFF or 0xFE70 <= ord(ch) <= 0xFEFF) else ch
+        for ch in text
+    )
+
+
 def triage_and_extract_pdf(
     pdf_path: Path,
     crops_dir: Path | None = None,
@@ -391,7 +407,7 @@ def triage_and_extract_pdf(
         for idx in range(len(doc)):
             pnum = idx + 1
             page = doc[idx]
-            text = (page.get_text("text") or "").strip()
+            text = fold_arabic_presentation_forms((page.get_text("text") or "").strip())
             char_count = len(text)
 
             t_count = 0
@@ -1083,6 +1099,11 @@ def parse_pdf_boq_with_schema(
                     and nxt[qty_i] and not nxt[unit_i]
                 ):
                     nxt[unit_i], cur[unit_i] = cur[unit_i], ""
+                    if description_above and desc_i < n and cur[desc_i]:
+                        # Declared layout (description above the item number): the text printed on the same line
+                        # as the unit is that item's description, so it travels down with the unit.
+                        nxt[desc_i] = f"{cur[desc_i]} {nxt[desc_i]}".strip()
+                        cur[desc_i] = ""
         return table
 
     def _page_tables(page: Any, pno: int) -> list[list[list[Any]]]:

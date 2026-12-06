@@ -328,6 +328,16 @@ def test_pdf_word_rows_on_column_ruled_pages(tmp_path: Path) -> None:
     assert rep2["no_actionable_rows"] is True and rep2["pricing_ready"] is False
 
 
+    # C08 (round 2): when the schema declares the description is typeset above the item number, the text printed on
+    # the unit's line travels down with the unit to its item instead of being glued to the previous item.
+    above = json.loads(json.dumps(schema))
+    above["row_semantics"]["description_position"] = "above"
+    rows3 = parse_pdf_boq_with_schema(p, above, return_report=True)["rows"]
+    item45 = next(r for r in rows3 if r["item_code"] == "45")
+    assert item45["raw_description"].startswith("Protection layer around stone"), item45["raw_description"]
+    assert item45["quantity"] == "2020" and item45["unit"] == "m²"
+
+
 # --------------------------------------------------------------------------------------------------------------
 # RFQ packaging: hidden measured rows are never silently dropped
 # --------------------------------------------------------------------------------------------------------------

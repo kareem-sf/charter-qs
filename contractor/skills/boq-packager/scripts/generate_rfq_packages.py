@@ -85,6 +85,30 @@ def generate_packages(
             "هل البنود المخفية في مقايسة المالك (المذكورة) جزء من نطاق العطاء؟",
             [{"value": True, "label": "yes, price them"}, {"value": False, "label": "no, exclude them"}, *cited]),
             kind="bool")
+    # A quantity cell holding free text ("7000 letters") is neither a quantity nor narrative by itself: the parser
+    # flags it and the row would silently drop out of every RFQ. Its treatment is one Fact per row.
+    rows_by_pos = {(r.sheet_name, r.row_number): r for r in report.rows}
+    for an in report.formula_anomalies:
+        if an.get("type") != "NON_NUMERIC_QTY_TEXT":
+            continue
+        row = rows_by_pos.get((an.get("sheet"), an.get("row")))
+        if row is None:
+            continue
+        treat = fb.get(f"non_numeric_quantity_rows.{row.master_boq_id}", Question(
+            f"non_numeric_quantity_rows.{row.master_boq_id}",
+            "The quantity cell holds text, so the line cannot go to a bidder with a quantity.",
+            f"{an.get('detail', '')} Is this line a priceable item (sent as rate-only, quantity blank, and raised as "
+            "an RFI) or narrative?",
+            f"خلية الكمية في الصف {an.get('row')} بورقة {an.get('sheet')} تحتوي نصاً. هل هذا البند قابل للتسعير "
+            "(يُرسل بسعر الوحدة فقط بدون كمية ويُرفع كاستيضاح) أم نص وصفي؟",
+            [{"value": "price_as_rate_only"}, {"value": "narrative_not_an_item"},
+             {"value": an.get("cell"), "source": {"type": "document", "file": boq_xlsx.name,
+                                                  "locator": f"Sheet {an.get('sheet')}, cell {an.get('cell')}"}}]),
+            kind="enum", choices=("price_as_rate_only", "narrative_not_an_item"))
+        if treat == "price_as_rate_only":
+            row.row_kind = "RATE_ONLY"
+            row.quantity = None
+            row.unit = str(an.get("unit") or "")
     packages_cfg: list[dict[str, Any]] = plan.get("packages") or []
     for pkg in packages_cfg:
         if pkg.get("procurement_mode") not in PROCUREMENT_MODES:

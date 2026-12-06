@@ -552,3 +552,74 @@ def test_branding_refuses_client_files_and_styles_generated_ones(tmp_path: Path)
     assert ws["A1"].fill.fgColor.rgb.endswith("0E1B2C") and ws.oddHeader.left.text == "Engineer Co"
     prof.write_text(json.dumps({"primary_hex": "0E1B2C"}), encoding="utf-8")
     assert _cli(BRAND_CLI, "--profile", str(prof), "--xlsx", str(gen)).returncode == 3  # company name never invented
+
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Round-2 T5 findings: uncalculated formulas, truncated hidden priced copies, quantity cells holding text
+# ---------------------------------------------------------------------------------------------------------------
+def _t5_like_bill(tmp: Path) -> Path:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Bill"
+    ws.append(["No", "Description", "Unit", "Qty", "Rate", "Amount"])
+    ws.append([1, "Granular sub-base, close graded material mixed in plant at OMC", "cum", 120, 2924.85, "=D2*E2"])
+    ws.append([2, "Lettering in cement concrete", "Per letter", "7000 letters", 6.15, "=D3*E3"])
+    leg = wb.create_sheet("IPC_Backup_Rev0")
+    leg.sheet_state = "hidden"
+    leg.append(["Sl", "Description", "Qty", "Unit", "Estimated Rate", "Amount"])
+    leg.append(["1", "Granular sub-base, close graded", 120, "cum", 2924.85, 350982])
+    p = tmp / "t5.xlsx"
+    wb.save(p)  # openpyxl saves formulas without calculated values
+    return p
+
+
+T5_SHEET = {"sheet_name": "Bill", "sheet_role": "BOQ_BILL", "data_start_row": 2,
+            "columns": {"code_col": 1, "description_col": 2, "unit_col": 3, "qty_col": 4, "rate_col": 5, "amount_col": 6},
+            "row_semantics": {"min_unquantified_preamble_len": 100000}}
+
+
+def test_engine_flags_uncalculated_formula_and_truncated_hidden_priced_copy(tmp_path: Path) -> None:
+    sys.path.insert(0, str(REPO / "_shared"))
+    from qs_excel_engine import parse_boq_with_schema
+
+    rep = parse_boq_with_schema(_t5_like_bill(tmp_path), {"sheets": [T5_SHEET]})
+    types = {(a["type"], a.get("row")) for a in rep.formula_anomalies}
+    assert ("AMOUNT_FORMULA_NOT_CALCULATED", 2) in types and ("ZEROED_EXTENSION_ERROR", 2) not in types
+    qty_text = next(a for a in rep.formula_anomalies if a["type"] == "NON_NUMERIC_QTY_TEXT")
+    assert qty_text["unit"] == "Per letter" and qty_text["quantity_text"] == "7000 letters"
+    copy_flag = next(a for a in rep.formula_anomalies if a["type"] == "HIDDEN_SHEET_PRICED_COPY_OF_BILL")
+    assert copy_flag["rows"][0]["matched_on"] == "description_start+quantity+rate"
+
+
+def test_packager_asks_how_to_treat_a_quantity_cell_holding_text(tmp_path: Path) -> None:
+    boq = _t5_like_bill(tmp_path)
+    schema = tmp_path / "schema.json"
+    schema.write_text(json.dumps({"sheets": [T5_SHEET]}), encoding="utf-8")
+    plan = {"attendance_matrix": eng({"Scaffolding": "Main Contractor"}),
+            "packages": [{"package_code": "WP", "package_name": "Civil", "procurement_mode": "SUPPLY_ONLY",
+                          "approved_vendors": [], "master_boq_ids": ["BOQ-BILL-R0002"]}]}
+    pp = tmp_path / "plan.json"
+
+    def run() -> subprocess.CompletedProcess:
+        pp.write_text(json.dumps(plan), encoding="utf-8")
+        return _cli(RFQ_GEN, "--boq", str(boq), "--schema-json", str(schema), "--plan-json", str(pp),
+                    "--out-dir", str(tmp_path / "out"))
+
+    env = json.loads(run().stdout)
+    assert env["ask_now"]["field"] == "non_numeric_quantity_rows.BOQ-BILL-R0003" and env["missing_count"] == 1
+    plan["non_numeric_quantity_rows"] = {"BOQ-BILL-R0003": eng("price_as_rate_only")}
+    plan["packages"][0]["master_boq_ids"].append("BOQ-BILL-R0003")
+    proc = run()
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    ws = openpyxl.load_workbook(next((tmp_path / "out").glob("RFQ_*.xlsx")))["RFQ_BOQ_Pricing"]
+    row = next(r for r in ws.iter_rows(min_row=2, values_only=True) if r[0] == "BOQ-BILL-R0003")
+    assert row[3] == "Per letter" and row[4] is None  # client unit kept, quantity blank, never 0
+
+
+def test_pdf_triage_folds_arabic_presentation_forms_only() -> None:
+    sys.path.insert(0, str(REPO / "_shared"))
+    from qs_pdf_vision import fold_arabic_presentation_forms
+
+    shaped = "\ufeb3\ufee0\u0637\ufe94 m\u00b2"  # C07 page 1 stores "سلطة" as shaped glyphs
+    assert fold_arabic_presentation_forms(shaped) == "\u0633\u0644\u0637\u0629 m\u00b2"  # m² untouched
