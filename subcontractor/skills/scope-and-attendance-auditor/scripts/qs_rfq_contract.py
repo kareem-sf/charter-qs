@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["openpyxl>=3.1.2"]
+# ///
+"""CharterQS Subcontractor RFQ Workbook Schema Contract (Pass 2 reader).
+
+Zero-hardcode rule: a Main Contractor's RFQ can have any sheet names, header rows, column order,
+languages and quantity tokens. The Host Agent inspects the Pass-1 structural X-ray
+(`--probe`) and synthesizes an `RfqWorkbookContract` JSON. This module only executes that contract.
+
+The single exception is CharterQS's OWN `boq-packager` RFQ output, whose layout is defined by this
+repository (sheet `RFQ_BOQ_Pricing`, header cell A1 `Master_BOQ_ID`). That layout is recognised by its
+structural signature, never by guessing a third-party template.
+
+Contract shape (all column numbers are 1-based):
+{
+  "pricing": {
+    "sheets": [{"sheet_name": "Bill2", "first_data_row": 5, "last_data_row": null,
+                "columns": {"id_col": 1, "code_col": 1, "description_col": 2, "unit_col": 3, "qty_col": 4,
+                            "supply_rate_col": null, "install_rate_col": null, "rate_col": 5,
+                            "amount_col": 6, "brand_col": null}}],
+    "lump_sum_qty_tokens": ["Item"],          # quantity cells that mean "one lump sum" (agent-confirmed)
+    "row_kind_overrides": {"24.01": "PROVISIONAL_SUM"}
+  },
+  "attendance": {...}   # optional, see audit_main_contractor_rfq.py
+}
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from dataclasses import asdict, dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from qs_excel_engine import to_decimal
+
+ROW_KINDS = (
+    "MEASURED",
+    "LUMP_SUM",
+    "RATE_ONLY",
+    "PROVISIONAL_SUM",
+    "PERCENTAGE_ADJUSTMENT",
+    "DAYWORK",
+    "EXCLUDED",
+)
+NATIVE_SHEET = "RFQ_BOQ_Pricing"
+NATIVE_ATT_SHEET = "Instructions_&_Attendance"
+NATIVE_SIGNATURE = "Master_BOQ_ID"
+
+
+class AgentSchemaRequired(Exception):
+    """Raised when a third-party workbook is supplied without an agent-synthesized contract."""
+
+
+def norm_text(val: Any) -> str:
+    """Unicode-normalised, whitespace-collapsed, case-folded text (language-agnostic comparison key)."""
+    s = unicodedata.normalize("NFKC", str(val or ""))
+    return re.sub(r"\s+", " ", s).strip().casefold()
+
+
+@dataclass
+class RfqRow:
+    sheet: str
+    row: int
+    item_code: str
+    line_key: str
+    description: str
+    unit: str
+    qty_raw: Any
+    quantity: str | None
+    row_kind: str
+    prefilled_rate: str | None = None
+    prefilled_amount: str | None = None
+    rate_cells_with_formulas: list[str] = field(default_factory=list)
+    amount_formula: str = ""
+    flags: list[str] = field(default_factory=list)
+
+    def citation(self, file_name: str) -> str:
+        return f"[{file_name} - Sheet {self.sheet} - Row {self.row}]"
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def native_contract(wb: Any) -> dict[str, Any] | None:
+    """Return the contract for CharterQS's own boq-packager RFQ layout, or None for any other workbook."""
+    if NATIVE_SHEET not in wb.sheetnames:
+        return None
+    if str(wb[NATIVE_SHEET].cell(1, 1).value or "").strip() != NATIVE_SIGNATURE:
+        return None
+    contract: dict[str, Any] = {
+        "pricing": {
+            "sheets": [
+                {
+                    "sheet_name": NATIVE_SHEET,
+                    "first_data_row": 2,
+                    "last_data_row": None,
+                    "columns": {
+                        "id_col": 1, "code_col": 2, "description_col": 3, "unit_col": 4, "qty_col": 5,
+                        "supply_rate_col": 6, "install_rate_col": 7, "rate_col": None,
+                        "amount_col": 9, "brand_col": 10,
+                    },
+                }
+            ],
+            "lump_sum_qty_tokens": [],
+            "row_kind_overrides": {},
+            # The native RFQ header states "(Excl. Tax)" on the rate columns (boq-packager output).
+            "native_rates_tax_basis": "EXCLUSIVE",
+        }
+    }
+    if NATIVE_ATT_SHEET in wb.sheetnames:
+        contract["attendance"] = {
+            "kind": "xlsx_allocation_text",
+            "sheet_name": NATIVE_ATT_SHEET,
+            "header_cell_values": ["Responsibility / Attendance Item", "Attendance Item"],
+            "item_col": 1,
+            "allocation_col": 2,
+        }
+    return contract
+
+
+def load_contract(schema_json: Path | None, wb: Any) -> tuple[dict[str, Any], str]:
+    if schema_json is not None:
+        return json.loads(Path(schema_json).read_text(encoding="utf-8-sig")), "agent_schema"
+    nat = native_contract(wb)
+    if nat is not None:
+        return nat, "charterqs_native_layout"
+    raise AgentSchemaRequired(
+        "[AGENT_SCHEMA_REQUIRED] This RFQ is not a CharterQS boq-packager workbook. Run with --probe, "
+        "read the structural X-ray, and pass an RfqWorkbookContract via --schema-json."
+    )
+
+
+def _col(cols: dict[str, Any], key: str) -> int:
+    try:
+        return int(cols.get(key) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _cell_is_formula(v: Any) -> bool:
+    return isinstance(v, str) and v.startswith("=")
+
+
+def read_pricing_rows(wb_f: Any, wb_v: Any, contract: dict[str, Any]) -> tuple[list[RfqRow], dict[str, Any]]:
+    """Execute the pricing block of the contract. Returns rows plus structural diagnostics."""
+    pricing = contract.get("pricing") or {}
+    sheets = pricing.get("sheets") or []
+    if not sheets:
+        raise AgentSchemaRequired("[AGENT_SCHEMA_REQUIRED] contract.pricing.sheets must list at least one priced sheet.")
+    lump_tokens = {norm_text(t) for t in (pricing.get("lump_sum_qty_tokens") or []) if norm_text(t)}
+    overrides = {str(k).strip(): str(v).strip().upper() for k, v in (pricing.get("row_kind_overrides") or {}).items()}
+    bad_kinds = sorted({v for v in overrides.values() if v not in ROW_KINDS})
+    if bad_kinds:
+        raise ValueError(f"row_kind_overrides uses unknown kinds {bad_kinds}; allowed: {list(ROW_KINDS)}")
+
+    rows: list[RfqRow] = []
+    unmapped_qty_tokens: dict[str, int] = {}
+    missing_sheets: list[str] = []
+    for spec in sheets:
+        sname = str(spec.get("sheet_name") or "")
+        if sname not in wb_f.sheetnames:
+            missing_sheets.append(sname)
+            continue
+        ws_f, ws_v = wb_f[sname], wb_v[sname]
+        cols = spec.get("columns") or {}
+        id_c = _col(cols, "id_col") or _col(cols, "code_col")
+        code_c = _col(cols, "code_col") or id_c
+        desc_c, unit_c, qty_c = _col(cols, "description_col"), _col(cols, "unit_col"), _col(cols, "qty_col")
+        rate_cols = [c for c in (_col(cols, "supply_rate_col"), _col(cols, "install_rate_col"), _col(cols, "rate_col")) if c]
+        amt_c = _col(cols, "amount_col")
+        if not id_c or not qty_c or not rate_cols:
+            raise ValueError(f"Sheet '{sname}': columns.id_col/code_col, qty_col and at least one rate column are required.")
+        first = int(spec.get("first_data_row") or 1)
+        last = int(spec.get("last_data_row") or ws_f.max_row)
+        for r in range(first, min(last, ws_f.max_row) + 1):
+            code = str(ws_v.cell(r, id_c).value if ws_v.cell(r, id_c).value is not None else "").strip()
+            if not code:
+                continue
+            item_code = str(ws_v.cell(r, code_c).value or code).strip()
+            desc = str(ws_v.cell(r, desc_c).value or "").strip() if desc_c else ""
+            unit = str(ws_v.cell(r, unit_c).value or "").strip() if unit_c else ""
+            qraw = ws_v.cell(r, qty_c).value
+            qdec = to_decimal(qraw)
+            flags: list[str] = []
+            if code in overrides:
+                kind = overrides[code]
+            elif qdec is not None and qdec > 0:
+                kind = "MEASURED"
+            elif isinstance(qraw, str) and norm_text(qraw) in lump_tokens:
+                kind = "LUMP_SUM"
+                qdec = Decimal("1")
+            else:
+                kind = "RATE_ONLY"
+                if isinstance(qraw, str) and qraw.strip() and qdec is None:
+                    tok = qraw.strip()
+                    unmapped_qty_tokens[tok] = unmapped_qty_tokens.get(tok, 0) + 1
+                    flags.append(f"QTY_TOKEN_UNMAPPED:{tok}")
+            if kind == "LUMP_SUM" and qdec is None:
+                qdec = Decimal("1")
+            pre_rate = None
+            rate_formula_cells: list[str] = []
+            for rc in rate_cols:
+                fv = ws_f.cell(r, rc).value
+                if _cell_is_formula(fv):
+                    rate_formula_cells.append(ws_f.cell(r, rc).coordinate)
+                    continue
+                dv = to_decimal(ws_v.cell(r, rc).value)
+                if dv is not None and dv != 0:
+                    pre_rate = str(dv)
+            pre_amt = None
+            amt_formula = ""
+            if amt_c:
+                fa = ws_f.cell(r, amt_c).value
+                if _cell_is_formula(fa):
+                    amt_formula = fa
+                else:
+                    da = to_decimal(ws_v.cell(r, amt_c).value)
+                    if da is not None and da != 0:
+                        pre_amt = str(da)
+            if pre_rate or pre_amt:
+                flags.append("PREFILLED_BY_MAIN_CONTRACTOR")
+            rows.append(
+                RfqRow(
+                    sheet=sname, row=r, item_code=item_code, line_key=code, description=desc, unit=unit,
+                    qty_raw=qraw if not isinstance(qraw, Decimal) else str(qraw),
+                    quantity=str(qdec) if qdec is not None else None, row_kind=kind,
+                    prefilled_rate=pre_rate, prefilled_amount=pre_amt,
+                    rate_cells_with_formulas=rate_formula_cells, amount_formula=amt_formula, flags=flags,
+                )
+            )
+
+    # Line keys must be unique; when the same code repeats across sheets, qualify it with the sheet name.
+    by_key: dict[str, list[RfqRow]] = {}
+    for rw in rows:
+        by_key.setdefault(rw.line_key, []).append(rw)
+    duplicate_within_sheet: list[str] = []
+    for key, grp in by_key.items():
+        if len(grp) > 1:
+            seen_sheets: dict[str, int] = {}
+            for rw in grp:
+                seen_sheets[rw.sheet] = seen_sheets.get(rw.sheet, 0) + 1
+                rw.line_key = f"{rw.sheet}::{key}"
+            for s, n in seen_sheets.items():
+                if n > 1:
+                    duplicate_within_sheet.append(f"{s}::{key}")
+                    for rw in grp:
+                        if rw.sheet == s:
+                            rw.flags.append("DUPLICATE_ITEM_CODE_IN_SHEET")
+                            rw.line_key = f"{rw.sheet}::{key}@R{rw.row}"
+    diagnostics = {
+        "missing_sheets": missing_sheets,
+        "unmapped_qty_tokens": unmapped_qty_tokens,
+        "duplicate_item_codes_within_sheet": sorted(duplicate_within_sheet),
+    }
+    return rows, diagnostics
