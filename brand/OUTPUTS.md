@@ -20,11 +20,12 @@ When a contractor or consultant has configured `company-branding`, **their** ide
 | `alert_hex` | Anomaly text, failed checks | `B42318` (neg) |
 | `font_heading` / `font_body` | Office fonts | `Calibri` (see §2) |
 | `header_tagline` | Confidentiality line | `Commercial & Tendering - Confidential` / `إدارة العطاءات - سري` |
-| `currency_default` | ISO code before amounts | From the tender; never assumed |
 
 Hex values are written without `#` to match the profile format and `openpyxl`.
 
 ---
+
+> `apply_contractor_brand.py` refuses any workbook without a `Provenance` sheet or the `CharterQS generated` keyword, so a client's own file is never restyled.
 
 ## 2. Fonts in Office files
 

@@ -118,7 +118,7 @@ Thirty-four self-contained skills in five role packs. Each pack has a router tha
 | `tender-rfi-hunter` | Finds conflicts across BOQ, specs, drawings and programme; writes a consultant RFI log and a separate internal risk log |
 | `qto-takeoff-verifier` | Compares DXF and IFC take-off against the client BOQ (`REMEASURED` vs `LUMP_SUM`) |
 | `boq-packager` | Parses the BOQ hierarchy, plans make-vs-buy, checks 100% quantity conservation and writes price-free RFQs |
-| `bid-leveler` | Extracts returned RFQs, flags tampered units, quantities or descriptions, normalises FX/VAT and builds `Bid_Comparison.xlsx` |
+| `bid-leveler` | Extracts returned RFQs, flags tampered units, quantities or descriptions, normalises FX/VAT and plugs missing rates from Engineer-confirmed Facts, and builds `Bid_Comparison.xlsx` |
 | `dry-cost-builder` | First-principles M + L + P + S rate cards, zero-blank gate, Pareto drivers and `Master_Dry_Cost_Workbook.xlsx` |
 | `commercial-closer` | Preliminaries, S-curve cash flow and net financing cost, markup spread and non-destructive client BOQ write-back |
 | `xlsx` | QS workbook builder and formula checker (LibreOffice recalculation, or a static check without it) |
@@ -133,7 +133,7 @@ Thirty-four self-contained skills in five role packs. Each pack has a router tha
 |---|---|
 | `consultant-router` | Routes cost-consultant and PQS requests |
 | `cost-plan-nrm` | Elemental cost plan structured on NRM1 with cost / m² GIFA benchmarks |
-| `pte-and-boq-auditor` | Pre-issue BOQ hygiene: strips hidden legacy IPC / backup tabs and leaked pre-tender estimate rates |
+| `pte-and-boq-auditor` | Pre-issue BOQ hygiene: audits hidden tabs, comments and bound rates, and removes only what the Engineer decides (percentage-rate BoQs keep their rates) |
 | `tender-evaluation-report` | Arithmetic audit across bidders, conditional discounts outside provisional sums, front-loading and unbalanced-rate detection |
 | `interim-valuation-certifier` | Interim payment certificate: measured work, variations, materials on site, retention and its limit, advance recovery, less previous certificates, applied-vs-certified register |
 | `variation-and-final-account` | Values variations by the contract's method (BOQ rate, pro-rata, star rate, dayworks), remeasures, adjusts provisional sums and settles the final account |
@@ -145,7 +145,7 @@ Thirty-four self-contained skills in five role packs. Each pack has a router tha
 | `subcontractor-router` | Routes trade subcontractor and supplier quotation requests |
 | `scope-and-attendance-auditor` | Reads the main contractor's attendance matrix (Excel or PDF tick-box schedules: scaffold, craneage, power, water, testing) and flags rate-only traps |
 | `trade-quotation-builder` | Fills supply, install and brand into the contractor's `RFQ_*.xlsx` without changing its structure, with declared tax basis, lump-sum, provisional-sum and percentage lines |
-| `subcontract-terms-risk-review` | Cited risk register for the subcontract (pay-when-paid, set-off, LDs, retention, bonds, flow-down) and a list of protections it lacks |
+| `subcontract-terms-risk-review` | Cited register of proposed subcontract risk flags (pay-when-paid, set-off, LDs, retention, bonds, flow-down) with full clause text; the Engineer confirms or rejects each flag and each topic with no matching clause |
 | `subcontract-payment-application` | Monthly payment application to the main contractor: measured work, variations, materials, retention and its limit, contra-charges, VAT, due and final dates |
 
 ### Client / Employer · المالك / صاحب العمل (`client/skills/`, 5)
@@ -153,8 +153,8 @@ Thirty-four self-contained skills in five role packs. Each pack has a router tha
 | Skill | What it does |
 |---|---|
 | `client-router` | Routes employer and developer requests |
-| `capex-feasibility-cashflow` | CapEx budget, contingency and a monthly funding drawdown S-curve reconciled to the cent |
-| `award-governance-gate` | Checks the PQS evaluation against approved budget, bidder count, security and FIDIC 14.2 safeguards before award |
+| `capex-feasibility-cashflow` | CapEx budget, contingency and a monthly funding drawdown from the contractor's programme or forecast (no built-in curve), reconciled to the cent |
+| `award-governance-gate` | Checks the PQS evaluation against approved budget, bidder count, security and FIDIC 14.2 safeguards before award, with thresholds from the procurement policy or the Engineer |
 | `change-control-board` | Routes each change order to the authority that must approve it, tracks contingency drawdown and the contract growth cap, and spots split changes |
 | `drawdown-and-retention-ledger` | Checks the certificate chain, retention limit, certified vs. paid and lender funding draws |
 
@@ -163,7 +163,7 @@ Thirty-four self-contained skills in five role packs. Each pack has a router tha
 | Skill | What it does |
 |---|---|
 | `claims-router` | Routes claims, delay and quantum requests |
-| `delay-analysis-tia` | Time impact analysis on Primavera P6 programmes, with a CPM engine checked against the dates P6 itself stored; refuses to run when the programme fails that check |
+| `delay-analysis-tia` | Time impact analysis or contemporaneous windows analysis on Primavera P6 programmes, with a CPM engine checked against the dates P6 itself stored. Progress settings, data date, calendars and the critical-float threshold come from the file or the Engineer, never a default |
 | `delay-quantum` | Prolongation cost, head-office overhead (Eichleay, Hudson, Emden and others) and measured-mile disruption |
 | `notice-time-bar-tracker` | Notice deadlines and time bars (for example FIDIC 20.2) and the claim compliance timeline |
 
