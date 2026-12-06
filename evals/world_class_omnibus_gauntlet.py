@@ -502,13 +502,19 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
         ])
         gdb_q.close()
 
+        # Strict EITL: BOQ quantities are cited, mappings / tolerance / contract basis / unstated IFC units confirmed.
+        _QTO_BOQ_SRC = {"type": "document", "file": "Client_BOQ.xlsx", "locator": "Sheet BOQ"}
+        _QTO_ENG = {"type": "engineer", "question": "Confirm", "answer": "Confirmed", "confirmed_at": "2026-12-06T09:00:00Z"}
+        _ifc_entry = {"path": str(ifc_p), "confirmed_unit_scale_to_si": {
+            "VOLUMEUNIT": {"value": "1", "source": _QTO_ENG}, "AREAUNIT": {"value": "1", "source": _QTO_ENG}}}
         base_mappings = [
             {
                 "master_boq_id": "BOQ:PIPE-00",
                 "item_code": "33.01",
                 "description": "HDPE Storm Trench Excavation & Bedding (LINE + ARC + Open Polyline)",
                 "unit": "m",
-                "boq_quantity": "100.00",
+                "boq_quantity": {"value": "100.00", "source": _QTO_BOQ_SRC},
+                "mapping_source": _QTO_ENG,
                 "source_type": "CAD_LAYER",
                 "layer": "C-PIPE-TRENCH",
                 "metric": "open_linear_length",
@@ -518,7 +524,8 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
                 "item_code": "03.10",
                 "description": "250mm Reinforced Concrete Slab on Grade (Closed LWPOLYLINE)",
                 "unit": "m2",
-                "boq_quantity": "300.00",
+                "boq_quantity": {"value": "300.00", "source": _QTO_BOQ_SRC},
+                "mapping_source": _QTO_ENG,
                 "source_type": "CAD_LAYER",
                 "layer": "S-SLAB-SOG",
                 "metric": "closed_area",
@@ -528,7 +535,8 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
                 "item_code": "03.20",
                 "description": "Circular Equipment Tank Foundation Pads (DXF CIRCLEs)",
                 "unit": "m2",
-                "boq_quantity": "201.00",
+                "boq_quantity": {"value": "201.00", "source": _QTO_BOQ_SRC},
+                "mapping_source": _QTO_ENG,
                 "source_type": "CAD_LAYER",
                 "layer": "S-TANK-PAD",
                 "metric": "closed_area",
@@ -538,7 +546,8 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
                 "item_code": "23.99",
                 "description": "Motorized UL555 Fire Dampers (Drawn on CAD, Missing in BOQ!)",
                 "unit": "Nr",
-                "boq_quantity": "0",
+                "boq_quantity": {"value": "0", "source": _QTO_BOQ_SRC},
+                "mapping_source": _QTO_ENG,
                 "source_type": "CAD_BLOCK",
                 "block_name": "MEP_FIRE_DAMPER",
             },
@@ -547,7 +556,8 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
                 "item_code": "03.30",
                 "description": "300mm C40 Shear Walls Net Concrete Volume (IFC NetVolume)",
                 "unit": "m3",
-                "boq_quantity": "84.00",
+                "boq_quantity": {"value": "84.00", "source": _QTO_BOQ_SRC},
+                "mapping_source": _QTO_ENG,
                 "source_type": "IFC_QUANTITY",
                 "ifc_class": "IFCWALLSTANDARDCASE",
                 "quantity_name": "NetVolume",
@@ -557,7 +567,8 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
                 "item_code": "03.31",
                 "description": "Fair-Faced Wall Formwork Area (IFC NetSideArea)",
                 "unit": "m2",
-                "boq_quantity": "480.00",
+                "boq_quantity": {"value": "480.00", "source": _QTO_BOQ_SRC},
+                "mapping_source": _QTO_ENG,
                 "source_type": "IFC_QUANTITY",
                 "ifc_class": "IFCWALLSTANDARDCASE",
                 "quantity_name": "NetSideArea",
@@ -567,10 +578,10 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
         qto_ls_cfg = tmp / "qto_ls.json"
         qto_ls_cfg.write_text(
             json.dumps({
-                "contract_type": "LUMP_SUM",
-                "tolerance_pct": "5.0",
+                "contract_type": {"value": "LUMP_SUM", "source": _QTO_ENG},
+                "tolerance_pct": {"value": "5.0", "source": _QTO_ENG},
                 "dxf_files": [str(dxf_p)],
-                "ifc_files": [str(ifc_p)],
+                "ifc_files": [_ifc_entry],
                 "mappings": base_mappings,
             }),
             encoding="utf-8",
@@ -595,14 +606,14 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
             p_qto_gate.returncode == 3
             and qto_ls_res["items_checked"] == 6
             and qto_ls_res["variance_alerts_count"] == 4
-            and alerts_by_id["BOQ:SLAB-01"]["qto_qty"] == "375.00"
+            and Decimal(alerts_by_id["BOQ:SLAB-01"]["qto_qty"]) == Decimal("375")
             and alerts_by_id["BOQ:SLAB-01"]["status"] == "SIGNIFICANT_OVERRUN"
             and "LUMP-SUM LOSS TRAP" in alerts_by_id["BOQ:SLAB-01"]["commercial_action"]
-            and alerts_by_id["BOQ:PAD-02"]["qto_qty"] == "157.08"
+            and abs(Decimal(alerts_by_id["BOQ:PAD-02"]["qto_qty"]) - Decimal("157.0796")) < Decimal("0.0001")
             and alerts_by_id["BOQ:PAD-02"]["status"] == "SIGNIFICANT_UNDERRUN"
-            and alerts_by_id["BOQ:DAMP-99"]["qto_qty"] == "14.00"
+            and Decimal(alerts_by_id["BOQ:DAMP-99"]["qto_qty"]) == 14
             and alerts_by_id["BOQ:DAMP-99"]["status"] == "UNMEASURED_IN_BOQ"
-            and alerts_by_id["BOQ:FORM-04"]["qto_qty"] == "560.00"
+            and Decimal(alerts_by_id["BOQ:FORM-04"]["qto_qty"]) == 560
             and qto_rfi_cnt == 4
             and qto_ls_res["formula_verification"]["status"] == "ok",
             f"gate_rc={p_qto_gate.returncode}, alerts={qto_ls_res['variance_alerts_count']}, slab={alerts_by_id.get('BOQ:SLAB-01',{}).get('qto_qty')}, pad={alerts_by_id.get('BOQ:PAD-02',{}).get('qto_qty')}, damp={alerts_by_id.get('BOQ:DAMP-99',{}).get('qto_qty')}, form={alerts_by_id.get('BOQ:FORM-04',{}).get('qto_qty')}, rfis={qto_rfi_cnt}",
@@ -612,10 +623,10 @@ def run_omnibus_gauntlet() -> dict[str, Any]:
         qto_rm_cfg = tmp / "qto_rm.json"
         qto_rm_cfg.write_text(
             json.dumps({
-                "contract_type": "REMEASURED",
-                "tolerance_pct": "5.0",
+                "contract_type": {"value": "REMEASURED", "source": _QTO_ENG},
+                "tolerance_pct": {"value": "5.0", "source": _QTO_ENG},
                 "dxf_files": [str(dxf_p)],
-                "ifc_files": [str(ifc_p)],
+                "ifc_files": [_ifc_entry],
                 "mappings": base_mappings,
             }),
             encoding="utf-8",

@@ -55,18 +55,22 @@ def _probe_dxf(f: Path) -> dict[str, Any]:
         "measurement_system": m["measurement_system"],
         "extents": m["extents"],
         "unit_plausibility_warnings": dxf_unit_plausibility(m),
+        # Preview of the 40 busiest layers (display only; the reconciler measures every layer). Metric values are
+        # null for a unitless drawing; raw_* values are in drawing units.
         "layer_qto_preview": {
             k: {x: v[x] for x in ("entity_count", "block_count", "open_linear_length", "closed_area",
-                                  "closed_perimeter", "hatch_area")}
+                                  "closed_perimeter", "hatch_area", "raw_open_linear_length", "raw_closed_area",
+                                  "raw_closed_perimeter", "raw_hatch_area")}
             for k, v in busiest
         },
+        "layer_qto_preview_shows": f"{len(busiest)} of {len(m['layer_qto_summary'])} layers",
         "normalized_units": [m["normalized_unit_linear"], m["normalized_unit_area"]],
         "unmeasured_entities": m["unmeasured_entities"],
         "unexploded_inserts": m["unexploded_inserts"],
         "invalid_closed_shapes_by_layer": m["invalid_closed_shapes_by_layer"],
-        "blocks_defined_not_inserted": m["blocks_defined_not_inserted"][:40],
+        "blocks_defined_not_inserted": m["blocks_defined_not_inserted"],
     })
-    out.setdefault("block_counts", dict(list(m["block_counts"].items())[:40]))
+    out.setdefault("block_counts", m["block_counts"])
     return out
 
 
