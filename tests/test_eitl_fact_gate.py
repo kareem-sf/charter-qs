@@ -98,3 +98,49 @@ def test_envelope_asks_exactly_one_question_now_and_exits_3(tmp_path: Path) -> N
     assert env["missing_count"] == 2
     assert env["ask_now"]["field"] == "retention.rate_pct"
     assert env["ask_now"]["question_ar"] == "نسبة المحتجزات؟"
+
+
+def test_ask_now_is_the_decisive_question_not_the_first_one_read(tmp_path: Path) -> None:
+    # Blind red-team runs showed engines asking the rounding rule first while the fact that decides the result
+    # (retention limit, contingency, a words-vs-figures conflict) waited behind it.
+    script = tmp_path / "order.py"
+    script.write_text(
+        textwrap.dedent(
+            f"""
+            import sys
+            sys.path.insert(0, {str(REPO_ROOT / "_shared")!r})
+            from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer
+            doc = lambda loc: {{"type": "document", "file": "Contract.pdf", "locator": loc}}
+            fb = FactBook({{}})
+            fb.get("rounding.mode", Question("rounding.mode", "money", "Rounding?", "التقريب؟"), kind="text", impact="PRESENTATION")
+            fb.get("retention.limit_pct", Question("retention.limit_pct", "limit", "Limit?", "الحد؟"), kind="percent")
+            fb.get("award.winner_rule", Question("award.winner_rule", "ranking", "Rule?", "القاعدة؟"), kind="text", impact="DECISIVE")
+            fb.get("retention.rate_pct", Question("retention.rate_pct", "rate", "Rate?", "النسبة؟"), kind="percent",
+                   candidates=[{{"value": "5", "source": doc("p.3")}}, {{"value": "10", "source": doc("p.9")}}])
+            try:
+                fb.require_complete()
+            except NeedsEngineer as err:
+                emit_needs_engineer(err, language="en")
+            """
+        ),
+        encoding="utf-8",
+    )
+    proc = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == EXIT_NEEDS_ENGINEER, proc.stderr
+    env = json.loads(proc.stdout)
+    assert env["ask_now"]["field"] == "retention.rate_pct"  # two cited values in the documents: conflict first
+    assert [m["field"] for m in env["missing"]] == [
+        "retention.rate_pct", "award.winner_rule", "retention.limit_pct", "rounding.mode"]
+
+
+def test_impact_must_be_a_known_rank() -> None:
+    with pytest.raises(ValueError):
+        FactBook({}).get("x", q("x"), impact="URGENT")
+
+
+def test_enum_choices_without_sources_are_not_a_document_conflict() -> None:
+    from qs_eitl import _ask_order
+
+    choice = {"field": "mode", "question": {"impact": "MATERIAL", "options": [{"value": "half_up"}, {"value": "half_even"}]}}
+    first = {"field": "decimals", "question": {"impact": "MATERIAL", "options": []}}
+    assert [m["field"] for m in _ask_order([first, choice])] == ["decimals", "mode"]

@@ -160,12 +160,12 @@ def money_from_facts(fb: FactBook, prefix: str = "rounding") -> Money | None:
         f"{prefix}.minor_unit_decimals",
         "How many decimal places does the contract currency use for money (for example 2 for cents, 0 for whole units, 3 for fils)?",
         "كم عدد الخانات العشرية للمبالغ بعملة العقد (مثلا 2 للسنتات، 0 للوحدات الصحيحة، 3 للفلس)؟",
-        "every money figure is rounded to the contract's minor unit"), kind="int", minimum=Decimal("0"), maximum=Decimal("4"))
+        "every money figure is rounded to the contract's minor unit"), kind="int", minimum=Decimal("0"), maximum=Decimal("4"), impact="PRESENTATION")
     mode = fb.get(f"{prefix}.mode", ask(
         f"{prefix}.mode",
         "Which rounding rule applies to money: half_up (0.005 -> 0.01), half_even (banker's), down or up?",
         "ما قاعدة التقريب للمبالغ: half_up (0.005 تقرب لأعلى)، half_even (تقريب بنكي)، down أو up؟",
-        "rounding changes every extended amount"), kind="enum", choices=sorted(ROUNDING_MODES))
+        "rounding changes every extended amount"), kind="enum", choices=sorted(ROUNDING_MODES), impact="PRESENTATION")
     if d is None or mode is None:
         return None
     return Money(int(d), str(mode))

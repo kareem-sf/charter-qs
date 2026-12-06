@@ -46,16 +46,40 @@ class NeedsEngineer(Exception):
 
 @dataclass
 class Question:
-    """What the agent asks the Engineer when a Fact is missing. Options may only come from the documents."""
+    """What the agent asks the Engineer when a Fact is missing. Options may only come from the documents.
+
+    `impact` orders the questions so `ask_now` is the one that decides the result, not the first one the engine
+    happened to read: DECISIVE (changes which bid wins, the amount due, whether a claim is barred, the critical path)
+    before MATERIAL (changes a figure) before PRESENTATION (rounding, display units). A fact for which the documents
+    themselves give two or more cited values is a document conflict and is always asked first.
+    """
 
     field: str
     why: str
     en: str
     ar: str
     options: list[dict[str, Any]] = field(default_factory=list)
+    impact: str = "MATERIAL"
 
     def as_dict(self) -> dict[str, Any]:
-        return {"field": self.field, "why": self.why, "question_en": self.en, "question_ar": self.ar, "options": self.options}
+        return {"field": self.field, "why": self.why, "question_en": self.en, "question_ar": self.ar,
+                "options": self.options, "impact": self.impact}
+
+
+IMPACT_ORDER = {"DOCUMENT_CONFLICT": 0, "DECISIVE": 1, "MATERIAL": 2, "PRESENTATION": 3}
+
+
+def _ask_order(missing: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Stable order: document conflicts, then decisive, material, presentation facts (engine order within a rank)."""
+    def rank(m: dict[str, Any]) -> int:
+        q = m.get("question") or {}
+        cited = {str(o.get("value")) for o in q.get("options") or []
+                 if isinstance(o, dict) and _source_problem(o.get("source")) is None
+                 and (o.get("source") or {}).get("type") == "document"}
+        if len(cited) >= 2:  # the documents themselves state two different values: a conflict, asked first
+            return IMPACT_ORDER["DOCUMENT_CONFLICT"]
+        return IMPACT_ORDER.get(str(q.get("impact") or "MATERIAL"), IMPACT_ORDER["MATERIAL"])
+    return sorted(missing, key=rank)
 
 
 def _source_problem(source: Any) -> str | None:
@@ -116,8 +140,15 @@ class FactBook:
         minimum: Decimal | None = None,
         maximum: Decimal | None = None,
         candidates: Iterable[dict[str, Any]] | None = None,
+        impact: str | None = None,
     ) -> Any:
-        """Return the Fact's value, or record a missing Fact and return None. Call `require_complete()` after."""
+        """Return the Fact's value, or record a missing Fact and return None. Call `require_complete()` after.
+
+        `impact` (DECISIVE | MATERIAL | PRESENTATION) overrides the Question's own rank for `ask_now` ordering."""
+        if impact is not None:
+            if impact not in IMPACT_ORDER or impact == "DOCUMENT_CONFLICT":
+                raise ValueError(f"impact must be DECISIVE, MATERIAL or PRESENTATION, got {impact!r}")
+            q.impact = impact
         raw = _get_path(self.cfg, path)
         if raw is None:
             self._miss(q, "is not in the documents read so far and was not confirmed by the Engineer", candidates)
@@ -176,6 +207,7 @@ class FactBook:
 
 def emit_needs_engineer(err: NeedsEngineer, *, language: str | None = None) -> None:
     """Print the NEEDS_ENGINEER envelope and exit 3. The agent asks `ask_now` only, then re-runs."""
+    ordered = _ask_order(err.missing)
     envelope = {
         "status": "NEEDS_ENGINEER",
         "exit_code": EXIT_NEEDS_ENGINEER,
@@ -187,8 +219,8 @@ def emit_needs_engineer(err: NeedsEngineer, *, language: str | None = None) -> N
         ),
         "language": language,
         "missing_count": len(err.missing),
-        "ask_now": err.missing[0]["question"] if err.missing else None,
-        "missing": err.missing,
+        "ask_now": ordered[0]["question"] if ordered else None,
+        "missing": ordered,
     }
     _write_utf8(json.dumps(envelope, ensure_ascii=False, indent=2))
     sys.exit(EXIT_NEEDS_ENGINEER)

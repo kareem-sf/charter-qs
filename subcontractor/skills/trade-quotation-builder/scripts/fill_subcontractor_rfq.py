@@ -124,10 +124,10 @@ def populate_rfq_quote(rfq_in: Path, quote_cfg_json: Path, rfq_out: Path, schema
     dec = fb.get("rounding.decimals", Question("rounding.decimals", "rates and extensions are stated to it",
                                                "To how many decimal places are rates and amounts entered in this RFQ?",
                                                "إلى كم منزلة عشرية تُدخل الأسعار والمبالغ في طلب العرض؟"),
-                 kind="int", minimum=Decimal(0), maximum=Decimal(4))
+                 kind="int", minimum=Decimal(0), maximum=Decimal(4), impact="PRESENTATION")
     mode = fb.get("rounding.mode", Question("rounding.mode", "rates and extensions are rounded by it",
                                             "How are rates and extensions rounded?", "كيف تُقرَّب الأسعار والمبالغ؟"),
-                  kind="enum", choices=sorted(ROUNDING_MODES))
+                  kind="enum", choices=sorted(ROUNDING_MODES), impact="PRESENTATION")
 
     wb_v = openpyxl.load_workbook(str(rfq_in), data_only=True)
     wb_f0 = openpyxl.load_workbook(str(rfq_in), data_only=False)

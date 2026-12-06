@@ -243,7 +243,7 @@ def main() -> None:
         cur_dp = fb.get("currency_decimals", Question(
             "currency_decimals", "the precision results are stated and verified in",
             "How many decimal places does the contract currency use for amounts?",
-            "كم منزلة عشرية تستخدم عملة العقد للمبالغ؟"), kind="int", minimum=Decimal(0), maximum=Decimal(4))
+            "كم منزلة عشرية تستخدم عملة العقد للمبالغ؟"), kind="int", minimum=Decimal(0), maximum=Decimal(4), impact="PRESENTATION")
         _gate(bool(cfg.get("methods")), "at least one method is required.")
         evaluated = [evaluate_method(fb, m) for m in cfg["methods"]]
         fb.require_complete()

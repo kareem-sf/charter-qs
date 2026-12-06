@@ -138,11 +138,11 @@ def _common_facts(fb: FactBook, contract: dict[str, Any], key_candidates: list[d
     dec = fb.get("facts.delay_reporting.decimals", Question(
         "facts.delay_reporting.decimals", "the precision the delay is stated in",
         "To how many decimal places is the delay to be stated (days)?",
-        "إلى كم منزلة عشرية يُذكر التأخير (بالأيام)؟"), kind="int", minimum=Decimal(0), maximum=Decimal(6))
+        "إلى كم منزلة عشرية يُذكر التأخير (بالأيام)؟"), kind="int", minimum=Decimal(0), maximum=Decimal(6), impact="PRESENTATION")
     mode = fb.get("facts.delay_reporting.rounding_mode", Question(
         "facts.delay_reporting.rounding_mode", "how part-days are rounded",
         "How is a part-day of delay rounded?", "كيف يُقرَّب جزء اليوم من التأخير؟"),
-        kind="enum", choices=sorted(ROUNDING_MODES))
+        kind="enum", choices=sorted(ROUNDING_MODES), impact="PRESENTATION")
     f["rounding"] = Rounding(dec, mode) if dec is not None and mode is not None else None
     return f
 
