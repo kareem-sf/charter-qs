@@ -1,0 +1,56 @@
+# CharterQS Agentic Evaluation Protocol (v1)
+
+Evals here are performed by **agents acting as Chartered QS engineers**, not by scripts tuned to pass.
+A scripted test can only confirm what its author already expected; an agent working a real tender
+pack finds what nobody expected. Regression tests are still written afterwards, but only to lock in
+a fix that an agentic eval already proved necessary.
+
+## 1. Real data only
+- Every case uses a **real, publicly published** construction document: a government/World Bank/MDB
+  BOQ, a published Schedule of Quantities PDF, a public Primavera `.xer` / MS Project `.xml`, a
+  buildingSMART / IfcOpenShell sample `.ifc`, a public `.dxf` drawing.
+- Raw files are cached **outside the repo** in `/home/user/qs-corpus/<case-id>/` (third-party files are
+  never committed). The repo stores only the manifest: source URL, retrieval date, SHA-256, licence
+  note, and the ground truth.
+- Register every file in `evals/agentic/corpus.json`.
+
+## 2. Ground truth must come from outside CharterQS
+Acceptable oracles, strongest first:
+1. A total/quantity **printed in the source document itself** (BOQ collection page, summary sheet,
+   schedule header, IFC `IfcElementQuantity`).
+2. An **independent tool**: LibreOffice headless recalculation, IfcOpenShell geometry, `ezdxf`
+   measurement written separately from the skill, MPXJ / native P6 totals.
+3. A **hand recomputation by the evaluating agent** in a scratch Python session written from scratch
+   (never importing the skill under test), shown in the case log.
+CharterQS output graded against CharterQS output is **not** ground truth.
+
+## 3. Grading (per case)
+Each case records: role, skill(s), tier, input SHA-256, the exact commands run, the oracle, observed
+vs expected, verdict `PASS | FAIL | PARTIAL`, and root cause for every FAIL.
+Score = PASS cases / all cases in the tier. Arithmetic tolerance is **0.00** in currency (penny-exact,
+Decimal) unless the source itself rounds.
+
+## 4. Difficulty tiers (ratchet)
+| Tier | What makes it hard |
+| :-- | :-- |
+| T1 | One clean real BOQ / schedule / model, single language |
+| T2 | Multi-sheet real BOQs with preambles, dittos, collections, provisional sums, daywork |
+| T3 | PDF-only / scanned SoQ, bilingual Arabic-English, merged cells, broken carry-forwards |
+| T4 | Full multi-format pack (BOQ + specs + XER + IFC + DXF) with addenda REV-00 -> REV-02 |
+| T5 | Adversarial real packs: deliberately injected arithmetic errors, unit tampering, hidden tabs, leaked PTE rates, out-of-sequence schedule logic — injected by a different agent than the one grading |
+| T6+ | Defined when T5 reaches 100%: larger packs, more languages, more formats, time-boxed runs |
+
+**Ratchet rule:** when a tier scores 100% for a role, the next round must add cases from the next
+tier (or harder cases in the same tier) — the bar never stays where it was passed.
+
+## 5. Fixing rules
+- Fix the **root cause generically** — never special-case a file name, sheet name, column letter,
+  row number, or project string. The Zero-Hardcode rule in `AGENTS.md` applies to fixes too.
+- After a fix, re-run the failing case AND the whole existing gate (`sync_skills.py --verify`,
+  `validate_repo.py`, `pytest`, `artificial_analysis_extreme_evals.py`, `brutal_adversarial_gauntlet.py`).
+- Canonical engines live in `_shared/`; vendored copies are refreshed with `python scripts/sync_skills.py`.
+- Add a small synthetic regression test only for the behaviour the real case exposed.
+
+## 6. Round logs
+Each round writes `evals/agentic/rounds/round-NN/<agent>.md` and appends results to
+`evals/agentic/scoreboard.json`.
