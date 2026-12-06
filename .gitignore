@@ -9,3 +9,4 @@ dist/
 build/
 .tender/
 .DS_Store
+.claude/worktrees/
