@@ -44,19 +44,26 @@ def export_seed(db_path: Path, out_json: Path) -> dict[str, object]:
             route = None
             needs_eitl_cnt += 1
 
-        seed_items.append({
+        item = {
             "master_boq_id": r["node_id"],
             "item_code": meta.get("item_code", ""),
             "description": meta.get("raw_description") or r["title"],
             "discipline": r["discipline"],
             "unit": r["unit"],
-            "quantity": r["quantity"] or "0",
+            # A missing quantity stays missing: build_dry_cost_workbook asks for it, it is never seeded as 0.
+            "quantity": r["quantity"],
             "package_code": r["package_code"],
             "cost_route": route,
             "unit_rate": r["unit_rate"] if route == "SUBCONTRACT" else (r["total_amount"] if route == "PROVISIONAL_SUM" else None),
-            "subcontract_unit_rate": r["unit_rate"] if route == "SUBCONTRACT" else None,
-            "provisional_sum_amount": r["total_amount"] if route == "PROVISIONAL_SUM" else None,
-        })
+        }
+        if route:
+            # Provenance of the seeded rate: the graph node the leveler (selected bidder) or the bill (PS) wrote.
+            item["rate_card_source"] = {
+                "type": "document",
+                "file": r["source_file"] or db_path.name,
+                "locator": f"{r['source_locator'] or r['node_id']} ({'selected leveled bid rate' if route == 'SUBCONTRACT' else 'provisional sum amount in the bill'}; graph node {r['node_id']})",
+            }
+        seed_items.append(item)
 
     payload = {"boq_cost_items": seed_items, "pricing_assumptions": []}
     out_json.parent.mkdir(parents=True, exist_ok=True)

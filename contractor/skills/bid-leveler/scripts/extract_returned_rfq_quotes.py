@@ -6,9 +6,13 @@
 """Extract Returned Subcontractor RFQ `.xlsx` Workbooks & Detect Stealth Quote Tampering.
 
 Reads returned subcontractor RFQ Excel files produced by `generate_rfq_packages.py`,
-verifies that `Master_BOQ_ID`, `Unit`, and `Quantity` were not stealth-modified against the
-baseline RFQ / Graph DB, extracts `Supply Rate + Install Rate` and `Proposed Brand`, and emits
-a ready-to-level JSON payload for `audit_and_level_bids.py`.
+compares `Description`, `Unit` and `Quantity` exactly against the baseline RFQ (any difference is flagged),
+extracts `Supply Rate + Install Rate` and `Proposed Brand`, and emits the quotes for `audit_and_level_bids.py`.
+
+It never invents commercial facts: currency, FX, VAT basis, loadings and the plug rule are left for the Agent to
+cite from each quotation (or confirm with the Engineer) in the leveling config. A line whose rate cannot be read
+cleanly (one of supply / install blank, or a zero rate) is passed on with `extraction_flags`, so the leveler asks
+for that rate instead of guessing it.
 """
 
 from __future__ import annotations
@@ -32,7 +36,6 @@ def extract_quotes(
     master_rfq_xlsx: Path,
     vendor_files: list[tuple[str, Path]],
     package_code: str,
-    plug_strategy: str,
 ) -> dict[str, Any]:
     wb_m = openpyxl.load_workbook(str(master_rfq_xlsx), data_only=True)
     if "RFQ_BOQ_Pricing" not in wb_m.sheetnames:
@@ -42,6 +45,7 @@ def extract_quotes(
 
     boq_items: list[dict[str, Any]] = []
     baseline_by_id: dict[str, dict[str, Any]] = {}
+    lines_without_quantity: list[str] = []
     for r in range(2, ws_m.max_row + 1):
         mid = str(ws_m.cell(r, 1).value or "").strip()
         if not mid:
@@ -51,6 +55,7 @@ def extract_quotes(
         unit = str(ws_m.cell(r, 4).value or "").strip()
         qty = to_decimal(ws_m.cell(r, 5).value)
         if qty is None:
+            lines_without_quantity.append(mid)  # rate-only line: reported, cannot be levelled on a total
             continue
         item_d = {
             "master_boq_id": mid,
@@ -87,49 +92,68 @@ def extract_quotes(
             prt_amt = to_decimal(ws_v.cell(r, 9).value)
             brand = str(ws_v.cell(r, 10).value or "").strip()
 
-            if v_unit.lower() != base["unit"].lower():
+            # Exact comparisons; they only flag (the Engineer decides what a difference means).
+            if v_unit != base["unit"]:
                 stealth_tampering_log.append({"bidder": v_name, "master_boq_id": mid, "type": "UNIT_TAMPERED", "baseline": base["unit"], "vendor": v_unit})
             if v_desc != base["description"]:
                 stealth_tampering_log.append({"bidder": v_name, "master_boq_id": mid, "type": "DESCRIPTION_TAMPERED"})
-            if v_qty is not None and abs(v_qty - Decimal(base["quantity"])) > Decimal("0.0001"):
-                stealth_tampering_log.append({"bidder": v_name, "master_boq_id": mid, "type": "QTY_TAMPERED", "baseline": base["quantity"], "vendor": str(v_qty)})
+            if v_qty is None or v_qty != Decimal(base["quantity"]):
+                stealth_tampering_log.append({"bidder": v_name, "master_boq_id": mid, "type": "QTY_TAMPERED", "baseline": base["quantity"], "vendor": None if v_qty is None else str(v_qty)})
 
-            raw_rate: Decimal | None = None
-            if sup_r is not None or ins_r is not None:
-                tot_r = (sup_r or Decimal("0")) + (ins_r or Decimal("0"))
-                if tot_r > Decimal("0"):
-                    raw_rate = tot_r
-            elif comb_r is not None and comb_r > Decimal("0"):
+            # Column H is the issued `=F+G` formula; only a value the vendor typed over it is a quoted rate.
+            comb_formula = ws_vf.cell(r, 8).value
+            comb_typed = not (isinstance(comb_formula, str) and comb_formula.startswith("="))
+            raw_cell = ws_v.cell(r, 8).value if (sup_r is None and ins_r is None and comb_typed) else None
+            raw_rate: Decimal | str | None = None
+            flags: list[str] = []
+            if sup_r is not None and ins_r is not None:
+                raw_rate = sup_r + ins_r
+            elif sup_r is not None or ins_r is not None:
+                flags.append("SUPPLY_RATE_BLANK" if sup_r is None else "INSTALL_RATE_BLANK")
+            elif comb_typed and comb_r is not None:
                 raw_rate = comb_r
+            elif raw_cell not in (None, ""):
+                raw_rate = str(raw_cell)  # text such as "Incl." / "N/A": the leveler asks what it means
+            texts = [str(ws_v.cell(r, c).value).strip() for c in (6, 7)
+                     if isinstance(ws_v.cell(r, c).value, str) and str(ws_v.cell(r, c).value).strip()
+                     and to_decimal(ws_v.cell(r, c).value) is None]
+            if texts:
+                # "Incl." typed in the supply or install column: the leveler asks for the rate, never reads it as 0
+                raw_rate = None
+                flags = [f"NON_NUMERIC_RATE_TEXT: {' | '.join(texts)}"]
+            if isinstance(raw_rate, Decimal) and raw_rate == 0:
+                flags.append("ZERO_RATE")
 
-            # If formula was NOT evaluated by Excel before upload, compute printed_amount if overwritten as literal
-            amt_f = ws_vf.cell(r, 9).value
-            is_literal_amt = amt_f is not None and not (isinstance(amt_f, str) and amt_f.startswith("="))
-            eff_prt_amt = str(prt_amt) if (prt_amt is not None and (is_literal_amt or prt_amt > Decimal("0"))) else None
-
-            quoted_items.append({
+            item = {
                 "master_boq_id": mid,
-                "quoted_qty": str(v_qty) if v_qty is not None else base["quantity"],
-                "raw_rate": str(raw_rate) if raw_rate is not None else None,
-                "printed_amount": eff_prt_amt,
+                "quoted_unit": v_unit,
+                "quoted_qty": None if v_qty is None else str(v_qty),
+                "raw_rate": None if raw_rate is None else str(raw_rate),
+                "supply_rate": None if sup_r is None else str(sup_r),
+                "install_rate": None if ins_r is None else str(ins_r),
+                "printed_amount": None if prt_amt is None else str(prt_amt),
+                "printed_amount_is_formula": isinstance(ws_vf.cell(r, 9).value, str) and str(ws_vf.cell(r, 9).value).startswith("="),
                 "proposed_brand": brand,
-            })
+            }
+            if flags:
+                item["extraction_flags"] = flags
+            quoted_items.append(item)
         wb_v.close()
         wb_vf.close()
 
+        # currency / fx_to_base / prices_include_vat / loadings are Facts the Agent cites from this quotation.
         bidders.append({
             "name": v_name,
-            "fx_to_base": "1.0",
-            "prices_include_vat": False,
+            "source_file": v_path.name,
             "quoted_items": quoted_items,
         })
 
     return {
         "package_code": package_code,
-        "plug_rate_strategy": plug_strategy,
         "boq_items": boq_items,
         "bidders": bidders,
         "stealth_rfq_tampering_alerts": stealth_tampering_log,
+        "lines_without_quantity_not_levelled": lines_without_quantity,
     }
 
 
@@ -138,7 +162,6 @@ def main() -> None:
     parser.add_argument("--baseline-rfq", required=True, help="Original unpriced RFQ .xlsx issued by boq-packager")
     parser.add_argument("--vendor", action="append", required=True, help="VendorName=path/to/returned_rfq.xlsx (repeatable)")
     parser.add_argument("--package-code", required=True)
-    parser.add_argument("--plug-strategy", required=True, choices=["MAX_PEER", "AVG_PEER", "CUSTOM"])
     parser.add_argument("--out-json", required=True)
     args = parser.parse_args()
 
@@ -150,7 +173,7 @@ def main() -> None:
         nm, p_s = v_arg.split("=", 1)
         v_list.append((nm.strip(), Path(p_s.strip())))
 
-    payload = extract_quotes(Path(args.baseline_rfq), v_list, args.package_code, args.plug_strategy)
+    payload = extract_quotes(Path(args.baseline_rfq), v_list, args.package_code)
     out_p = Path(args.out_json)
     out_p.parent.mkdir(parents=True, exist_ok=True)
     out_p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

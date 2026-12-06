@@ -260,9 +260,20 @@ def run_extreme_suite(web_linter_script: Path | None = None) -> dict[str, Any]:
         # =====================================================================
         # E4: ADVERSARIAL SUBCONTRACTOR QUOTE SABOTAGE (QTY TAMPERING + MATH FRAUD)
         # =====================================================================
+        def _fact(v, loc):
+            return {"value": v, "source": {"type": "document", "file": "quote.pdf", "locator": loc}}
+
+        def _basis(name):
+            # Commercial basis cited from each bidder's own quotation (the leveler accepts nothing else).
+            return {"currency": _fact("SAR", f"{name} cover page"), "prices_include_vat": _fact(False, f"{name} price basis"),
+                    "confirmed_exclusions_loading": _fact("0", "Engineer: no exclusions"),
+                    "confirmed_financing_loading": _fact("0", "Engineer: terms as tender"),
+                    "quote_units_match_boq": _fact(True, f"{name} unit column")}
+
         lvl_payload = {
             "package_code": "WP-CHILLER",
-            "plug_rate_strategy": "MAX_PEER",
+            "base_currency": _fact("SAR", "Form of Tender"),
+            "plug_rate_strategy": _fact("MAX_PEER", "Engineer instruction"),
             "boq_items": [
                 {"master_boq_id": "M-01", "item_code": "15.01", "description": "Air-Cooled Screw Chiller 450 TR", "unit": "No", "quantity": "4"},
                 {"master_boq_id": "M-02", "item_code": "15.02", "description": "Chilled Water Seamless Pipe DN200", "unit": "m", "quantity": "500"},
@@ -270,8 +281,7 @@ def run_extreme_suite(web_linter_script: Path | None = None) -> dict[str, Any]:
             "bidders": [
                 {
                     "name": "Saboteur_Sub",
-                    "fx_to_base": "1.0",
-                    "prices_include_vat": False,
+                    **_basis("Saboteur_Sub"),
                     "quoted_items": [
                         # Fraud 1: Printed amount hardcoded to 300,000 when 4 * 100,000 = 400,000!
                         {"master_boq_id": "M-01", "quoted_qty": "4", "raw_rate": "100000", "printed_amount": "300000"},
@@ -281,8 +291,7 @@ def run_extreme_suite(web_linter_script: Path | None = None) -> dict[str, Any]:
                 },
                 {
                     "name": "Honest_Sub",
-                    "fx_to_base": "1.0",
-                    "prices_include_vat": False,
+                    **_basis("Honest_Sub"),
                     "quoted_items": [
                         {"master_boq_id": "M-01", "quoted_qty": "4", "raw_rate": "110000", "printed_amount": "440000"},
                         {"master_boq_id": "M-02", "quoted_qty": "500", "raw_rate": "100", "printed_amount": "50000"},
@@ -541,7 +550,8 @@ def run_extreme_suite(web_linter_script: Path | None = None) -> dict[str, Any]:
         # 9c: Bid leveler with negative FX rate -> exit 3
         bad_fx = tmp / "bad_fx.json"
         lvl_bad = dict(lvl_payload)
-        lvl_bad["bidders"] = [dict(lvl_payload["bidders"][0], fx_to_base="-3.75")]
+        lvl_bad["bidders"] = [dict(lvl_payload["bidders"][0], currency=_fact("USD", "cover page"),
+                                   fx_to_base=_fact("-3.75", "Treasury rate sheet"))]
         bad_fx.write_text(json.dumps(lvl_bad), encoding="utf-8")
         p_bad_fx = subprocess.run([sys.executable, str(level_cli), "--input-json", str(bad_fx), "--out", str(tmp / "bfx.xlsx")], capture_output=True, text=True, encoding="utf-8", errors="replace")
         # 9d: Vision OCR math trap where printed total swaps 1 cent (100.00 * 5.00 = 500.00 vs 500.09)

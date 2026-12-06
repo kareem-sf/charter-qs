@@ -159,19 +159,32 @@ def test_sa_heading_unit_markers_zero_narrative_and_unvalued_provisional_sum(tmp
 
 
 def _closer_cfg(ps_amount: str | None) -> dict:
+    def f(v, loc="Engineer confirmation"):
+        return {"value": v, "source": {"type": "engineer", "question": loc, "answer": str(v), "confirmed_at": "2026-12-06T10:00:00Z"}}
+
     item = {"master_boq_id": "BOQ-BILL-R0007", "row_kind": "PROVISIONAL_SUM", "discipline": "PS"}
     if ps_amount is not None:
         item["dry_amount"] = ps_amount
     return {
-        "duration_months": 6,
-        "ohp_markup_pct": "8",
-        "risk_contingency_pct": "2",
-        "cashflow_terms": {"advance_payment_pct": "10", "retention_pct": "5", "payment_lag_months": 1, "annual_cost_of_capital_pct": "10"},
-        "preliminaries": [],
-        "dry_cost_items": [
+        "duration_months": f(6),
+        "ohp_markup_pct": f("8"), "ohp_base": f("cost_excl_financing"),
+        "risk_contingency_pct": f("2"), "risk_base": f("dry_only"),
+        "markup_spread_method": f("uniform"),
+        "cashflow_terms": {
+            "progress_profile_pct": f(["10", "20", "20", "20", "20", "10"]),
+            "cost_payment_lag_months": f(0), "risk_contingency_in_cost_outflow": f(False),
+            "provisional_sums_in_cashflow": f("excluded"),
+            "advance_payment_pct": f("0"), "retention_pct": f("0"), "payment_lag_months": f(1),
+            "annual_cost_of_capital_pct": f("10"), "interest_method": f("nominal_annual_div_12_simple"),
+        },
+        "rate_rounding_decimals": f(2), "rate_rounding_mode": f("ROUND_HALF_UP"),
+        "amount_rounding_mode": f("ROUND_HALF_UP"), "amount_rounding_decimals": f(2),
+        "rounding_drift_policy": f("report_variance"),
+        "preliminaries": f([]),
+        "dry_cost_items": f([
             {"master_boq_id": "BOQ-BILL-R0004", "row_kind": "MEASURED_ITEM", "quantity": "250", "dry_unit_rate": "100", "discipline": "Civil"},
             item,
-        ],
+        ]),
     }
 
 
@@ -180,11 +193,13 @@ def test_closer_zero_blank_gate_rejects_unvalued_provisional_sum(tmp_path: Path)
     cfg.write_text(json.dumps(_closer_cfg(None)))
     proc = subprocess.run([sys.executable, str(CLOSER), "--config-json", str(cfg), "--out-settlement", str(tmp_path / "s.xlsx")],
                           capture_output=True, text=True)
-    assert proc.returncode == 3 and "provisional sum BOQ-BILL-R0007 has no dry_amount" in proc.stderr
+    env = json.loads(proc.stdout)
+    assert proc.returncode == 3 and env["ask_now"]["field"] == "dry_cost_items[BOQ-BILL-R0007].dry_amount"
+    assert "provisional sum BOQ-BILL-R0007 has no dry_amount" in env["missing"][0]["reason"]
     cfg.write_text(json.dumps(_closer_cfg("0")))  # explicit Engineer answer is accepted
     proc = subprocess.run([sys.executable, str(CLOSER), "--config-json", str(cfg), "--out-settlement", str(tmp_path / "s.xlsx")],
                           capture_output=True, text=True)
-    assert proc.returncode == 0, proc.stderr
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 @pytest.mark.skipif(find_soffice() is None, reason="LibreOffice required for legacy .xls conversion")
@@ -336,6 +351,20 @@ def test_rfq_hidden_measured_row_is_reported_or_requires_engineer(tmp_path: Path
     plan.write_text(json.dumps(base_plan))
     proc = subprocess.run([sys.executable, str(RFQ_GEN), "--boq", str(boq), "--schema-json", str(schema), "--plan-json", str(plan),
                            "--out-dir", str(tmp_path / "out")], capture_output=True, text=True)
+    # No default either way: a bill with a hidden priceable row asks ONE question, citing the hidden row.
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    env = json.loads(proc.stdout)
+    assert env["ask_now"]["field"] == "include_hidden_rows" and env["missing_count"] == 1
+    assert any(o.get("value") == "BOQ-BILL-R0003" and "row 3 (hidden)" in o["source"]["locator"] for o in env["ask_now"]["options"])
+
+    def fact(v):
+        return {"value": v, "source": {"type": "engineer", "question": "Are hidden rows scope?", "answer": str(v),
+                                       "confirmed_at": "2026-12-06T10:00:00Z"}}
+
+    base_plan["include_hidden_rows"] = fact(False)
+    plan.write_text(json.dumps(base_plan))
+    proc = subprocess.run([sys.executable, str(RFQ_GEN), "--boq", str(boq), "--schema-json", str(schema), "--plan-json", str(plan),
+                           "--out-dir", str(tmp_path / "out1")], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     res = json.loads(proc.stdout)
     assert res["excluded_hidden_items_count"] == 1 and res["excluded_hidden_items"][0]["master_boq_id"] == "BOQ-BILL-R0003"
@@ -346,7 +375,7 @@ def test_rfq_hidden_measured_row_is_reported_or_requires_engineer(tmp_path: Path
                            "--out-dir", str(tmp_path / "out2")], capture_output=True, text=True)
     assert proc.returncode == 3 and "HIDDEN client row" in proc.stderr
 
-    base_plan["include_hidden_rows"] = True
+    base_plan["include_hidden_rows"] = fact(True)
     plan.write_text(json.dumps(base_plan))
     proc = subprocess.run([sys.executable, str(RFQ_GEN), "--boq", str(boq), "--schema-json", str(schema), "--plan-json", str(plan),
                            "--out-dir", str(tmp_path / "out3")], capture_output=True, text=True)

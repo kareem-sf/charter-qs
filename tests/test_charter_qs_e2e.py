@@ -414,9 +414,16 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
     plan_file.write_text(
         json.dumps(
             {
+                # Row 8 of the bill is hidden (a consultant reserve line): the Engineer confirmed it is not scope.
+                "include_hidden_rows": {"value": False, "source": {"type": "engineer",
+                    "question": "Are the hidden rows of the client bill part of the tendered scope?",
+                    "answer": "No", "confirmed_at": "2026-12-06T10:00:00Z"}},
                 "attendance_matrix": {
-                    "Scaffolding": "By Subcontractor",
-                    "Temporary Power & Water": "At central point by Main Contractor",
+                    "value": {
+                        "Scaffolding": "By Subcontractor",
+                        "Temporary Power & Water": "At central point by Main Contractor",
+                    },
+                    "source": {"type": "engineer", "question": "Who provides each site attendance?", "answer": "as listed", "confirmed_at": "2026-12-06T10:00:00Z"},
                 },
                 "packages": [
                     {
@@ -458,12 +465,19 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
     assert r_pkg["conservation_check"] == "100%_MEASURED_ITEMS_ACCOUNTED"
     assert r_pkg["formula_verification"]["status"] == recalc_status
 
+    def fact(v, file, loc):
+        return {"value": v, "source": {"type": "document", "file": file, "locator": loc}}
+
+    def eng(v, q):
+        return {"value": v, "source": {"type": "engineer", "question": q, "answer": str(v), "confirmed_at": "2026-12-06T10:00:00Z"}}
+
     lvl_cfg = tmp_path / "leveling_wp23.json"
     lvl_cfg.write_text(
         json.dumps(
             {
                 "package_code": "WP-23",
-                "plug_rate_strategy": "MAX_PEER",
+                "base_currency": fact("SAR", "Form_of_Tender.pdf", "Page 1, tender currency"),
+                "plug_rate_strategy": eng("MAX_PEER", "How should unpriced lines be filled?"),
                 "selected_winner": "CoolAir_MEP",
                 "boq_items": [
                     {"master_boq_id": mep_ids[0], "item_code": "02.01", "description": "FCU 3.5 TR", "unit": "Nr", "quantity": 8},
@@ -472,10 +486,12 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                 "bidders": [
                     {
                         "name": "CheapIncomplete_Co",
-                        "prices_include_vat": False,
+                        "currency": fact("SAR", "CheapIncomplete_quote.pdf", "Page 1 header"),
+                        "prices_include_vat": fact(False, "CheapIncomplete_quote.pdf", "Page 2, 'prices exclusive of VAT'"),
+                        "quote_units_match_boq": fact(True, "CheapIncomplete_quote.pdf", "Page 2 unit column"),
                         "avl_status": "NON_AVL_ALTERNATIVE",
-                        "confirmed_exclusions_loading": 18000,
-                        "confirmed_financing_loading": 4500,
+                        "confirmed_exclusions_loading": eng(18000, "Loading for excluded scaffolding and T&C?"),
+                        "confirmed_financing_loading": eng(4500, "Loading for payment terms?"),
                         "exclusions": ["Scaffolding", "T&C"],
                         "quoted_items": [
                             {"master_boq_id": mep_ids[0], "raw_rate": 4100, "quoted_qty": 8, "printed_amount": 32000}
@@ -483,11 +499,13 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                     },
                     {
                         "name": "CoolAir_MEP",
-                        "prices_include_vat": True,
-                        "vat_rate_pct": 15,
+                        "currency": fact("SAR", "CoolAir_quote.pdf", "Page 1 header"),
+                        "prices_include_vat": fact(True, "CoolAir_quote.pdf", "Page 3, 'prices include VAT'"),
+                        "vat_rate_pct": fact(15, "CoolAir_quote.pdf", "Page 3, 'VAT 15%'"),
+                        "quote_units_match_boq": fact(True, "CoolAir_quote.pdf", "Page 2 unit column"),
                         "avl_status": "AVL_COMPLIANT",
-                        "confirmed_exclusions_loading": 0,
-                        "confirmed_financing_loading": 0,
+                        "confirmed_exclusions_loading": eng(0, "Loading for excluded scope?"),
+                        "confirmed_financing_loading": eng(0, "Loading for payment terms?"),
                         "exclusions": [],
                         "quoted_items": [
                             {"master_boq_id": mep_ids[0], "raw_rate": 4830},
@@ -526,6 +544,8 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                         "gang_daily_cost": 900.0,
                         "gang_daily_output": 30.0,
                         "plant_unit_rate": 4.0,
+                        "specific_other_rate": 0,
+                        "rate_card_source": eng("rate card RC-01", "Confirm rate card RC-01 for acoustic ceiling?")["source"],
                         "rfi_flag": "RFI-001 (19mm assumed)",
                     },
                     {
@@ -540,6 +560,8 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                         "wastage_pct": 8.0,
                         "labor_unit_rate": 32.0,
                         "plant_unit_rate": 4.0,
+                        "specific_other_rate": 0,
+                        "rate_card_source": eng("rate card RC-02", "Confirm rate card RC-02?")["source"],
                     },
                     {
                         "master_boq_id": arch_ids[2],
@@ -553,6 +575,8 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                         "wastage_pct": 10.0,
                         "labor_unit_rate": 45.0,
                         "plant_unit_rate": 5.0,
+                        "specific_other_rate": 0,
+                        "rate_card_source": eng("rate card RC-04", "Confirm rate card RC-04?")["source"],
                     },
                     {
                         "master_boq_id": mep_ids[0],
@@ -562,7 +586,7 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                         "cost_route": "SUBCONTRACT",
                         "unit": "Nr",
                         "quantity": 8,
-                        "unit_rate": 4200.0,
+                        "unit_rate": fact(4200.0, "Bid_Comparison_WP23.xlsx", "Commercial_Leveling, CoolAir_MEP net rate"),
                     },
                     {
                         "master_boq_id": mep_ids[1],
@@ -572,7 +596,7 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                         "cost_route": "SUBCONTRACT",
                         "unit": "kg",
                         "quantity": 1500,
-                        "unit_rate": 30.0,
+                        "unit_rate": fact(30.0, "Bid_Comparison_WP23.xlsx", "Commercial_Leveling, CoolAir_MEP net rate"),
                     },
                     {
                         "master_boq_id": ps_id,
@@ -582,7 +606,7 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                         "cost_route": "PROVISIONAL_SUM",
                         "unit": "PS",
                         "quantity": 1,
-                        "unit_rate": 50000.0,
+                        "unit_rate": fact(50000.0, "01_Client_BOQ.xlsx", "Bill_01 item 01.03 provisional sum"),
                     },
                 ],
                 "pricing_assumptions": [
@@ -597,6 +621,7 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
     p_dc = run_cli(dc_script, ["--input-json", str(dc_cfg), "--out", str(dc_out)])
     r_dc = json.loads(p_dc.stdout)
     assert r_dc["formula_verification"]["status"] == recalc_status
+    assert r_dc["pareto_cutoff_pct"] is None and r_dc["pareto_drivers_count"] == 6  # no cut-off fact: full ranking
     assert r_dc["formula_verification"]["total_errors"] == 0
 
 

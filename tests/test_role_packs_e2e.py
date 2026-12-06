@@ -245,22 +245,32 @@ LEVELER = "contractor/skills/bid-leveler/scripts/audit_and_level_bids.py"
 RFI = "contractor/skills/tender-rfi-hunter/scripts/export_rfi_logs.py"
 
 
-def test_bid_leveler_average_plug_rate_rounds_half_up_exactly(tmp_path: Path) -> None:
-    # Peers 2.67 and 2.68 average 2.675. Binary float round() gives 2.67; commercial rounding is 2.68.
+def test_bid_leveler_average_plug_rate_is_exact_and_never_rounded_by_default(tmp_path: Path) -> None:
+    # Peers 2.67 and 2.68 average exactly 2.675. No rounding rule was stated, so none is applied (binary float
+    # would give 2.67, a silent half-up 2.68: both are assumptions).
+    def fact(v, loc):
+        return {"value": v, "source": {"type": "document", "file": "quote.pdf", "locator": loc}}
+
+    def bidder(name: str, quoted: list) -> dict:
+        return {"name": name, "currency": fact("SAR", "cover"), "prices_include_vat": fact(False, "price basis"),
+                "confirmed_exclusions_loading": fact("0", "scope"), "confirmed_financing_loading": fact("0", "terms"),
+                "quote_units_match_boq": fact(True, "unit column"), "quoted_items": quoted}
+
     cfg = {
         "package_code": "WP-01",
-        "plug_rate_strategy": "AVG_PEER",
+        "base_currency": fact("SAR", "Form of Tender"),
+        "plug_rate_strategy": fact("AVG_PEER", "Engineer instruction"),
         "boq_items": [{"master_boq_id": "X1", "item_code": "01", "description": "Bolt", "unit": "nr", "quantity": 1000}],
         "bidders": [
-            {"name": "A", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "2.67"}]},
-            {"name": "B", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "2.68"}]},
-            {"name": "C", "prices_include_vat": False, "quoted_items": []},
+            bidder("A", [{"master_boq_id": "X1", "raw_rate": "2.67"}]),
+            bidder("B", [{"master_boq_id": "X1", "raw_rate": "2.68"}]),
+            bidder("C", []),
         ],
     }
     res = json.loads(_cli(LEVELER, ["--input-json", str(_json(tmp_path, "lvl.json", cfg)),
                                     "--out", str(tmp_path / "lvl.xlsx")]).stdout)
     assert res["plugged_items_log"] == [
-        {"bidder": "C", "master_boq_id": "X1", "plugged_rate": "2.68", "basis": "AVG_PEER"}
+        {"bidder": "C", "master_boq_id": "X1", "plugged_rate": "2.675", "basis": "AVG_PEER"}
     ]
 
 
