@@ -92,12 +92,16 @@ def probe_target(target: Path) -> dict[str, Any]:
 
     raw_files = [target] if target.is_file() else sorted(p for p in target.rglob("*") if p.is_file())
     base = target if target.is_dir() else target.parent
-    files = [
-        p
-        for p in raw_files
-        if not any(part.startswith(("_", ".")) for part in p.relative_to(base).parts)
-        and p.suffix.lower() in SUPPORTED_EXTS
-    ]
+    files: list[Path] = []
+    excluded_paths: list[dict[str, str]] = []  # disclosed so a tender document is never dropped silently
+    for p in raw_files:
+        rel = p.relative_to(base)
+        if any(part.startswith(("_", ".")) for part in rel.parts):
+            excluded_paths.append({"path": str(rel), "reason": "inside a '_' or '.' folder/name (tool output or hidden)"})
+        elif p.suffix.lower() not in SUPPORTED_EXTS:
+            excluded_paths.append({"path": str(rel), "reason": f"unsupported extension '{p.suffix.lower()}'"})
+        else:
+            files.append(p)
     if not files:
         print(f"[FAIL] Zero supported tender files found in: {target}", file=sys.stderr)
         sys.exit(2)
@@ -140,7 +144,7 @@ def probe_target(target: Path) -> dict[str, Any]:
             word_docs[f.name] = {
                 "paragraphs_count": len(paras),
                 "tables_count": len(wdoc.tables),
-                "preview_paragraphs": paras[:15],
+                "preview_paragraphs": paras[:15],  # preview only; paragraphs_count gives the full size
             }
         elif ext in (".xer", ".xml"):
             try:
@@ -160,6 +164,7 @@ def probe_target(target: Path) -> dict[str, Any]:
         "status": "ok",
         "target": str(target),
         "files_count": len(files),
+        "excluded_paths": excluded_paths,
         "files_inventory": inventory,
         "workbooks": workbooks,
         "pdfs": pdfs,

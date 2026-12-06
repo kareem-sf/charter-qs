@@ -70,7 +70,7 @@ def _write_xer(path: Path, tasks: list[str], preds: list[str], *, rsrc: list[str
         f"%R\tP1\tTWR-01\t2026-02-02 08:00\t0{row_extra}",
         "%T\tTASK",
         "%F\ttask_id\tproj_id\twbs_id\tclndr_id\ttask_code\ttask_name\ttask_type\tstatus_code\ttarget_drtn_hr_cnt"
-        "\tremain_drtn_hr_cnt\ttotal_float_hr_cnt\tearly_start_date\tearly_end_date\tact_start_date\tact_end_date"
+        "\tremain_drtn_hr_cnt\ttotal_float_hr_cnt\trestart_date\treend_date\tact_start_date\tact_end_date"
         "\tcstr_type\tcstr_type2",
         *tasks,
         "%T\tTASKPRED", "%F\ttask_pred_id\ttask_id\tpred_task_id\tpred_type\tlag_hr_cnt",
@@ -359,3 +359,46 @@ def test_msproject_without_minutes_per_day_reports_hours_not_assumed_days(tmp_pa
     act = parse_msp_xml_file(xml)["activities"][0]
     assert act["orig_duration_hours"] == "80" and act["orig_duration_days"] is None
     assert act["total_float_hours"] == "8" and act["total_float_days"] is None
+
+
+def test_msproject_current_date_is_never_used_as_the_data_date(tmp_path: Path) -> None:
+    # Real case (A2 cogito_rst.xml): no StatusDate, CurrentDate = the day the file was saved. Using CurrentDate as
+    # the data date flagged all 33 activities as invalid dates; MPXJ reports no status date for that file.
+    xml = tmp_path / "current_only.xml"
+    xml.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?><Project xmlns="http://schemas.microsoft.com/project">'
+        "<MinutesPerDay>480</MinutesPerDay><CurrentDate>2030-01-01T08:00:00</CurrentDate><Tasks>"
+        "<Task><UID>1</UID><Name>Pour</Name><Duration>PT80H0M0S</Duration><Start>2026-03-02T08:00:00</Start>"
+        "<Finish>2026-03-13T17:00:00</Finish><TotalSlack>0</TotalSlack></Task></Tasks></Project>", encoding="utf-8")
+    h = parse_msp_xml_file(xml)["dcma_14_health"]
+    assert h["data_date"] == "" and h["invalid_dates_count"] is None
+
+
+def test_blank_xer_cells_are_never_filled_with_p6_defaults(tmp_path: Path) -> None:
+    # Real-world pattern (lead scan of public XERs): blank lag_hr_cnt cells, blank status_code / task_type.
+    tasks = [
+        _t("T1", "S100", "TT_Mile", "TK_NotStart", 0, 0, 0, "2026-03-02 08:00", "2026-03-02 08:00"),
+        _t("T2", "S110", "", "", 10, 10, 0, "2026-03-02 08:00", "2026-03-02 18:00"),
+        _t("T3", "S900", "TT_FinMile", "TK_NotStart", 0, 0, 0, "2026-03-03 08:00", "2026-03-03 08:00"),
+    ]
+    preds = ["%R\tL1\tT2\tT1\tPR_FS\t", "%R\tL2\tT3\tT2\tPR_FS\t0"]
+    res = parse_xer_file(_write_xer(tmp_path / "blank.xer", tasks, preds))
+    ns = res["dcma_14_health"]["fields_not_stated"]
+    assert ns["TASKPRED.lag_hr_cnt"] == ["task_pred_id=L1 (T1->T2)"]
+    assert ns["TASK.status_code"] == ["S110"] and ns["TASK.task_type"] == ["S110"]
+    out = assess_schedule_quality(res, _facts())
+    assert out["overall"] == "NOT_ASSESSABLE" and "fields_not_stated" in out["integrity_issues"]
+    assert out["fields_not_stated"]["TASKPRED.lag_hr_cnt"]
+
+
+def test_msproject_missing_link_lag_is_not_read_as_zero(tmp_path: Path) -> None:
+    body = (
+        "<Task><UID>1</UID><Name>A</Name><Duration>PT8H0M0S</Duration><Start>2026-03-02T08:00:00</Start>"
+        "<Finish>2026-03-02T17:00:00</Finish><TotalSlack>0</TotalSlack></Task>"
+        "<Task><UID>2</UID><Name>B</Name><Duration>PT8H0M0S</Duration><Start>2026-03-03T08:00:00</Start>"
+        "<Finish>2026-03-03T17:00:00</Finish><TotalSlack>0</TotalSlack>"
+        "<PredecessorLink><PredecessorUID>1</PredecessorUID><Type>1</Type></PredecessorLink></Task>"
+    )
+    res = parse_msp_xml_file(_mspdi(tmp_path / "nolag.xml", body))
+    assert res["dcma_14_health"]["fields_not_stated"] == {"PredecessorLink.LinkLag": ["1->2"]}
+    assert assess_schedule_quality(res, _facts())["overall"] == "NOT_ASSESSABLE"

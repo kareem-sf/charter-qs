@@ -404,12 +404,15 @@ def _measure_schedule(
         if r.get("task_id") in by_id and r.get("pred_task_id") in by_id and not by_id[r["task_id"]]["is_complete"]
     ]
 
-    def _lag_sign(r: dict[str, Any]) -> Decimal:
+    def _lag_sign(r: dict[str, Any]) -> Decimal | None:
         # Percentage lags (MS Project LagFormat 19/20) carry their sign in lag_percent, not in hours.
-        return Decimal(r["lag_percent"]) if r.get("lag_percent") else Decimal(r["lag_hr_cnt"] or "0")
+        # A blank lag cell is None (not stated), never 0; the file is then not assessable (fields_not_stated).
+        if r.get("lag_percent") not in (None, ""):
+            return Decimal(r["lag_percent"])
+        return None if r.get("lag_hr_cnt") in (None, "") else Decimal(r["lag_hr_cnt"])
 
-    neg_lag = [r for r in live_rels if _lag_sign(r) < 0]
-    pos_lag = [r for r in live_rels if _lag_sign(r) > 0]
+    neg_lag = [r for r in live_rels if (_lag_sign(r) or 0) < 0]
+    pos_lag = [r for r in live_rels if (_lag_sign(r) or 0) > 0]
     type_counts: dict[str, int] = {}
     for r in live_rels:
         type_counts[r["pred_type"]] = type_counts.get(r["pred_type"], 0) + 1
@@ -461,7 +464,7 @@ def _measure_schedule(
             oos.append({"pred": p["activity_code"], "succ": s["activity_code"], "type": ptype})
         elif ptype.endswith("FF") and s["is_complete"] and not p["is_complete"]:
             oos.append({"pred": p["activity_code"], "succ": s["activity_code"], "type": ptype})
-        if s.get("actual_start") or r.get("lag_percent") or Decimal(r.get("lag_hr_cnt") or "0") != 0:
+        if s.get("actual_start") or r.get("lag_percent") or _lag_sign(r) is None or _lag_sign(r) != 0:
             continue
         p_start = p.get("actual_start") or p.get("forecast_start")
         p_finish = p.get("actual_finish") or p.get("forecast_finish")
@@ -529,6 +532,11 @@ def _measure_schedule(
         ],
     }
     return metrics, lists
+
+
+def status_is_open(a: dict[str, Any]) -> bool:
+    """An activity whose status is stated and is not complete (LOE / WBS summaries excluded)."""
+    return bool(a["status"]) and not a["is_complete"] and not a["is_loe_or_summary"]
 
 
 def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any]:
@@ -599,13 +607,19 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         return hours_per_day_by_cal.get(cid)
 
     unknown_type_links: list[dict[str, str]] = []
+    # Blank / absent cells that change a DCMA count are never filled with a P6 default; they are listed here and
+    # make the schedule NOT_ASSESSABLE (integrity issue "fields_not_stated") until a corrected export is supplied.
+    not_stated: dict[str, list[str]] = {}
     for pr in preds:
         succ_id = pr.get("task_id", "")
         pred_id = pr.get("pred_task_id", "")
         ptype = (pr.get("pred_type") or "").strip().upper() or "NOT_STATED"
         pr["pred_type"] = ptype
         lag_h = _dec(pr.get("lag_hr_cnt"))
-        pr["lag_hr_cnt"] = _s(lag_h) if lag_h is not None else "0"
+        pr["lag_hr_cnt"] = _s(lag_h) if lag_h is not None else None
+        if lag_h is None:
+            not_stated.setdefault("TASKPRED.lag_hr_cnt", []).append(
+                f"task_pred_id={pr.get('task_pred_id', '')} ({pred_id}->{succ_id})")
         pr["lag_days"] = _s(_hours_to_days(lag_h, _lag_hpd(pred_id, succ_id)))
         if ptype == "NOT_STATED":
             unknown_type_links.append({"pred": pred_id, "succ": succ_id})
@@ -631,6 +645,8 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         if tid:
             code_by_id[tid] = tcode
         ttype = (t.get("task_type") or "").strip() or "NOT_STATED"
+        if ttype == "NOT_STATED":
+            not_stated.setdefault("TASK.task_type", []).append(tcode)
         cal_id = t.get("clndr_id", "")
         hpd = hours_per_day_by_cal.get(cal_id)
 
@@ -640,7 +656,11 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         status = (t.get("status_code") or "").strip()
         act_start = _dt(t.get("act_start_date", ""))
         act_finish = _dt(t.get("act_end_date", ""))
-        is_complete = status == "TK_Complete" or (not status and bool(act_finish))
+        if not status:  # never read as TK_NotStart; never inferred from other columns
+            not_stated.setdefault("TASK.status_code", []).append(tcode)
+        if orig_h is None:
+            not_stated.setdefault("TASK.target_drtn_hr_cnt", []).append(tcode)
+        is_complete = status == "TK_Complete"
 
         if is_complete:
             is_critical = False
@@ -678,12 +698,21 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
             "finish_date": finish_dt,
             "actual_start": act_start,
             "actual_finish": act_finish,
-            "forecast_start": _dt(t.get("restart_date") or t.get("early_start_date") or ""),
-            "forecast_finish": _dt(t.get("reend_date") or t.get("early_end_date") or ""),
+            # P6 forecast = remaining dates (restart / reend). Early dates are a different field, never substituted.
+            "forecast_start": _dt(t.get("restart_date") or ""),
+            "forecast_finish": _dt(t.get("reend_date") or ""),
             "predecessors_count": pred_cnt.get(tid, 0),
             "successors_count": succ_cnt.get(tid, 0),
         })
 
+    # Remaining (forecast) dates only feed the invalid-date and stored-date checks: when any open activity lacks
+    # them, those checks are reported as not measurable (early / target dates are never substituted).
+    forecast_missing: dict[str, list[str]] = {}
+    for a in activities:
+        if status_is_open(a) and not a["actual_start"] and not a["forecast_start"]:
+            forecast_missing.setdefault("TASK.restart_date", []).append(a["activity_code"])
+        if status_is_open(a) and not a["forecast_finish"]:
+            forecast_missing.setdefault("TASK.reend_date", []).append(a["activity_code"])
     cycle_count, cyclic_activity_ids = _detect_schedule_cycles(valid_task_ids, valid_edges, code_by_id)
     metrics, lists = _measure_schedule(
         activities,
@@ -696,6 +725,14 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
     )
     metrics["lag_calendar_basis"] = lag_basis
     metrics["relationship_type_not_stated_count"] = len(unknown_type_links)
+    metrics["fields_not_stated"] = not_stated
+    metrics["fields_not_stated_count"] = sum(len(v) for v in not_stated.values())
+    metrics["forecast_dates_not_stated"] = forecast_missing
+    if forecast_missing:
+        metrics["invalid_dates_count"] = None
+        metrics["invalid_dates_note"] = ("Remaining dates (restart_date / reend_date) are blank for "
+                                         f"{sum(len(v) for v in forecast_missing.values())} open activities: "
+                                         "invalid dates cannot be measured.")
     metrics["file_integrity_ok"] = not integrity_warnings
     if crit_thr_hr is None and not longest_path:
         metrics["critical_definition"] = "not stated in the file (PROJECT.critical_drtn_hr_cnt absent): no activity flagged"
@@ -786,9 +823,12 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
     tasks_el = root.find(f"{ns}Tasks")
     activities: list[dict[str, Any]] = []
     preds: list[dict[str, Any]] = []
-    status_date = _dt(_txt_root(root, ns, "StatusDate") or _txt_root(root, ns, "CurrentDate"))
+    # Data date = the status date only. CurrentDate is the date the file was opened / saved, not a status date;
+    # substituting it would flag every activity before that day as an invalid date.
+    status_date = _dt(_txt_root(root, ns, "StatusDate"))
     ptype_map = {"0": "PR_FF", "1": "PR_FS", "2": "PR_SF", "3": "PR_SS"}
 
+    msp_not_stated: dict[str, list[str]] = {}
     if tasks_el is not None:
         for tel in tasks_el.findall(f"{ns}Task"):
             uid = _txt(tel, "UID")
@@ -798,6 +838,8 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
             is_sum = _txt(tel, "Summary") == "1"
             is_mile = _txt(tel, "Milestone") == "1"
             dur_h = _iso_hours(_txt(tel, "Duration"))
+            if dur_h is None and not is_sum:
+                msp_not_stated.setdefault("Task.Duration", []).append(f"A-{uid}")
             rem_raw = _txt(tel, "RemainingDuration")
             rem_h = _iso_hours(rem_raw) if rem_raw else None
             cstr = _txt(tel, "ConstraintType")
@@ -812,11 +854,14 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
             for pl in tel.findall(f"{ns}PredecessorLink"):
                 p_uid = _txt(pl, "PredecessorUID")
                 ltype = _txt(pl, "Type")
-                lag_raw = _dec(_txt(pl, "LinkLag")) or Decimal("0")
+                lag_raw = _dec(_txt(pl, "LinkLag"))
                 lag_fmt = _txt(pl, "LagFormat")
                 rel: dict[str, Any] = {"task_id": uid, "pred_task_id": p_uid,
                                        "pred_type": ptype_map.get(ltype, "NOT_STATED" if not ltype else f"UNKNOWN_{ltype}")}
-                if lag_fmt in ("19", "20"):
+                if lag_raw is None:  # LinkLag absent: not stated, never 0
+                    msp_not_stated.setdefault("PredecessorLink.LinkLag", []).append(f"{p_uid}->{uid}")
+                    rel.update({"lag_hr_cnt": None, "lag_days": None})
+                elif lag_fmt in ("19", "20"):
                     # Percentage lag (LinkLag = percent x 10 of the predecessor duration): kept as an unconverted flag.
                     rel.update({"lag_hr_cnt": "0", "lag_days": None, "lag_percent": _s(lag_raw / Decimal("10"))})
                 else:
@@ -892,6 +937,8 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
     )
     metrics["percent_lag_links_count"] = sum(1 for p in preds if p.get("lag_percent"))
     metrics["relationship_type_not_stated_count"] = sum(1 for p in preds if not p["pred_type"].startswith("PR_"))
+    metrics["fields_not_stated"] = msp_not_stated
+    metrics["fields_not_stated_count"] = sum(len(v) for v in msp_not_stated.values())
     metrics["critical_definition"] = "MS Project <Critical> flag"
     metrics["lag_calendar_basis"] = "project MinutesPerDay" if hours_per_day is not None else None
     metrics["file_integrity_ok"] = True
@@ -996,6 +1043,8 @@ def _schedule_integrity(m: dict[str, Any]) -> dict[str, Any]:
         "file_truncated": not m["file_integrity_ok"],
         "stored_dates_contradict_logic": m["stored_dates_contradict_logic_count"],
         "relationship_type_not_stated": m["relationship_type_not_stated_count"],
+        # blank cells that change a count (status, type, duration, lag, forecast dates): never defaulted
+        "fields_not_stated": m.get("fields_not_stated_count", 0),
     }
 
 
@@ -1017,7 +1066,9 @@ def assess_schedule_quality(parsed: dict[str, Any], cfg: dict[str, Any]) -> dict
         return {
             "file_name": f, "overall": "NOT_ASSESSABLE", "failed_checks": [], "not_measurable_checks": [],
             "integrity_issues": integrity_issues, "integrity": integrity, "checks": [],
-            "action": "Request a complete, rescheduled export that is free of loops and dangling links, then re-run.",
+            "fields_not_stated": m.get("fields_not_stated", {}),
+            "action": "Request a complete, rescheduled export that is free of loops and dangling links and states "
+                      "every field listed under fields_not_stated, then re-run.",
             "provenance": [],
         }
     fb = FactBook(cfg)
@@ -1144,7 +1195,8 @@ def assess_schedule_quality(parsed: dict[str, Any], cfg: dict[str, Any]) -> dict
          "pass": _pct_ok(len(high_dur), n_normal, thr["high_duration_max_pct"]), "activities": high_dur},
         {"check": "invalid_dates", "count": m["invalid_dates_count"], "limit_count_max": thr["invalid_dates_max_count"],
          "pass": None if m["invalid_dates_count"] is None else m["invalid_dates_count"] <= thr["invalid_dates_max_count"],
-         "note": None if m["invalid_dates_count"] is not None else "The file states no data date."},
+         "note": None if m["invalid_dates_count"] is not None else
+         (m.get("invalid_dates_note") or "The file states no data date.")},
         {"check": "missing_resources",
          "count": None if missing_rsrc is None else sum(1 for c in missing_rsrc if c in {a["activity_code"] for a in normal}),
          "denominator": rsrc_den, "limit_pct_max": _s(thr["missing_resources_max_pct"]),
@@ -1266,7 +1318,7 @@ def schedule_to_graph_entities(
             elif rel.get("lag_days") is not None:
                 lag_txt = f"{rel['lag_days']}d"
             else:
-                lag_txt = f"{rel.get('lag_hr_cnt') or '0'}h"
+                lag_txt = f"{rel['lag_hr_cnt']}h" if rel.get('lag_hr_cnt') not in (None, '') else 'lag not stated'
             merged.setdefault((src, dst), []).append(f"{rel.get('pred_type')} (Lag: {lag_txt})")
     for (src, dst), reasons in merged.items():
         edges.append(
