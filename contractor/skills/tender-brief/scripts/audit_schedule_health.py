@@ -29,13 +29,15 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_eitl import NeedsEngineer, emit_needs_engineer  # noqa: E402
-from qs_schedule_engine import assess_schedule_quality, parse_schedule_file  # noqa: E402
+from qs_schedule_engine import assess_schedule_quality, compare_schedule_updates, parse_schedule_file  # noqa: E402
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Fact-gated schedule quality audit (XER / MSPDI).")
     parser.add_argument("--schedule", required=True, help="Path to the .xer or MSPDI .xml schedule")
-    parser.add_argument("--config-json", required=True, help="Facts: standard, definitions, thresholds, calendar day lengths")
+    parser.add_argument("--config-json", help="Facts: standard, definitions, thresholds, calendar day lengths")
+    parser.add_argument("--compare-with", help="Pass 1: an EARLIER programme of the same project; prints what changed "
+                        "(activities, recorded actuals, calendars, logic) and the later file's self-consistency")
     parser.add_argument("--language", help="Engineer's language for the question envelope (ar | en)")
     parser.add_argument("--out", help="Optional path for the JSON result")
     args = parser.parse_args()
@@ -44,6 +46,16 @@ def main() -> None:
     if not sched.exists():
         print(f"[FAIL] Schedule not found: {sched}", file=sys.stderr)
         sys.exit(2)
+    if args.compare_with:
+        try:
+            print(json.dumps(compare_schedule_updates(Path(args.compare_with), sched), ensure_ascii=False, indent=2))
+        except ValueError as exc:
+            print(f"[FAIL] {exc}", file=sys.stderr)
+            sys.exit(2)
+        return
+    if not args.config_json:
+        print("[AGENT_SCHEMA_REQUIRED] Pass --config-json with the cited assessment facts.", file=sys.stderr)
+        sys.exit(4)
     cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig"))
     try:
         parsed = parse_schedule_file(sched)
@@ -57,6 +69,10 @@ def main() -> None:
     result["file_metrics"] = parsed["dcma_14_health"]
     result["integrity_warnings"] = parsed.get("integrity_warnings", [])
     result["stored_dates_contradict_logic"] = parsed.get("stored_dates_contradict_logic", [])
+    result["summary_task_links"] = parsed.get("summary_task_links", [])
+    result["calendar_conversion_conflicts"] = [{k: v for k, v in c.items() if not k.startswith("_")}
+                                               for c in parsed.get("calendars", []) + parsed.get("work_calendars", [])
+                                               if c.get("conversion_conflicts")]
     out_txt = json.dumps(result, ensure_ascii=False, indent=2)
     if args.out:
         Path(args.out).write_text(out_txt, encoding="utf-8")
