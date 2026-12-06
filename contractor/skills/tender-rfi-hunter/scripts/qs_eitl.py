@@ -51,7 +51,7 @@ class Question:
     `impact` orders the questions so `ask_now` is the one that decides the result, not the first one the engine
     happened to read: DECISIVE (changes which bid wins, the amount due, whether a claim is barred, the critical path)
     before MATERIAL (changes a figure) before PRESENTATION (rounding, display units). A fact for which the documents
-    themselves give two or more cited values is a document conflict and is always asked first.
+    themselves give two or more cited values is a document conflict and is asked first within its impact rank.
     """
 
     field: str
@@ -70,16 +70,16 @@ IMPACT_ORDER = {"DOCUMENT_CONFLICT": 0, "DECISIVE": 1, "MATERIAL": 2, "PRESENTAT
 
 
 def _ask_order(missing: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Stable order: document conflicts, then decisive, material, presentation facts (engine order within a rank)."""
+    """Stable order by impact (DECISIVE, MATERIAL, PRESENTATION); within an impact, document conflicts first."""
     def rank(m: dict[str, Any]) -> tuple[int, int]:
         q = m.get("question") or {}
         cited = {str(o.get("value")) for o in q.get("options") or []
                  if isinstance(o, dict) and _source_problem(o.get("source")) is None
                  and (o.get("source") or {}).get("type") == "document"}
         own = IMPACT_ORDER.get(str(q.get("impact") or "MATERIAL"), IMPACT_ORDER["MATERIAL"])
-        if len(cited) >= 2:  # the documents themselves state two different values: a conflict, asked first
-            return (IMPACT_ORDER["DOCUMENT_CONFLICT"], own)  # a DECISIVE conflict before a MATERIAL one
-        return (own, own)
+        # Impact decides first: a DECISIVE question (even a plain missing fact) is asked before a MATERIAL conflict.
+        # Within the same impact, a fact the documents state twice with different cited values is asked first.
+        return (own, 0 if len(cited) >= 2 else 1)
     return sorted(missing, key=rank)
 
 

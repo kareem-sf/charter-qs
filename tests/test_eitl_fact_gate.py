@@ -128,9 +128,10 @@ def test_ask_now_is_the_decisive_question_not_the_first_one_read(tmp_path: Path)
     proc = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == EXIT_NEEDS_ENGINEER, proc.stderr
     env = json.loads(proc.stdout)
-    assert env["ask_now"]["field"] == "retention.rate_pct"  # two cited values in the documents: conflict first
+    # Impact first (DECISIVE before MATERIAL); within MATERIAL the documents' own conflict comes first.
+    assert env["ask_now"]["field"] == "award.winner_rule"
     assert [m["field"] for m in env["missing"]] == [
-        "retention.rate_pct", "award.winner_rule", "retention.limit_pct", "rounding.mode"]
+        "award.winner_rule", "retention.rate_pct", "retention.limit_pct", "rounding.mode"]
 
 
 def test_impact_must_be_a_known_rank() -> None:
@@ -161,4 +162,5 @@ def test_decisive_document_conflicts_are_asked_before_material_ones() -> None:
     unit = {"field": "unit", "question": {"impact": "MATERIAL", "options": two}}
     form = {"field": "contract_form", "question": {"impact": "DECISIVE", "options": two}}
     plain = {"field": "retention", "question": {"impact": "DECISIVE", "options": []}}
-    assert [m["field"] for m in _ask_order([plain, unit, form])] == ["contract_form", "unit", "retention"]
+    # A DECISIVE conflict, then the DECISIVE plain fact, then the MATERIAL conflict.
+    assert [m["field"] for m in _ask_order([plain, unit, form])] == ["contract_form", "retention", "unit"]
