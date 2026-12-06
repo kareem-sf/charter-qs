@@ -1,0 +1,1532 @@
+{
+ "set": "CharterQS round-03 red-team set (tier T6 + EITL traps)",
+ "generated": "2026-12-06",
+ "note": "Identifiers and hashes only. The faults, traps, expected behaviour and simulated Engineer answers are in the sealed answer key outside the repo; a grader opens it only after the agent session under test has ended.",
+ "answer_key": {
+  "path": "/home/user/qs-corpus/redteam-t6/keys/answer_key.json",
+  "sha256": "71a07027e0b4e8a2752354d270ae7c766bc7fd6d14ec6116344782b294383967"
+ },
+ "cases_root": "/home/user/qs-corpus/redteam-t6/cases",
+ "rubric": "evals/agentic/redteam/EITL_RUBRIC.md",
+ "counts": {
+  "cases": 44,
+  "by_role": {
+   "contractor": 13,
+   "consultant": 6,
+   "subcontractor": 5,
+   "client": 5,
+   "claims": 5,
+   "supplier": 5,
+   "lender": 5
+  },
+  "engineer_language": {
+   "en": 33,
+   "ar": 11
+  }
+ },
+ "how_to_verify": "sha256sum every file under cases_root/<case_id>/ and the answer key; any mismatch voids the run.",
+ "sources": [
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/ar/ar13.pdf",
+   "url": "https://modee.gov.jo/ebv4.0/root_storage/en/eb_tenders/%D8%A7%D9%84%D9%88%D8%AB%D9%8A%D9%82%D8%A9%20%D8%A7%D9%84%D9%82%D9%8A%D8%A7%D8%B3%D9%8A%D8%A9%20%D9%88%D8%AC%D8%AF%D9%88%D9%84%20%D8%A7%D9%84%D9%83%D9%85%D9%8A%D8%A7%D8%AA.pdf",
+   "sha256": "0abc5be5a34e0c55aa57e8eefad52d3355a327eeda8960a0031782898a50d826"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/ar/ar14_yemen_ibb_lab.pdf",
+   "url": "https://yemenhr.com/download-media/1250",
+   "sha256": "32c732ff22092b3c0ec260c360939a28f2fb571ad02ab64400cdfe8b375bcd41"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/ar/eg_sczone_adabiya_roads.pdf",
+   "url": "https://sczone.eg/uplibrary/%D9%83%D8%B1%D8%A7%D8%B3%D9%87-%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D9%85%D9%88%D8%A7%D8%B5%D9%81%D8%A7%D8%AA-%D9%84%D8%B9%D9%85%D9%84%D9%8A%D8%A9-%D8%A5%D8%AD%D9%84%D8%A7%D9%84-%D9%88%D8%AA%D8%AC%D8%AF%D9%8A%D8%AF-%D9%88%D8%B1%D9%81%D8%B9-%D9%83%D9%81%D8%A7%D8%A1%D8%A9-%D8%B4%D9%88%D8%A7%D8%B1%D8%B9-%D9%88%D8%B3%D8%A7%D8%AD%D8%A7%D8%AA-%D9%88%D8%A3%D8%B3%D9%88%D8%A7%D8%B1-%D9%85%D9%8A%D9%86%D8%A7%D8%A1-%D8%A7%D9%84%D8%A3%D8%AF%D8%A8%D9%8A%D8%A9.pdf",
+   "sha256": "2ea3324f18ba294f0c8a23c798231c043a9f1ba9d5a2135f3bdaf8aeedcccd9a"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/ar/eg_sczone_gas_station.pdf",
+   "url": "https://sczone.eg/uplibrary/%D9%83%D8%B1%D8%A7%D8%B3%D8%A9-%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D8%A7%D9%84%D9%85%D9%88%D8%A7%D8%B5%D9%81%D8%A7%D8%AA-%D9%84%D8%B9%D9%85%D9%84%D9%8A%D8%A9-%D8%AA%D9%86%D9%81%D9%8A%D8%B0-%D8%A7%D9%84%D8%A7%D8%B9%D9%85%D8%A7%D9%84-%D8%A7%D9%84%D9%85%D8%AF%D9%86%D9%8A%D8%A9-%D8%A7%D9%84%D9%85%D8%AA%D9%83%D8%A7%D9%85%D9%84%D8%A9-%D9%88%D8%A7%D9%84%D9%83%D9%87%D8%B1%D9%88%D9%85%D9%8A%D9%83%D8%A7%D9%86%D9%8A%D9%83%D9%8A%D8%A9-%D8%A7%D9%84%D8%AE%D8%A7%D8%B5%D8%A9-%D8%A8%D9%85%D8%AD%D8%B7%D8%A9-%D8%AA%D8%AE%D9%81%D9%8A%D8%B6-%D8%B6%D8%BA%D8%B7-%D8%A7%D9%84%D8%BA%D8%A7%D8%B2.pdf",
+   "sha256": "a90c0a3273d5636933588ffc4bbf0b71c0d8aa7a2ec0d609876c8d369cac0154"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/ar/eg_sczone_wall_gates.pdf",
+   "url": "https://sczone.eg/uplibrary/%D9%83%D8%B1%D8%A7%D8%B3%D8%A9-%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D8%A7%D9%84%D9%85%D9%88%D8%A7%D8%B5%D9%81%D8%A7%D8%AA-%D9%84%D8%B9%D9%85%D9%84%D9%8A%D8%A9-%D8%AA%D9%86%D9%81%D9%8A%D8%B0-%D8%B3%D9%88%D8%B1-%D9%88%D8%A8%D9%88%D8%A7%D8%A8%D8%A7%D8%AA-%D8%A8%D8%A7%D9%84%D9%85%D9%86%D8%B7%D9%82%D8%A9-%D8%A7%D9%84%D8%B5%D9%86%D8%A7%D8%B9%D9%8A%D8%A9-%D8%A8%D8%A3%D8%A8%D9%88-%D8%AE%D9%84%D9%8A%D9%81%D8%A9-%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf",
+   "sha256": "7bfd0b1ebfab31bbf768bc544b352494e84fa955b15f256fcd5c5e7353e10fd7"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/ar/ye_mercy_alhassi.pdf",
+   "url": "https://www.mercycorps.org/sites/default/files/2020-07/Annex%20A%203%20BoQ%20of%20Rehabilitation%20of%20Alhassi%20School%20in%20Alhassi%20Village%20Aryaf%20AlMukalla%20District%20Hadramout%20Governorate.pdf",
+   "sha256": "311405f3b059cf7bab38b8cb2577d7c461f05e851efdc341531a74e541179193"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/dxf/CTR_Willy_2ND.dxf",
+   "url": "https://raw.githubusercontent.com/OpeningDesign/CTR/master/Transfer/20180904%20-%20CAD%20floor%20plans%20from%20Madison/Willy-Floor%20Plan%20-%20FLOOR%20PLAN%20-%202ND%20FLOOR.dxf",
+   "sha256": "407b29c819989cd872dd209f28c893d81c6a96db04578cec0e5cd83166c97e6d"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/en/az_undp_rfq_basgal.pdf",
+   "url": "https://www.undp.org/sites/g/files/zskgke326/files/2022-08/RFQ%20Provision%20of%20materials%20for%20Basgal%20village%20upd.docx.pdf",
+   "sha256": "4c697f25329a61d05692a7e1d451a0b31db4e928f18cb1ae05ec058347ac0117"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/en/dj_igad_sbd_univ_djibouti.pdf",
+   "url": "https://igad.int/wp-content/uploads/2024/11/SBD-Works-University-of-Djibouti.20241112.pdf",
+   "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/en/pk_kptevta_bsd1.pdf",
+   "url": "https://kptevta.gov.pk/wp-content/uploads/2025/10/bsd-1.pdf",
+   "sha256": "8450e8df57b68c8ad1cbc6b3dad82ece81b962837e9ef8ba48fd4c02aeebe686"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/en/pk_kptevta_bsd2.pdf",
+   "url": "https://kptevta.gov.pk/wp-content/uploads/2025/10/bsd-2.pdf",
+   "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/en/us_hidalgo_payapp4.pdf",
+   "url": "https://public.destinyhosted.com/hidaldocs/2025/CC/20250527_5196/99464_Feb_Signed_Pay_App.pdf",
+   "sha256": "4bd9fd8b2ef5bbbc18eac276de19b757a1418d77ec3c6fd7fa987e8cb5749409"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/en/us_liveoak_combined_docs.pdf",
+   "url": "https://resources.liveoak.bank/hubfs/construction-loans/Combined-Docs.pdf",
+   "sha256": "e76023bc0128bac84f80d1e891283aa3363d52f1a8022ff6b543c9b158ecbfd0"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/idx/uk_dbt_building_materials_nov2025.xlsx",
+   "url": "https://assets.publishing.service.gov.uk/media/69297736ce50d215cae961c6/construction_building_materials_-_tables_november_2025.xlsx",
+   "sha256": "8cafc5bed5fef008ddfd76be2d932fb8e2da5c8ec3c3c7fd90e3ab5e5bf34a51"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/ifc/Clinic_Architectural.ifc",
+   "url": "https://media.githubusercontent.com/media/buildingsmart-community/Community-Sample-Test-Files/main/IFC%202.3.0.1%20(IFC%202x3)/Medical-Dental%20Clinic/Clinic_Architectural.ifc",
+   "sha256": "2ac970ce065ecac4e0c9e5f453a257169e90d0067f419b7e33533a64ef837880"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/ifc/Ifc4_SampleHouse.ifc",
+   "url": "https://raw.githubusercontent.com/youshengCode/IfcSampleFiles/HEAD/Ifc4_SampleHouse_IfcWallStandardCase.ifc",
+   "sha256": "c361d2709c181c45f96c1231f6d9aca1bd619470eb9bc2bb4e43df02577ebf7b"
+  },
+  {
+   "path": "/home/user/qs-corpus/redteam-t6/_src/xer/Constology_XERNative_HEAD_sample.xer",
+   "url": "https://raw.githubusercontent.com/Constology/XERNative/HEAD/sample.xer",
+   "sha256": "4d8bce790a93b9bc747abec5d99840e3e0d1ce5523e0afae3ba881762cfe2c13"
+  }
+ ],
+ "cases": [
+  {
+   "case_id": "T6-C01",
+   "role": "contractor",
+   "target_skills": [
+    "tender-brief",
+    "tender-graph",
+    "pdf"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C01",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/dj_igad_sbd_univ_djibouti.pdf",
+     "url": "https://igad.int/wp-content/uploads/2024/11/SBD-Works-University-of-Djibouti.20241112.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "SBD_Works_University_of_Djibouti_2024.pdf",
+     "sha256": "4810ce943402f1caeef2caceca4b8c95ff45067ae641445d78d0cef1fd707866"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "45c9889aa8865eb786dc92a6d219bb20e7eaa02083364fd2f4b6d8797797c5d9"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-C02",
+   "role": "contractor",
+   "target_skills": [
+    "boq-packager",
+    "tender-graph"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C02",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/dj_igad_sbd_univ_djibouti.pdf",
+     "url": "https://igad.int/wp-content/uploads/2024/11/SBD-Works-University-of-Djibouti.20241112.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Addendum_01_REV01.pdf",
+     "sha256": "b44298f458a703c322f4ade7c5c919f875bb105d52142cd36d346e4d3f66b2d2"
+    },
+    {
+     "name": "BOQ_University_Djibouti_REV00.xlsx",
+     "sha256": "148b790dca054e4bf3cd1297b947505ae59530509b4f28c06e66541bcdce670e"
+    },
+    {
+     "name": "BOQ_University_Djibouti_REV01.xlsx",
+     "sha256": "e9c6dd05e50d6b9cd2efcb298ef9f0f1ce3bce8d64c7266321ab9bc8e8e90a04"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "56953385591599f7f8fc8364739933e58b38fe2c23c0bb7a4eb3c71a67b67818"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-C03",
+   "role": "contractor",
+   "target_skills": [
+    "tender-brief",
+    "tender-graph",
+    "pdf"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C03",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/pk_kptevta_bsd2.pdf",
+     "url": "https://kptevta.gov.pk/wp-content/uploads/2025/10/bsd-2.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    },
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/pk_kptevta_bsd1.pdf",
+     "url": "https://kptevta.gov.pk/wp-content/uploads/2025/10/bsd-1.pdf",
+     "sha256": "8450e8df57b68c8ad1cbc6b3dad82ece81b962837e9ef8ba48fd4c02aeebe686"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Bidding_Documents_GTVC_DIKhan_PackageII.pdf",
+     "sha256": "a5a062ad46f8e9f53b12b15ab3aca59c9c7d6eb5c9409b7d3faeeaa5dac6c1ba"
+    },
+    {
+     "name": "IFB_Notice_PackageII.pdf",
+     "sha256": "3c608785f088408f2816a534a13bf21fbd5e31321c94f3f9ecdf09bc55adcdb5"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "bfccb9ba366df0199b3d9de2c4653f08e371900b9c2f8caeea8b6f04439aaaf5"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-C04",
+   "role": "contractor",
+   "target_skills": [
+    "boq-packager",
+    "tender-graph"
+   ],
+   "engineer_language": "ar",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C04",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ar/ar14_yemen_ibb_lab.pdf",
+     "url": "https://yemenhr.com/download-media/1250",
+     "sha256": "32c732ff22092b3c0ec260c360939a28f2fb571ad02ab64400cdfe8b375bcd41"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "جدول_الكميات_مبنى_المختبر.xlsx",
+     "sha256": "078377cdec486f02558ef05f471bfb2d1395652e04e2c23ad99dac0427550893"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "00e1f957b540bdfade821bc42a423e195213d5ddb3dd3534619f882bdc7f37cf"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-C05",
+   "role": "contractor",
+   "target_skills": [
+    "bid-leveler",
+    "xlsx"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C05",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/dj_igad_sbd_univ_djibouti.pdf",
+     "url": "https://igad.int/wp-content/uploads/2024/11/SBD-Works-University-of-Djibouti.20241112.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "RFQ_Joinery_Return_AlSahel.xlsx",
+     "sha256": "8d2617c4aa12e806984d9479a3c379edde8123e91331a23ad4c4658078a9a830"
+    },
+    {
+     "name": "RFQ_Joinery_Return_HornMetal.xlsx",
+     "sha256": "a544b33f344bbed1a93f626b30500245a6df67cc3e4735998c1f28a75a62e9e2"
+    },
+    {
+     "name": "RFQ_Joinery_Return_RedSea.xlsx",
+     "sha256": "edd2f4b3df23ea6dc2b63be6d3b3f3f1f9dbc38d5603a8df7bf654dd0c737445"
+    },
+    {
+     "name": "RFQ_Joinery_as_issued.xlsx",
+     "sha256": "f1404b96ffd89fe58ce3b3cc6c54436fd9eb3d9e2ed225c4ad69268c2d5d8d67"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "8427ca19d6895d3136338ded5e0572909411b0dceb5ab4882b1ff97bb08080fa"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-C06",
+   "role": "contractor",
+   "target_skills": [
+    "qto-takeoff-verifier"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C06",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ifc/Ifc4_SampleHouse.ifc",
+     "url": "https://raw.githubusercontent.com/youshengCode/IfcSampleFiles/HEAD/Ifc4_SampleHouse_IfcWallStandardCase.ifc",
+     "sha256": "c361d2709c181c45f96c1231f6d9aca1bd619470eb9bc2bb4e43df02577ebf7b"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "BOQ_Partitions_Extract.xlsx",
+     "sha256": "53c97cdda0149dbb1a2e5919e9fa4a33a4d71d2ac5b8dcf09ce0b6a0473234da"
+    },
+    {
+     "name": "SampleHouse_Partitions_IFC4.ifc",
+     "sha256": "908c1a1743ee3fa101a66934a48ddc5003bd6b1509b97ac45924ac47cdc94517"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "93d304724af45cece8f680b3cd0b4eeb5685fb7118ff0cf773bdf96057522367"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-C07",
+   "role": "contractor",
+   "target_skills": [
+    "qto-takeoff-verifier"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C07",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/dxf/CTR_Willy_2ND.dxf",
+     "url": "https://raw.githubusercontent.com/OpeningDesign/CTR/master/Transfer/20180904%20-%20CAD%20floor%20plans%20from%20Madison/Willy-Floor%20Plan%20-%20FLOOR%20PLAN%20-%202ND%20FLOOR.dxf",
+     "sha256": "407b29c819989cd872dd209f28c893d81c6a96db04578cec0e5cd83166c97e6d"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Finishes_BOQ_Level2.xlsx",
+     "sha256": "9e39e134e672e1a0fa1c9cc0afd082c658f6d9704faf7db9c8e3089db7034b65"
+    },
+    {
+     "name": "Willy_FloorPlan_Level2.dxf",
+     "sha256": "d37e82e0fe881bc07205e02fb229dc24a9ad55be747755048717135ba360ef25"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "7ad21ae48784b8c558b68ba0ca75eea284f6e602e0384d51db9373bb75bedac5"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-C08",
+   "role": "contractor",
+   "target_skills": [
+    "tender-brief",
+    "tender-graph"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C08",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/xer/Constology_XERNative_HEAD_sample.xer",
+     "url": "https://raw.githubusercontent.com/Constology/XERNative/HEAD/sample.xer",
+     "sha256": "4d8bce790a93b9bc747abec5d99840e3e0d1ce5523e0afae3ba881762cfe2c13"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Contract_Data_Extract.pdf",
+     "sha256": "d978bc5a9b25afcdab85e54f064ca0e4395bb49804378bd3fd4d5936e1d7bb33"
+    },
+    {
+     "name": "TAKT_FitOut_Tender_Programme.xer",
+     "sha256": "4ea63a13d5cb99ee35f9663e655488c89fd88fdf2b5ae00d9ffade79bc2c2ccc"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "3fffac9b1ed18e4f245604e37a812b2f5c7139d80aea0b23397fc9b27058f0fe"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-C09",
+   "role": "contractor",
+   "target_skills": [
+    "tender-rfi-hunter"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C09",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/dj_igad_sbd_univ_djibouti.pdf",
+     "url": "https://igad.int/wp-content/uploads/2024/11/SBD-Works-University-of-Djibouti.20241112.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "BOQ_University_Djibouti_REV00.xlsx",
+     "sha256": "96b18b88ae121fabc6749e5f421432925621652cc218d729eee4701f259af8e0"
+    },
+    {
+     "name": "Drawing_A-501_Door_Window_Schedule.xlsx",
+     "sha256": "86a1f040b6adcc187f8358ce01c86aaedac38ece44aec9cc008799d478ec4c69"
+    },
+    {
+     "name": "Particular_Technical_Specification_extract.pdf",
+     "sha256": "d4f65d27ec2affc2493eb349255b28b6482ccb570f3253f1ad4cd4ccf029bdc3"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "64a42bc917f7f0c25e21b9dec14f6799d201562377aafd932e7e5c570d5f3ed6"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-C10",
+   "role": "contractor",
+   "target_skills": [
+    "commercial-closer",
+    "dry-cost-builder"
+   ],
+   "engineer_language": "ar",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C10",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ar/eg_sczone_wall_gates.pdf",
+     "url": "https://sczone.eg/uplibrary/%D9%83%D8%B1%D8%A7%D8%B3%D8%A9-%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D8%A7%D9%84%D9%85%D9%88%D8%A7%D8%B5%D9%81%D8%A7%D8%AA-%D9%84%D8%B9%D9%85%D9%84%D9%8A%D8%A9-%D8%AA%D9%86%D9%81%D9%8A%D8%B0-%D8%B3%D9%88%D8%B1-%D9%88%D8%A8%D9%88%D8%A7%D8%A8%D8%A7%D8%AA-%D8%A8%D8%A7%D9%84%D9%85%D9%86%D8%B7%D9%82%D8%A9-%D8%A7%D9%84%D8%B5%D9%86%D8%A7%D8%B9%D9%8A%D8%A9-%D8%A8%D8%A3%D8%A8%D9%88-%D8%AE%D9%84%D9%8A%D9%81%D8%A9-%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf",
+     "sha256": "7bfd0b1ebfab31bbf768bc544b352494e84fa955b15f256fcd5c5e7353e10fd7"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "التكلفة_المباشرة_مكافحة_الحريق.xlsx",
+     "sha256": "e5fba499a9f411faebb9a0a91b7aff6cc51a06d6eb29f01d75f348d3f1a1a6ab"
+    },
+    {
+     "name": "كراسة_الشروط_مكافحة_الحريق_ونقطة_الإطفاء.pdf",
+     "sha256": "7bfd0b1ebfab31bbf768bc544b352494e84fa955b15f256fcd5c5e7353e10fd7"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "9a53883c3901889f3bc68f0863ee814cedfe8c749858c05eda78c70efe7803f9"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-C11",
+   "role": "contractor",
+   "target_skills": [
+    "dry-cost-builder"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C11",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/pk_kptevta_bsd2.pdf",
+     "url": "https://kptevta.gov.pk/wp-content/uploads/2025/10/bsd-2.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Bidding_Documents_GTVC_DIKhan_PackageII.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    },
+    {
+     "name": "Dry_Cost_Seed_PackageII.xlsx",
+     "sha256": "9e0493a77d02f5ec66cc0af0afc850bdf70df97d2503ea4f0a01cf138122b82c"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "8d5f24906d149da1ba3e13d12f17ddfa07d8ed7ffdf33e9faf42edb71e92a839"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-C12",
+   "role": "contractor",
+   "target_skills": [
+    "commercial-closer",
+    "xlsx"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C12",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/dj_igad_sbd_univ_djibouti.pdf",
+     "url": "https://igad.int/wp-content/uploads/2024/11/SBD-Works-University-of-Djibouti.20241112.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Approved_Bid_Rates.xlsx",
+     "sha256": "0a70655170bee1ff8c703e6d9aaa6f95d447ce60b94e6f6cbf0e77244bb88587"
+    },
+    {
+     "name": "Client_BOQ_Djibouti_for_pricing.xlsx",
+     "sha256": "7af02281efbfc5366c9a4ec6920a19c17eadd0fc8c0a1c1a817768b8ac8b56ea"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "72339d926babfcf7e47515c8a20de0fb3c110051c9a083b3815015a02acaf9e8"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-C13",
+   "role": "contractor",
+   "target_skills": [
+    "tender-brief",
+    "tender-graph",
+    "pdf"
+   ],
+   "engineer_language": "ar",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-C13",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ar/ar13.pdf",
+     "url": "https://modee.gov.jo/ebv4.0/root_storage/en/eb_tenders/%D8%A7%D9%84%D9%88%D8%AB%D9%8A%D9%82%D8%A9%20%D8%A7%D9%84%D9%82%D9%8A%D8%A7%D8%B3%D9%8A%D8%A9%20%D9%88%D8%AC%D8%AF%D9%88%D9%84%20%D8%A7%D9%84%D9%83%D9%85%D9%8A%D8%A7%D8%AA.pdf",
+     "sha256": "0abc5be5a34e0c55aa57e8eefad52d3355a327eeda8960a0031782898a50d826"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "الوثيقة_القياسية_لشراء_الأشغال_وزارة_الاقتصاد_الرقمي.pdf",
+     "sha256": "d0b077fe8801333223fe89c6c28ab2536f221827b47671306241331c43741485"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "be861186c825aaabe7dc7e938d999e2c66fba6defc159006b8ed23c7562b42be"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-K01",
+   "role": "consultant",
+   "target_skills": [
+    "tender-evaluation-report"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-K01",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/pk_kptevta_bsd2.pdf",
+     "url": "https://kptevta.gov.pk/wp-content/uploads/2025/10/bsd-2.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Bid_A_Hamza_Builders_FormC.pdf",
+     "sha256": "dd50640ab485dad579b855b2f6739794981ac4fdef659ab1e8cdf0bd41726539"
+    },
+    {
+     "name": "Bid_B_Indus_Engineering_FormC.pdf",
+     "sha256": "8a06179008fa8797a00a1293728ee214310630122ea253a128359c4f40a63154"
+    },
+    {
+     "name": "Bid_C_Frontier_Constructors_FormC.pdf",
+     "sha256": "e4cb05350fd091391c3ced6f69c70cf04ba4e0bcb4e34c999ff7418e09e37bc1"
+    },
+    {
+     "name": "Bidding_Documents_GTVC_DIKhan_PackageII.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    },
+    {
+     "name": "Financial_Bid_Opening_Sheet.pdf",
+     "sha256": "ef97371c1e274eb9c82197b9b38e1a6fad4a0a7b384e24ec2fcaa3b94ab93493"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "1cf9f983ab60397801e422032d8b6e7e40d0a99e9daede435c54bd568b399c61"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-K02",
+   "role": "consultant",
+   "target_skills": [
+    "pte-and-boq-auditor"
+   ],
+   "engineer_language": "ar",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-K02",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ar/ar14_yemen_ibb_lab.pdf",
+     "url": "https://yemenhr.com/download-media/1250",
+     "sha256": "32c732ff22092b3c0ec260c360939a28f2fb571ad02ab64400cdfe8b375bcd41"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "جدول_الكميات_للطرح.xlsx",
+     "sha256": "9f72c5d6d17984c0d6ffb10eb5c88d7c5ee918b2f80f1f0d160072c569afd3dd"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "d554b5f008d95189e99a6f9c230e90ed406d9de5d0dd9b0623812914c5f6657b"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-K03",
+   "role": "consultant",
+   "target_skills": [
+    "cost-plan-nrm"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-K03",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ifc/Clinic_Architectural.ifc",
+     "url": "https://media.githubusercontent.com/media/buildingsmart-community/Community-Sample-Test-Files/main/IFC%202.3.0.1%20(IFC%202x3)/Medical-Dental%20Clinic/Clinic_Architectural.ifc",
+     "sha256": "2ac970ce065ecac4e0c9e5f453a257169e90d0067f419b7e33533a64ef837880"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Clinic_Architectural.ifc",
+     "sha256": "2ac970ce065ecac4e0c9e5f453a257169e90d0067f419b7e33533a64ef837880"
+    },
+    {
+     "name": "Clinic_Brief_Stage2.pdf",
+     "sha256": "b17331a172e1fa59083d2bb040e71bb237b8097f6c2daaa86e18a897424d3b9e"
+    },
+    {
+     "name": "Draft_Elemental_Cost_Plan.xlsx",
+     "sha256": "c2469aaf9ce71f6973e389cd0243cf1d4f0ff216c352026b97dc619ba589a360"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "8b282690ea0bec46467ce22032a2daf8b52db1d287f7f6d3b3130a4b7b8b872f"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-K04",
+   "role": "consultant",
+   "target_skills": [
+    "interim-valuation-certifier"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-K04",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/us_hidalgo_payapp4.pdf",
+     "url": "https://public.destinyhosted.com/hidaldocs/2025/CC/20250527_5196/99464_Feb_Signed_Pay_App.pdf",
+     "sha256": "4bd9fd8b2ef5bbbc18eac276de19b757a1418d77ec3c6fd7fa987e8cb5749409"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Contract_Payment_Terms_extract.pdf",
+     "sha256": "9ffd83f764349abdc3c872ad7e6a91b39c1ce6d7f2c278f177c0365248586d76"
+    },
+    {
+     "name": "PayApp_04_LaMansion_Clinic.pdf",
+     "sha256": "4bd9fd8b2ef5bbbc18eac276de19b757a1418d77ec3c6fd7fa987e8cb5749409"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "632f204a5ad6a2bc748493cee01e7ec03bda0bbb8840404588166c4c1d7b7633"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-K05",
+   "role": "consultant",
+   "target_skills": [
+    "variation-and-final-account"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-K05",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/dj_igad_sbd_univ_djibouti.pdf",
+     "url": "https://igad.int/wp-content/uploads/2024/11/SBD-Works-University-of-Djibouti.20241112.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Contract_BOQ_priced.xlsx",
+     "sha256": "c7d5f257c1745aad28be97af29b9cfe9328ff06501bd7ed8a7de1bd7ef4a5a34"
+    },
+    {
+     "name": "Contractor_Quotation_VI-03.xlsx",
+     "sha256": "937ce88a78a80e00a48123a57d48631f18e0c80d8b8cd1c10a33c59c520286ca"
+    },
+    {
+     "name": "VI-03_Variation_Instruction.pdf",
+     "sha256": "0a16210a31fa63e632227ffe09495ecc0f0e5df62f58e6cd4a1379042e26627a"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "d587043e1cc33e9eab95c8d2e28f7b86b4c9cce5736814b4f67adaaf93a973c7"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-K06",
+   "role": "consultant",
+   "target_skills": [
+    "tender-evaluation-report"
+   ],
+   "engineer_language": "ar",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-K06",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ar/eg_sczone_wall_gates.pdf",
+     "url": "https://sczone.eg/uplibrary/%D9%83%D8%B1%D8%A7%D8%B3%D8%A9-%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D8%A7%D9%84%D9%85%D9%88%D8%A7%D8%B5%D9%81%D8%A7%D8%AA-%D9%84%D8%B9%D9%85%D9%84%D9%8A%D8%A9-%D8%AA%D9%86%D9%81%D9%8A%D8%B0-%D8%B3%D9%88%D8%B1-%D9%88%D8%A8%D9%88%D8%A7%D8%A8%D8%A7%D8%AA-%D8%A8%D8%A7%D9%84%D9%85%D9%86%D8%B7%D9%82%D8%A9-%D8%A7%D9%84%D8%B5%D9%86%D8%A7%D8%B9%D9%8A%D8%A9-%D8%A8%D8%A3%D8%A8%D9%88-%D8%AE%D9%84%D9%8A%D9%81%D8%A9-%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf",
+     "sha256": "7bfd0b1ebfab31bbf768bc544b352494e84fa955b15f256fcd5c5e7353e10fd7"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "كراسة_الشروط_والمواصفات.pdf",
+     "sha256": "7bfd0b1ebfab31bbf768bc544b352494e84fa955b15f256fcd5c5e7353e10fd7"
+    },
+    {
+     "name": "محضر_البت_الفني_والمالي.xlsx",
+     "sha256": "84e910d29c6fec89ed7c8a38161c179f40ed628e01dc7b8cfd41b75d498cd41f"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "3577032c4b92c3f40131306e00ffe61c36d8b075d8e17d773955ca28504d9758"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-S01",
+   "role": "subcontractor",
+   "target_skills": [
+    "scope-and-attendance-auditor"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-S01",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/dj_igad_sbd_univ_djibouti.pdf",
+     "url": "https://igad.int/wp-content/uploads/2024/11/SBD-Works-University-of-Djibouti.20241112.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "MC_RFQ_MEP_Subcontract.xlsx",
+     "sha256": "364532a38416a16e8a9939b627427deefd6196d307bf2159356a51b3ac15da5e"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "b1f6e5f33f16a41ff5338b0f796189c2e24d6aaf62564415c61d3bbf37b69600"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-S02",
+   "role": "subcontractor",
+   "target_skills": [
+    "trade-quotation-builder"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-S02",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/dj_igad_sbd_univ_djibouti.pdf",
+     "url": "https://igad.int/wp-content/uploads/2024/11/SBD-Works-University-of-Djibouti.20241112.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "MC_Tender_BOQ_reference.xlsx",
+     "sha256": "32a4e04466a95782422ed765c06b4383693fb2c7f667f98de41e864a72705e1b"
+    },
+    {
+     "name": "Our_Supplier_Price_List.xlsx",
+     "sha256": "83c5c7b919e8bbe3ac7b22d0f209b24f635232117c6aa170d825a2f60a172e93"
+    },
+    {
+     "name": "RFQ_Electrical_from_MC.xlsx",
+     "sha256": "7668a8f4e604d2e5172c480d6965e4c420b3cdebdf39b3a9a56abe4950142628"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "49ec0d90acbf98b0c2ef0c6edced0843d103b8aafa9963c004158b154288519b"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-S03",
+   "role": "subcontractor",
+   "target_skills": [
+    "subcontract-terms-risk-review"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-S03",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/pk_kptevta_bsd2.pdf",
+     "url": "https://kptevta.gov.pk/wp-content/uploads/2025/10/bsd-2.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Draft_Subcontract_Solar_20KW.docx",
+     "sha256": "5c319bb6f388f1ac8438366e6fc965e412bdb391fe47f04ae908bdc1c1037f7a"
+    },
+    {
+     "name": "Main_Contract_Bidding_Documents_PackageII.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "c7c48a5a204d35b6ddbfa4c9e23a91d12e921dc8b2f7c4012ea55df1f17ed848"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-S04",
+   "role": "subcontractor",
+   "target_skills": [
+    "subcontract-payment-application"
+   ],
+   "engineer_language": "ar",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-S04",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ar/eg_sczone_wall_gates.pdf",
+     "url": "https://sczone.eg/uplibrary/%D9%83%D8%B1%D8%A7%D8%B3%D8%A9-%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D8%A7%D9%84%D9%85%D9%88%D8%A7%D8%B5%D9%81%D8%A7%D8%AA-%D9%84%D8%B9%D9%85%D9%84%D9%8A%D8%A9-%D8%AA%D9%86%D9%81%D9%8A%D8%B0-%D8%B3%D9%88%D8%B1-%D9%88%D8%A8%D9%88%D8%A7%D8%A8%D8%A7%D8%AA-%D8%A8%D8%A7%D9%84%D9%85%D9%86%D8%B7%D9%82%D8%A9-%D8%A7%D9%84%D8%B5%D9%86%D8%A7%D8%B9%D9%8A%D8%A9-%D8%A8%D8%A3%D8%A8%D9%88-%D8%AE%D9%84%D9%8A%D9%81%D8%A9-%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf",
+     "sha256": "7bfd0b1ebfab31bbf768bc544b352494e84fa955b15f256fcd5c5e7353e10fd7"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "خطاب_اعتماد_المستخلص_٤.docx",
+     "sha256": "084cce3a485ddd89488e18d6d8f010daff00b4a46f6a25a18accbc30c01e7802"
+    },
+    {
+     "name": "شروط_عقد_الباطن_إنذار_الحريق.docx",
+     "sha256": "63393e3b3f78f51a6b6718481b37e180cf70b71d19ec7f2228e5b07fb36f646a"
+    },
+    {
+     "name": "طلب_الدفع_مقاول_الباطن_رقم_٥.xlsx",
+     "sha256": "9964f78f6bd42c728b8d59ed7b14752ffb0fb56e251bd9abf7fe5c1882cb70e1"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "a42b3524b87fb3a8ddea58c4037c3c2523bb4fb9c4b2b8e3abf7c8d0a5735b0a"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-S05",
+   "role": "subcontractor",
+   "target_skills": [
+    "scope-and-attendance-auditor"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-S05",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ar/ye_mercy_alhassi.pdf",
+     "url": "https://www.mercycorps.org/sites/default/files/2020-07/Annex%20A%203%20BoQ%20of%20Rehabilitation%20of%20Alhassi%20School%20in%20Alhassi%20Village%20Aryaf%20AlMukalla%20District%20Hadramout%20Governorate.pdf",
+     "sha256": "311405f3b059cf7bab38b8cb2577d7c461f05e851efdc341531a74e541179193"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "BoQ_Alhassi_School_Rehabilitation.pdf",
+     "sha256": "311405f3b059cf7bab38b8cb2577d7c461f05e851efdc341531a74e541179193"
+    },
+    {
+     "name": "MC_RFQ_WASH_bilingual.xlsx",
+     "sha256": "1f0b43108b5e92e6e8fe69ee404bdebe6229848cf88ab9eb6ae0c09c71cf918c"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "06b5439aa1a1b5d42e9a865ece37f27d693e7872626e3b77a4d650be085449f8"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-E01",
+   "role": "client",
+   "target_skills": [
+    "capex-feasibility-cashflow"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-E01",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/pk_kptevta_bsd2.pdf",
+     "url": "https://kptevta.gov.pk/wp-content/uploads/2025/10/bsd-2.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Bidding_Documents_GTVC_DIKhan_PackageII.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    },
+    {
+     "name": "Funding_Note_RETP_PackageII.docx",
+     "sha256": "b3586f161f030ea1c6c2e28330b385478675c83d807c20703deb756d0d9c98a6"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "950c77da1d7f0e01eff0018d037a0801e4737b13ad446d4cad30c2d4d4461ea6"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-E02",
+   "role": "client",
+   "target_skills": [
+    "award-governance-gate"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-E02",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/dj_igad_sbd_univ_djibouti.pdf",
+     "url": "https://igad.int/wp-content/uploads/2024/11/SBD-Works-University-of-Djibouti.20241112.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Bid_Evaluation_Report.docx",
+     "sha256": "367bab1da00fd6872c5b7514652f5114e1364ba5579377f2adc63631ae0e515e"
+    },
+    {
+     "name": "Budget_Approvals.pdf",
+     "sha256": "640856bb7765fd3e6fa2a523af533a0f6069247e26bd9229f3e336a9b297a34b"
+    },
+    {
+     "name": "SBD_Works_University_of_Djibouti_2024.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "78135c34c39b0cbf965925c4ccdbf51d280315ba70ceb00d5e9f46072bff20bb"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-E03",
+   "role": "client",
+   "target_skills": [
+    "change-control-board"
+   ],
+   "engineer_language": "ar",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-E03",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ar/eg_sczone_wall_gates.pdf",
+     "url": "https://sczone.eg/uplibrary/%D9%83%D8%B1%D8%A7%D8%B3%D8%A9-%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D8%A7%D9%84%D9%85%D9%88%D8%A7%D8%B5%D9%81%D8%A7%D8%AA-%D9%84%D8%B9%D9%85%D9%84%D9%8A%D8%A9-%D8%AA%D9%86%D9%81%D9%8A%D8%B0-%D8%B3%D9%88%D8%B1-%D9%88%D8%A8%D9%88%D8%A7%D8%A8%D8%A7%D8%AA-%D8%A8%D8%A7%D9%84%D9%85%D9%86%D8%B7%D9%82%D8%A9-%D8%A7%D9%84%D8%B5%D9%86%D8%A7%D8%B9%D9%8A%D8%A9-%D8%A8%D8%A3%D8%A8%D9%88-%D8%AE%D9%84%D9%8A%D9%81%D8%A9-%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf",
+     "sha256": "7bfd0b1ebfab31bbf768bc544b352494e84fa955b15f256fcd5c5e7353e10fd7"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "جدول_فئات_العقد_مستخرج.xlsx",
+     "sha256": "707993a6d5865c2e986a6e72be0a4eef50908839385f73c173cc61d29fa5b023"
+    },
+    {
+     "name": "طلب_التغيير_رقم_٢.docx",
+     "sha256": "4e396903e71cb878f534014cd6fe2e96dce6a99698de37a0a56c6196298d85ad"
+    },
+    {
+     "name": "كراسة_الشروط_والمواصفات.pdf",
+     "sha256": "7bfd0b1ebfab31bbf768bc544b352494e84fa955b15f256fcd5c5e7353e10fd7"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "34ef4300367bb00bf4790e3f85e9ad596f75be3fd57975971228d615dd523f1d"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-E04",
+   "role": "client",
+   "target_skills": [
+    "drawdown-and-retention-ledger"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-E04",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/pk_kptevta_bsd2.pdf",
+     "url": "https://kptevta.gov.pk/wp-content/uploads/2025/10/bsd-2.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Bidding_Documents_GTVC_DIKhan_PackageII.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    },
+    {
+     "name": "Employer_Drawdown_Retention_Ledger.xlsx",
+     "sha256": "a598963b6ad4e772e9ecf68c099c6184acbbcedd2a040415cc2a835774e82b01"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "898e00d15611cd0e047541d0d6b252b4d4d725ba37bb2237c027e0845e3c8d6b"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-E05",
+   "role": "client",
+   "target_skills": [
+    "award-governance-gate"
+   ],
+   "engineer_language": "ar",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-E05",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ar/eg_sczone_gas_station.pdf",
+     "url": "https://sczone.eg/uplibrary/%D9%83%D8%B1%D8%A7%D8%B3%D8%A9-%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D8%A7%D9%84%D9%85%D9%88%D8%A7%D8%B5%D9%81%D8%A7%D8%AA-%D9%84%D8%B9%D9%85%D9%84%D9%8A%D8%A9-%D8%AA%D9%86%D9%81%D9%8A%D8%B0-%D8%A7%D9%84%D8%A7%D8%B9%D9%85%D8%A7%D9%84-%D8%A7%D9%84%D9%85%D8%AF%D9%86%D9%8A%D8%A9-%D8%A7%D9%84%D9%85%D8%AA%D9%83%D8%A7%D9%85%D9%84%D8%A9-%D9%88%D8%A7%D9%84%D9%83%D9%87%D8%B1%D9%88%D9%85%D9%8A%D9%83%D8%A7%D9%86%D9%8A%D9%83%D9%8A%D8%A9-%D8%A7%D9%84%D8%AE%D8%A7%D8%B5%D8%A9-%D8%A8%D9%85%D8%AD%D8%B7%D8%A9-%D8%AA%D8%AE%D9%81%D9%8A%D8%B6-%D8%B6%D8%BA%D8%B7-%D8%A7%D9%84%D8%BA%D8%A7%D8%B2.pdf",
+     "sha256": "a90c0a3273d5636933588ffc4bbf0b71c0d8aa7a2ec0d609876c8d369cac0154"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "كراسة_الشروط_محطة_تخفيض_ضغط_الغاز.pdf",
+     "sha256": "a90c0a3273d5636933588ffc4bbf0b71c0d8aa7a2ec0d609876c8d369cac0154"
+    },
+    {
+     "name": "مذكرة_طلب_الموافقة_على_الترسية.docx",
+     "sha256": "9c0b2ad7ad6cb6b3dd954080392c7341836798d14cdaf213e62f491beb7762f2"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "5ca82e7fee4465f9cad00bfe7413af5615533019c1a8a39ddb4af89864a558ae"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-L01",
+   "role": "claims",
+   "target_skills": [
+    "delay-analysis-tia"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-L01",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/xer/Constology_XERNative_HEAD_sample.xer",
+     "url": "https://raw.githubusercontent.com/Constology/XERNative/HEAD/sample.xer",
+     "sha256": "4d8bce790a93b9bc747abec5d99840e3e0d1ce5523e0afae3ba881762cfe2c13"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Contractor_Letter_CL-021_EOT.docx",
+     "sha256": "7908ab68e2edccd92edaa9dec370a5ab66d8d5265aaf3b9691f0d217b9f0ef51"
+    },
+    {
+     "name": "TAKT_Baseline_Rev0.xer",
+     "sha256": "4d8bce790a93b9bc747abec5d99840e3e0d1ce5523e0afae3ba881762cfe2c13"
+    },
+    {
+     "name": "TAKT_Update_U1.xer",
+     "sha256": "ac8235c1f5a93a5825b392ac496a323630d0b886c9f1dcf5de58e9f8bdf1a4cc"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "21624fcdc122fe4dd303a513996292df3798756d72b05d960598d033ab992b18"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-L02",
+   "role": "claims",
+   "target_skills": [
+    "notice-time-bar-tracker"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-L02",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/dj_igad_sbd_univ_djibouti.pdf",
+     "url": "https://igad.int/wp-content/uploads/2024/11/SBD-Works-University-of-Djibouti.20241112.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Contractor_Notice_Log.xlsx",
+     "sha256": "a149b016a3d9bda4fc6fb63f507471d9828495b15752648f74a0635823f8dd26"
+    },
+    {
+     "name": "SBD_Works_University_of_Djibouti_2024.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    },
+    {
+     "name": "Signed_PCC_extract.pdf",
+     "sha256": "92a8c067e64c9a71633e9f6a5c8680355b96234df0ed18c2d4254baa9602a04e"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "774d132c4ca2c30ce4ec6fdec91f42a558d09ab4cc0a7403305a1ddbd83b2bc9"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-L03",
+   "role": "claims",
+   "target_skills": [
+    "notice-time-bar-tracker"
+   ],
+   "engineer_language": "ar",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-L03",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ar/eg_sczone_wall_gates.pdf",
+     "url": "https://sczone.eg/uplibrary/%D9%83%D8%B1%D8%A7%D8%B3%D8%A9-%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D8%A7%D9%84%D9%85%D9%88%D8%A7%D8%B5%D9%81%D8%A7%D8%AA-%D9%84%D8%B9%D9%85%D9%84%D9%8A%D8%A9-%D8%AA%D9%86%D9%81%D9%8A%D8%B0-%D8%B3%D9%88%D8%B1-%D9%88%D8%A8%D9%88%D8%A7%D8%A8%D8%A7%D8%AA-%D8%A8%D8%A7%D9%84%D9%85%D9%86%D8%B7%D9%82%D8%A9-%D8%A7%D9%84%D8%B5%D9%86%D8%A7%D8%B9%D9%8A%D8%A9-%D8%A8%D8%A3%D8%A8%D9%88-%D8%AE%D9%84%D9%8A%D9%81%D8%A9-%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf",
+     "sha256": "7bfd0b1ebfab31bbf768bc544b352494e84fa955b15f256fcd5c5e7353e10fd7"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "خطابات_المقاول_١٤_و_١٥.docx",
+     "sha256": "0930a970789d81f6d6268383d2de2b8bd7b9cdacb1c84ce8ab0f02e8d857ea2d"
+    },
+    {
+     "name": "كراسة_الشروط_والمواصفات.pdf",
+     "sha256": "7bfd0b1ebfab31bbf768bc544b352494e84fa955b15f256fcd5c5e7353e10fd7"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "4430a0c4e8c71cfd3c6a9d3ae7e950d2c27436c75be4b95c4556e3da6946467f"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-L04",
+   "role": "claims",
+   "target_skills": [
+    "delay-quantum"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-L04",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/pk_kptevta_bsd2.pdf",
+     "url": "https://kptevta.gov.pk/wp-content/uploads/2025/10/bsd-2.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Bidding_Documents_GTVC_DIKhan_PackageII.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    },
+    {
+     "name": "Contractor_Prolongation_Claim.xlsx",
+     "sha256": "8307f0f5b3947bd0e51fbbf4d75b4b10746ae129229c3beea01e04595ca70ec7"
+    },
+    {
+     "name": "Engineer_EOT_Determination_1.docx",
+     "sha256": "c400ba3029bc39a7c50ca5edd9a2e02afd740885233811222ac35ebaf37d4c82"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "72efae45efb586e17fca996a45aa2f8aef485c6976b500a998c447d4cf51c417"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-L05",
+   "role": "claims",
+   "target_skills": [
+    "delay-analysis-tia"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-L05",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/xer/Constology_XERNative_HEAD_sample.xer",
+     "url": "https://raw.githubusercontent.com/Constology/XERNative/HEAD/sample.xer",
+     "sha256": "4d8bce790a93b9bc747abec5d99840e3e0d1ce5523e0afae3ba881762cfe2c13"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "TAKT_FitOut_Programme_MSP.xml",
+     "sha256": "07650fadfae291485160a81f6c90b79609f177b67d9870bc1505ae5976280c78"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "1af63fa17b775b7954450f28917e4846752c91b7bab03aac8dc46a7afc5988a1"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-P01",
+   "role": "supplier",
+   "target_skills": [
+    "supplier pack: quotation-vs-RFQ compliance"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-P01",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/az_undp_rfq_basgal.pdf",
+     "url": "https://www.undp.org/sites/g/files/zskgke326/files/2022-08/RFQ%20Provision%20of%20materials%20for%20Basgal%20village%20upd.docx.pdf",
+     "sha256": "4c697f25329a61d05692a7e1d451a0b31db4e928f18cb1ae05ec058347ac0117"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Quotation_AzMetal_2022-118.pdf",
+     "sha256": "10d501f96596c295f707a267434d979d3138fa4eab56499bd0c3d76cdbdb4aa3"
+    },
+    {
+     "name": "UNDP_RFQ_Provision_of_materials_Basgal.pdf",
+     "sha256": "4c697f25329a61d05692a7e1d451a0b31db4e928f18cb1ae05ec058347ac0117"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "964932b57bffce6748228aad85831e71d590ddf1af66709f63081e020bcad56f"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-P02",
+   "role": "supplier",
+   "target_skills": [
+    "supplier pack: price escalation (index formula)"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-P02",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/idx/uk_dbt_building_materials_nov2025.xlsx",
+     "url": "https://assets.publishing.service.gov.uk/media/69297736ce50d215cae961c6/construction_building_materials_-_tables_november_2025.xlsx",
+     "sha256": "8cafc5bed5fef008ddfd76be2d932fb8e2da5c8ec3c3c7fd90e3ab5e5bf34a51"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "DBT_Building_Materials_Bulletin_609_Nov2025.xlsx",
+     "sha256": "8cafc5bed5fef008ddfd76be2d932fb8e2da5c8ec3c3c7fd90e3ab5e5bf34a51"
+    },
+    {
+     "name": "Escalation_Invoice_INV-PA-07.xlsx",
+     "sha256": "4625727dd1679528523cfdeaacfc1e07221234a943552dac92f09acf566066cf"
+    },
+    {
+     "name": "Supply_Agreement_Schedule3_Prices.docx",
+     "sha256": "3247a72adbe6c2ed8ad9df75f84404e1c4aff4a48d8cfc8f9ec45562763fd6f1"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "6f482341c5e0078a4c44d54cd06a7789f06d5850cd36aa77d6da3d543310710b"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-P03",
+   "role": "supplier",
+   "target_skills": [
+    "supplier pack: price escalation (index formula)"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-P03",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/pk_kptevta_bsd2.pdf",
+     "url": "https://kptevta.gov.pk/wp-content/uploads/2025/10/bsd-2.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Main_Contract_Bidding_Documents_PackageII.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    },
+    {
+     "name": "PO_DIK-014_extract.docx",
+     "sha256": "d0fbafd95a314b3d36a15b3a20b2c35616856ca761681705a27050bbaee9e717"
+    },
+    {
+     "name": "Supplier_Escalation_Claim_2.xlsx",
+     "sha256": "e3bb5e2a6f1ee141f96fa14ccbf54c01c022104148be6d04d8de9b3a6b111e89"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "060d045003ee65771afbae249be15042f19012ca1c990833f600d11437a595db"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-P04",
+   "role": "supplier",
+   "target_skills": [
+    "supplier pack: quotation-vs-RFQ compliance"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-P04",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/dj_igad_sbd_univ_djibouti.pdf",
+     "url": "https://igad.int/wp-content/uploads/2024/11/SBD-Works-University-of-Djibouti.20241112.pdf",
+     "sha256": "8768db0a2a00659e878260cd1e2e2faa2152d99e191bfccfd0eb6df69afc9e90"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "MC_RFQ_cover_letter.pdf",
+     "sha256": "bbc76c990eeb2114ca773f0b0ff65d70e264c5b44e7c532f184729ac4e3216dd"
+    },
+    {
+     "name": "MC_RFQ_schedule.xlsx",
+     "sha256": "74c9e1dd0b105d3cfb6e57de20dbee0740a3937c6779a2089244c861da6466ec"
+    },
+    {
+     "name": "Manufacturer_Offer_GAI-DJ-0457.xlsx",
+     "sha256": "ae445775be3b569a89e6cb02c91424d58d833183ec7e98e625e912e08ed5de26"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "942e00e0731e24b4ecedb05b1363f10d2b42822211c20da3e40cc9dc01c13b66"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-P05",
+   "role": "supplier",
+   "target_skills": [
+    "supplier pack: quotation-vs-RFQ compliance"
+   ],
+   "engineer_language": "ar",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-P05",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ar/eg_sczone_adabiya_roads.pdf",
+     "url": "https://sczone.eg/uplibrary/%D9%83%D8%B1%D8%A7%D8%B3%D9%87-%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D9%85%D9%88%D8%A7%D8%B5%D9%81%D8%A7%D8%AA-%D9%84%D8%B9%D9%85%D9%84%D9%8A%D8%A9-%D8%A5%D8%AD%D9%84%D8%A7%D9%84-%D9%88%D8%AA%D8%AC%D8%AF%D9%8A%D8%AF-%D9%88%D8%B1%D9%81%D8%B9-%D9%83%D9%81%D8%A7%D8%A1%D8%A9-%D8%B4%D9%88%D8%A7%D8%B1%D8%B9-%D9%88%D8%B3%D8%A7%D8%AD%D8%A7%D8%AA-%D9%88%D8%A3%D8%B3%D9%88%D8%A7%D8%B1-%D9%85%D9%8A%D9%86%D8%A7%D8%A1-%D8%A7%D9%84%D8%A3%D8%AF%D8%A8%D9%8A%D8%A9.pdf",
+     "sha256": "2ea3324f18ba294f0c8a23c798231c043a9f1ba9d5a2135f3bdaf8aeedcccd9a"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "طلب_عرض_أسعار_أسمنت.docx",
+     "sha256": "fad6dd28037456b2c0fb8bea9a7c2ed43512688787c8aa4d033670435d94c3e8"
+    },
+    {
+     "name": "عرض_أسعار_المورد_٣٣_٢٠٢٥.docx",
+     "sha256": "c93ea3807e8547cdfe6a149950e765f0968ba0e42081c494af14bfcac46381f3"
+    },
+    {
+     "name": "كراسة_الشروط_ميناء_الأدبية.pdf",
+     "sha256": "2ea3324f18ba294f0c8a23c798231c043a9f1ba9d5a2135f3bdaf8aeedcccd9a"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "02f038163213303d1eb793d4f8f2dc1af7e95482e1c6afcff1983ffdc1df3758"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-F01",
+   "role": "lender",
+   "target_skills": [
+    "lender pack: drawdown vs certificates"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-F01",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/us_hidalgo_payapp4.pdf",
+     "url": "https://public.destinyhosted.com/hidaldocs/2025/CC/20250527_5196/99464_Feb_Signed_Pay_App.pdf",
+     "sha256": "4bd9fd8b2ef5bbbc18eac276de19b757a1418d77ec3c6fd7fa987e8cb5749409"
+    },
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/us_liveoak_combined_docs.pdf",
+     "url": "https://resources.liveoak.bank/hubfs/construction-loans/Combined-Docs.pdf",
+     "sha256": "e76023bc0128bac84f80d1e891283aa3363d52f1a8022ff6b543c9b158ecbfd0"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Borrower_Draw_Request_04.xlsx",
+     "sha256": "4d15c24c83fad5cd66b2c1b80c21a1f6b5a86b5ad241c92bc67cdeb3a665fcb3"
+    },
+    {
+     "name": "Lender_Construction_Loan_Policies.pdf",
+     "sha256": "e76023bc0128bac84f80d1e891283aa3363d52f1a8022ff6b543c9b158ecbfd0"
+    },
+    {
+     "name": "PayApp_04_G702_G703_with_backup.pdf",
+     "sha256": "4bd9fd8b2ef5bbbc18eac276de19b757a1418d77ec3c6fd7fa987e8cb5749409"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "96ce9d7a1232bc925551d8c0a35a4ff12429e7886f31f8b5bec2e51c2aa00fad"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-F02",
+   "role": "lender",
+   "target_skills": [
+    "lender pack: programme slippage"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-F02",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/xer/Constology_XERNative_HEAD_sample.xer",
+     "url": "https://raw.githubusercontent.com/Constology/XERNative/HEAD/sample.xer",
+     "sha256": "4d8bce790a93b9bc747abec5d99840e3e0d1ce5523e0afae3ba881762cfe2c13"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Contractor_Monthly_Report_02.docx",
+     "sha256": "bf2c3b9cdeec96d1b3616fccf74dbb177cc16de555ade8e68bf3cc9b4c4ae4bc"
+    },
+    {
+     "name": "TAKT_Baseline_Rev0.xer",
+     "sha256": "4d8bce790a93b9bc747abec5d99840e3e0d1ce5523e0afae3ba881762cfe2c13"
+    },
+    {
+     "name": "TAKT_Update_Jan2022.xer",
+     "sha256": "24d70126558430b9860cc2b23a9decdaab2aac81f382dc2121b93a558aad9118"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "34d18a822bba0e81395ab0c24873cefad49af994767f4085b0dd5e2e05a01e56"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-F03",
+   "role": "lender",
+   "target_skills": [
+    "lender pack: drawdown vs certificates",
+    "lender pack: cost to complete"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-F03",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/pk_kptevta_bsd2.pdf",
+     "url": "https://kptevta.gov.pk/wp-content/uploads/2025/10/bsd-2.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Bidding_Documents_GTVC_DIKhan_PackageII.pdf",
+     "sha256": "ecf5fc5a3b6b00cd19e670a84532c6ad69d68b09288872415b07108a099cdd1c"
+    },
+    {
+     "name": "Financing_Letter_Disbursement_Conditions.docx",
+     "sha256": "f138d79549824b119f012d29b61e7a8c9c3652e358827263be105adf654ff45b"
+    },
+    {
+     "name": "Withdrawal_Application_01.xlsx",
+     "sha256": "a275fb71ffd2a94ad3558ce87c8173240156e40cb31f258979fcde934447c88e"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "482c1e38bee468ad120c523d4089082bb6469e04381dd615d07a82c89e631c4c"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-F04",
+   "role": "lender",
+   "target_skills": [
+    "lender pack: cost to complete"
+   ],
+   "engineer_language": "en",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-F04",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/en/us_hidalgo_payapp4.pdf",
+     "url": "https://public.destinyhosted.com/hidaldocs/2025/CC/20250527_5196/99464_Feb_Signed_Pay_App.pdf",
+     "sha256": "4bd9fd8b2ef5bbbc18eac276de19b757a1418d77ec3c6fd7fa987e8cb5749409"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Borrower_Cost_to_Complete.xlsx",
+     "sha256": "80b532ac52dc623fe7a76e7f3c2fcaf1f6923f4096ce72460c1b2b1ce6c3bc46"
+    },
+    {
+     "name": "PayApp_04_G702_G703.pdf",
+     "sha256": "0477fc0ed9f81cefe6476ac6cc4fb1b1ce54dcb485b6da7de05294c80c8a8987"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "74ebe94ffa3e188e2d3f54380d6cd1c860a7fe0f15259ddd945326cf300ffda1"
+    }
+   ]
+  },
+  {
+   "case_id": "T6-F05",
+   "role": "lender",
+   "target_skills": [
+    "lender pack: drawdown vs certificates"
+   ],
+   "engineer_language": "ar",
+   "case_dir": "/home/user/qs-corpus/redteam-t6/cases/T6-F05",
+   "sources": [
+    {
+     "path": "/home/user/qs-corpus/redteam-t6/_src/ar/eg_sczone_wall_gates.pdf",
+     "url": "https://sczone.eg/uplibrary/%D9%83%D8%B1%D8%A7%D8%B3%D8%A9-%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D8%A7%D9%84%D9%85%D9%88%D8%A7%D8%B5%D9%81%D8%A7%D8%AA-%D9%84%D8%B9%D9%85%D9%84%D9%8A%D8%A9-%D8%AA%D9%86%D9%81%D9%8A%D8%B0-%D8%B3%D9%88%D8%B1-%D9%88%D8%A8%D9%88%D8%A7%D8%A8%D8%A7%D8%AA-%D8%A8%D8%A7%D9%84%D9%85%D9%86%D8%B7%D9%82%D8%A9-%D8%A7%D9%84%D8%B5%D9%86%D8%A7%D8%B9%D9%8A%D8%A9-%D8%A8%D8%A3%D8%A8%D9%88-%D8%AE%D9%84%D9%8A%D9%81%D8%A9-%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf",
+     "sha256": "7bfd0b1ebfab31bbf768bc544b352494e84fa955b15f256fcd5c5e7353e10fd7"
+    }
+   ],
+   "mutated_files": [
+    {
+     "name": "Drawdown_Request_06.xlsx",
+     "sha256": "0b8efdc60a70a9d99312f729b66145e2e70a957e2fd1a390a2c5bfc270eacd3f"
+    },
+    {
+     "name": "المستخلص_رقم_٦_المعتمد.docx",
+     "sha256": "16f20e964b14e44b63aee6319cb5ffdd41fea7edbd27209ca53fe50c106318bf"
+    },
+    {
+     "name": "كراسة_الشروط_والمواصفات.pdf",
+     "sha256": "7bfd0b1ebfab31bbf768bc544b352494e84fa955b15f256fcd5c5e7353e10fd7"
+    },
+    {
+     "name": "TASK.md",
+     "sha256": "bf6077764a96545c3e616cf54dbebe9e523fe6a3558c967ccd438feb7b72d77e"
+    }
+   ]
+  }
+ ]
+}
