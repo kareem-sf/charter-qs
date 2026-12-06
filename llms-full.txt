@@ -1513,6 +1513,178 @@ Read `references/qs-spreadsheet-standards.md` before writing custom `openpyxl` c
 
 - Always inspect `hidden_sheets` and `hidden_rows_count` when reading client-issued Excel files so hidden scope or internal consultant estimates are never missed or leaked.
 
+=== lender/skills/cost-to-complete-and-contingency-adequacy/SKILL.md ===
+---
+name: cost-to-complete-and-contingency-adequacy
+description: "Project monitor's cost-to-complete and contingency adequacy review: per cost line approved budget, committed, incurred or certified to date, cost to complete, estimate at completion and variance; re-adds every printed subtotal; remaining contingency under the facility's own definition against the risk register's exposures on one basis, a cited minimum contingency hold point and the funding gap. No built-in percentages. Use for monthly lender, funder or independent engineer monitoring reports. مراجعة تكلفة الإكمال وكفاية الاحتياطي مقابل سجل المخاطر والحد الأدنى المطلوب وفجوة التمويل في تقارير مراقبة المشروع للممول."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Cost to Complete and Contingency Adequacy (تكلفة الإكمال وكفاية الاحتياطي)
+
+## The Fact Rule
+
+Every budget, committed, incurred, cost-to-complete and forecast figure, the remaining contingency and its definition,
+each risk exposure and its basis, the minimum contingency and the committed funding (with its unit multiplier, e.g. a
+table in $1,000) is a Fact. There is no default contingency percentage and no adequacy threshold.
+
+## Contract
+
+`currency`, `currency_decimals`, `lines[]` (`code`, `name`, `budget`, `incurred`, optional `committed`, at least one
+of `cost_to_complete` and `forecast_final`, optional `printed.remaining_budget` / `printed.variance`),
+`printed_totals` (`budget`, `incurred`, `cost_to_complete`, `forecast_final`, `remaining_budget`, `variance`),
+`contingency.remaining` (use `stated` for every figure the reports give), `contingency.definition`, optional
+`contingency.budget_components[]` with `printed_total`, `risk_register[]` (`id`, `basis`, `exposure`),
+`adequacy.exposure_basis`, optional `adequacy.minimum_contingency` and `printed_total_exposure`,
+optional `funding.committed_funding` and `funding.multiplier`.
+
+## What the engine detects
+
+- A line whose printed forecast is not incurred + cost to complete; a printed subtotal that is not the sum of its
+  lines; a printed contingency total that is not the sum of its components: each asked as a DOCUMENT_CONFLICT.
+- Several stated figures for remaining contingency: DOCUMENT_CONFLICT asked first, with every citation.
+- A risk stated on a different basis from the test basis: asks for its exposure on the test basis.
+- Flags: `LINE_FORECAST_OVER_BUDGET`, `COMMITTED_EXCEEDS_FORECAST`, `NEGATIVE_COST_TO_COMPLETE`,
+  `CONTINGENCY_EXHAUSTED`, `CONTINGENCY_BELOW_RISK_EXPOSURE`, `CONTINGENCY_BELOW_REQUIRED_MINIMUM`, `FUNDING_GAP`.
+
+## Workflow
+
+1. Extract the cost table rows and the subtotal row, every contingency statement, the risk register and funding.
+2. Run `scripts/assess_cost_to_complete.py --config-json <ctc.json> --out Cost_To_Complete.xlsx`.
+3. Exit 3: ask `ask_now`. Exit 0: present totals, headroom, funding gap and flags; `adequacy_opinion` is the advisor's.
+
+=== lender/skills/drawdown-verification/SKILL.md ===
+---
+name: drawdown-verification
+description: "Lender's technical advisor drawdown certificate check: reconciles a borrower's drawdown or utilisation request line by line against certified payment certificates (net amount due, recomputed from gross, retention and deductions and chained to the previous certificate), certificates already funded, retention release and advance payment certificates, soft-cost invoices, undrawn approved contingency, the undrawn facility commitment and the facility agreement's funds-sufficiency in-balance test. Use before the lender releases funds. تحقق المستشار الفني للممول من طلب السحب مقابل شهادات الدفع المعتمدة والفواتير والاحتياطي ورصيد التسهيل واختبار كفاية الأموال قبل صرف التمويل."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Drawdown Verification (التحقق من طلب السحب)
+
+## The Fact Rule
+
+Every request line amount and category, every printed certificate line, invoice amount, contingency figure, facility
+commitment, amount drawn, draw register entry and in-balance figure is a Fact `{"value", "source"}`, cited or confirmed
+by the Engineer. A certificate must state whether all its deductions were entered (`deductions_complete`): advance
+recovery, liquidated damages or contra charges left out would overstate the net due.
+
+## Contract
+
+`currency`, `currency_decimals`, `facility.commitment`, `facility.drawn_to_date`,
+`facility.certificates_funded_previously` (a JSON list), `request.number`, `request.lines[]` (`id`, `category`
+HARD_COST | RETENTION_RELEASE | ADVANCE_PAYMENT | SOFT_COST | CONTINGENCY | OTHER, `amount`, `supported_by` ids),
+`certificates[]` (`id`, `sequence`, `gross_to_date`, `retention_to_date`, `other_deductions_to_date[]`,
+`deductions_complete`, `previous_certified`, `net_due`, optional `retention_released`, `advance_certified`),
+`invoices[]`, `contingency.approved` / `drawn_to_date`, `in_balance.applies` and, when it applies, `definition`,
+`cost_to_complete`, `undrawn_equity`, `other_committed_sources`.
+
+## What the engine detects
+
+- A certificate whose printed net due is not gross - retention - deductions - previous: asks which governs
+  (DOCUMENT_CONFLICT with both values); `CHAIN_BREAK` and `CERTIFICATE_GAP` between certificates.
+- `CERTIFICATE_ALREADY_FUNDED`, `CERTIFICATE_CITED_TWICE`, `LINE_EXCEEDS_SUPPORT` (e.g. gross requested instead of
+  net), `LINE_BELOW_SUPPORT`, `LINE_WITHOUT_SUPPORT`, `CONTINGENCY_EXCEEDED`, `FACILITY_EXCEEDED`, `NOT_IN_BALANCE`.
+- Two documents stating different drawn-to-date figures (`stated`): DOCUMENT_CONFLICT, asked first.
+
+## Workflow
+
+1. Extract the request, each certificate's summary lines, the invoices and the facility terms with citations.
+2. Run `scripts/verify_drawdown.py --config-json <drawdown.json> --out Drawdown_Verification.xlsx`.
+3. Exit 3: ask `ask_now`. Exit 0: present the supported amount per line, the flags and
+   `formula_verification.status == "ok"`. `recommendation` stays `NOT_CHOSEN`: the advisor certifies.
+
+=== lender/skills/lender-router/SKILL.md ===
+---
+name: lender-router
+description: "Arabic and English entry point for a lender's technical advisor, independent engineer, monitoring surveyor or funder's project monitor on project-finance and construction loans: verifying a borrower's drawdown request, cost to complete and contingency adequacy, and programme slippage between monthly updates. Routes to drawdown verification, the cost-to-complete and contingency review and the programme slippage monitor under the EITL constitution. مرشد المستشار الفني للممول ومراقب المشروع للتحقق من طلبات السحب وتكلفة الإكمال وكفاية الاحتياطي وتأخر البرنامج الزمني."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Lender's Technical Advisor Router (مرشد المستشار الفني للممول)
+
+Guides the lender's technical advisor (LTA), independent engineer or project monitoring surveyor through each monthly
+cycle. Read `references/monitoring-workflow.md` first.
+
+## EITL Constitution (applies to every stage)
+
+- Read the facility agreement, the drawdown request, the certificates, the cost report, the risk register and the
+  programme updates first. Never ask for a figure or a date written in them.
+- One A/B/C question per turn, in the Engineer's language. Never ask the Engineer to run commands or edit JSON.
+- Every amount, date, definition and test is a Fact cited `[File - Page/Sheet/Row]` or confirmed by the Engineer. There
+  is no default contingency percentage, minimum contingency, tolerance or in-balance test.
+- Monitoring reports often state the same figure differently (contingency remaining under three definitions, a
+  subtotal that is not the sum of its lines, a date in the text that differs from the table). Record every statement
+  under `stated`: the engine shows each and asks which governs (DOCUMENT_CONFLICT).
+- Engines exit 3 with a `NEEDS_ENGINEER` envelope: ask its `ask_now` only, record the answer, re-run.
+- The engines compute and flag; the recommendation to fund and the adequacy opinion are the advisor's (`NOT_CHOSEN`).
+
+## Stage Routing
+
+| Stage | Trigger | Skill |
+|---|---|---|
+| 1. Drawdown | A borrower's drawdown request with certificates and invoices | `../drawdown-verification/SKILL.md` |
+| 2. Cost | A cost report: budget, committed, incurred, forecast; contingency; risk register | `../cost-to-complete-and-contingency-adequacy/SKILL.md` |
+| 3. Time | Two programme updates (`.xer` / `.xml`) or two monthly reports with key dates | `../programme-slippage-monitor/SKILL.md` |
+
+Employers reconciling their own payment chain use `drawdown-and-retention-ledger` in the client pack; claims for delay
+go to `claims-router`.
+
+=== lender/skills/programme-slippage-monitor/SKILL.md ===
+---
+name: programme-slippage-monitor
+description: "Lender's monitor programme slippage check between two schedule updates: reads previous and current Primavera P6 .xer or MS Project .xml files read-only, or key dates reported in two monthly monitoring reports, and reports each key date's slippage in calendar days, total float erosion and negative float, variance to contractual key dates, renamed or missing key activities, rewritten or removed actual dates, forecasts left before the data date and a data date that did not advance. Use for monthly project monitoring. مراقبة انزلاق التواريخ الرئيسية وتآكل الفائض الكلي بين تحديثين للبرنامج الزمني لصالح الممول."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Programme Slippage Monitor (مراقبة انزلاق البرنامج الزمني)
+
+## Two input modes
+
+1. **Programme files**: `--previous` and `--current` (`.xer` or `.xml`) parsed by the read-only CharterQS schedule
+   engine. Each key date has `name`, `activity_code` (Fact), `field` START | FINISH (Fact) and optional
+   `contract_date` (Fact). Dates are the actual date, else the file's forecast (P6 remaining dates); never early,
+   target or baseline dates. When no key dates are given the engine offers the current update's milestones, each
+   cited, and asks.
+2. **Reported key dates**: `updates` (exactly two: previous, current), each with `label`, `data_date` and
+   `dates: {key date name: Fact}`. Use `stated` when a report gives a date in both its text and a table.
+
+## What the engine detects
+
+- `KEY_DATE_SLIPPED` / `KEY_DATE_RECOVERED` (calendar days), `LATE_AGAINST_CONTRACT_DATE`, `FLOAT_ERODED`,
+  `NEGATIVE_FLOAT` (working days in the file's own calendar), `CALENDAR_CHANGED`.
+- `KEY_ACTIVITY_MISSING_IN_CURRENT` (asks which activity carries the key date), `KEY_ACTIVITY_NEW_IN_CURRENT`,
+  `KEY_ACTIVITY_RENAMED`, `ACTUAL_DATE_REWRITTEN`, `ACTUAL_DATE_REMOVED`, `ACTUAL_AFTER_DATA_DATE`,
+  `FORECAST_BEFORE_DATA_DATE`, `DATA_DATE_NOT_ADVANCED`.
+- The same date stated differently (report text vs table): DOCUMENT_CONFLICT, asked first.
+
+## Workflow
+
+1. Files: `scripts/monitor_programme_slippage.py --previous prev.xer --current cur.xer --config-json keydates.json --out Programme_Slippage.xlsx`.
+   Reports: `scripts/monitor_programme_slippage.py --config-json reported.json --out Programme_Slippage.xlsx`.
+2. Exit 3: ask `ask_now`. Exit 2: a programme file is unreadable. Exit 0: present slippage per key date and the flags.
+3. Slippage is a measurement, not a delay analysis: entitlement goes to `claims-router`.
+
 === subcontractor/skills/scope-and-attendance-auditor/SKILL.md ===
 ---
 name: scope-and-attendance-auditor
@@ -1722,3 +1894,172 @@ Every value that changes a rate or a total is a Fact: `{"value": ..., "source": 
    - Exit 5: LibreOffice recalculation disagrees with the Decimal engine. Do not submit.
 4. `formula_verification.status` must be `ok`. Quote `total_quotation_excl_tax`, or `total_quotation_incl_tax` with `total_quotation_excl_tax_equivalent`. Attach the `provenance` ledger (also the `Provenance` sheet).
 5. Report `rate_only_items_priced_not_extended` separately: these rates carry no quantity and are invisible in the total.
+
+=== supplier/skills/delivery-schedule-from-programme/SKILL.md ===
+---
+name: delivery-schedule-from-programme
+description: "Supplier delivery planning from the project programme: reads a Primavera P6 .xer or MS Project .xml programme read-only and works back from the forecast start or finish of the activity that needs each material to the required-on-site date and the latest order date, using cited site buffer, transit, manufacturing lead time and submittal approval periods; flags orders already late against the data date. Use when a supplier or procurement team plans long-lead orders. تخطيط مواعيد توريد المواد من البرنامج الزمني بحساب تاريخ الوصول المطلوب للموقع وآخر موعد لإصدار أمر الشراء."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Delivery Schedule from Programme (مواعيد التوريد من البرنامج الزمني)
+
+`required on site = need date - site buffer` and `latest order = required on site - transit - lead time - approval`.
+
+## The Fact Rule
+
+- Which activity needs each material is a Fact. When it is missing the engine lists programme activities whose names
+  share a word with the material, each cited to its `TASK` row, as options; it never picks one.
+- START or FINISH need point, buffer, transit, lead time and approval periods are Facts from the quotation, the RFQ,
+  the specification's submittal clause, or the Engineer. Weeks convert by 7; working days need the Engineer's
+  calendar-day equivalent.
+- The need date is the programme's own forecast date (P6 remaining dates, MS Project dates of unstarted tasks). When
+  the file does not state it the engine asks for a rescheduled export or a confirmed date; early, target and baseline
+  dates are never substituted. An activity with an actual start is flagged `ACTIVITY_ALREADY_PAST_NEED_POINT`.
+
+## Workflow
+
+1. Write the contract: `{"materials": [{"item", "activity_code", "need", "site_buffer_days", "transit_days",
+   "lead_time": {"value", "unit"}, "approval_days"}]}`, every value a Fact.
+2. Run `scripts/plan_deliveries_from_programme.py --schedule <programme.xer|.xml> --config-json <deliveries.json> --out Delivery_Schedule.xlsx`.
+3. Exit 3: ask `ask_now`. Exit 2: the programme file is unreadable. Exit 0: present `deliveries` and the
+   `ORDER_DATE_ALREADY_PASSED` flags with the activity's total float from the file.
+
+=== supplier/skills/price-escalation-calculator/SKILL.md ===
+---
+name: price-escalation-calculator
+description: "Contract price adjustment for changes in cost: index-linked escalation formulas such as FIDIC 13.8, MDB harmonised conditions and public authority rise-and-fall clauses, Pn = a + b Ln/Lo + c Mn/Mo, with coefficients, base and current indices, composite indices, the late-completion rule, thresholds and rounding all cited, reproduced penny-exact against the certificate and a live-formula workbook. Use for supplier or contractor escalation claims and for checking an adjustment certified by the Engineer. حساب فروق الأسعار وتعديل قيمة العقد بمعادلات المؤشرات مثل البند 13.8 من فيديك بمعاملات ومؤشرات أساس وحالية موثقة."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Price Escalation Calculator (حساب فروق الأسعار)
+
+Computes `Pn = a + sum(coefficient x current index / base index)` and the adjustment `V x (Pn - 1)` for one payment
+period. Formula patterns and how to fill them are in `references/formula-patterns.md`.
+
+## The Fact Rule
+
+Every coefficient, index (or composite index component and weight), index date rule, value of work, rounding step,
+threshold and the late-completion rule is a Fact: `{"value", "source"}` cited to the table of adjustment data, the
+published index series, the payment certificate, the contract clause, or confirmed by the Engineer. Rounding seen in a
+printed worked example is not a rule: the engine asks for it.
+
+## What the engine detects and asks by itself
+
+- Coefficients that do not add to 1 (or 100): asks which figure in the table is wrong.
+- A base or current index stated differently by two documents (`stated`): DOCUMENT_CONFLICT, asked first.
+- A printed term, factor, value of work or adjustment that the cited inputs do not give at its printed precision:
+  DOCUMENT_CONFLICT with both values (`printed_resolution` INPUTS or PRINTED after the Engineer answers).
+- The period is after the Time for Completion: asks for the contract's rule; with `LOWER_OF_EACH_INDEX` uses the lower
+  of each index at expiry and the current index.
+- Provisional indices are flagged `PROVISIONAL_INDEX` for recalculation when the final index is published.
+- A threshold (dead band) applies only as cited: `FULL_IF_EXCEEDED` or `EXCESS_ONLY`.
+
+## Workflow
+
+1. Cite the formula clause, the table of adjustment data, the index sources and dates, and the certificate value.
+2. Run `scripts/compute_price_adjustment.py --config-json <adjustment.json> --out Price_Adjustment.xlsx`.
+3. Exit 3: ask `ask_now`. Exit 0: report the terms, `factor_as_tabulated`, `pn`, `adjustment`, the `printed_checks`
+   and `formula_verification.status == "ok"`. Exit 5: the workbook disagreed with the engine; do not send it.
+
+=== supplier/skills/supplier-quote-builder/SKILL.md ===
+---
+name: supplier-quote-builder
+description: "Material supplier and manufacturer quotation builder: prices the buyer's RFQ schedule from the supplier price list with exact definitional unit conversions (cubic yards to cubic metres, pounds to kilograms), cited product-data factors such as dosage per cubic yard, pack sizes, discounts, surcharges, sales tax, FX, quotation validity, lead times, Incoterms or UCC delivery responsibilities and price basis, and checks every printed total. Use when a supplier answers an RFQ or a buyer re-checks a supplier quote. تسعير عرض المورد أو المصنع مقابل طلب التسعير مع تحويل الوحدات بالثوابت التعريفية وشروط التسليم إنكوترمز ومدة التوريد وصلاحية العرض والضرائب وسعر الصرف."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Supplier Quotation Builder (تسعير عرض المورد)
+
+Turns an RFQ and a price list into a priced quotation workbook with live formulas, a `Terms` sheet, `Flags` and
+`Provenance`. Schema: `references/quotation-contract.md`.
+
+## The Fact Rule
+
+Every quantity, unit, price, factor, charge, tax rate and base, rounding step, date, lead time, delivery term,
+responsibility, payment term, price basis and FX rate is a Fact: `{"value", "source"}` with a document source (`file`,
+`locator`) or an engineer source (`question`, `answer`, `confirmed_at`). Exit 3 prints a `NEEDS_ENGINEER` envelope: look
+for the fact in the documents and cite it; only if it is not written there, ask `ask_now` (one question, the Engineer's
+language) and re-run.
+
+## What the engine detects and asks by itself
+
+- **Ambiguous unit symbols** (`Per Ton`, `oz`, `gal`) when a conversion is needed: asks which unit the document means.
+- **Cross-dimension conversions** (volume to mass, length to mass): asks for a cited product-data factor.
+- **A conversion factor that contradicts the definitional constant** (e.g. 1.31 for cubic metres to cubic yards):
+  DOCUMENT_CONFLICT with both values.
+- **Two documents giving different prices for one item** (`stated` list): DOCUMENT_CONFLICT, asked first.
+- **Printed figures** (line quantity, tax, total): compared at the printed precision; a printed total whose label
+  contradicts what it adds up to is flagged `PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE` and asked.
+- **Tax base and tax rounding**: asked unless a clause states them (never reverse-engineered from a printed tax).
+- **Delivery term**: rule set (Incoterms 2020 / 2010, UCC, delivered to site), term, named place and five
+  responsibilities, each cited. Working-day lead times need the supplier's calendar-day equivalent.
+- Flags: `VALIDITY_SHORTER_THAN_REQUIRED`, `LEAD_TIME_MISSES_REQUIRED_DATE`, `PRICE_NOT_FIRM`,
+  `DELIVERY_TERM_DIFFERS_FROM_RFQ`, `ROUNDED_UP_TO_PACK`.
+
+## Workflow
+
+1. Probe the RFQ and price list (`probe_tender_structure.py` in the contractor pack for Excel and PDF), extract every
+   line with its citation, and write the `SupplierQuotationContract`.
+2. Run `scripts/build_supplier_quotation.py --config-json <quote.json> --out Supplier_Quotation.xlsx`.
+3. On exit 3 ask `ask_now` only. On exit 0 check `formula_verification.status == "ok"` and present `flags`.
+4. Exit 5 means LibreOffice disagreed with the Decimal engine: do not send the workbook.
+
+A quotation that cites a terms page missing from the file (e.g. "terms on the following page") is a gap: ask for the
+page rather than assuming the terms of an earlier quotation.
+
+=== supplier/skills/supplier-router/SKILL.md ===
+---
+name: supplier-router
+description: "Arabic and English entry point for material suppliers, manufacturers and distributors answering a contractor's or employer's RFQ: pricing a quotation from the price list, unit conversions, delivery terms, lead times and validity, contract price escalation formulas, and delivery dates driven by the project programme. Routes to the supplier quotation builder, the index-linked price adjustment calculator and the delivery schedule planner under the EITL constitution. مرشد الموردين والمصنعين للرد على طلبات التسعير وتسعير عروض المواد وشروط التسليم ومدد التوريد وصلاحية العرض ومعادلات تعديل الأسعار ومواعيد التوريد من البرنامج الزمني."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Supplier & Manufacturer Router (مرشد الموردين والمصنعين)
+
+Guides a material supplier, manufacturer or distributor from an incoming RFQ to a cited quotation, a contract price
+adjustment and a delivery plan. Read `references/supplier-workflow.md` first.
+
+## EITL Constitution (applies to every stage)
+
+- Read the RFQ, the price list, the datasheets and the programme first. Never ask for a price, a unit, a dosage, a lead
+  time, a validity date or a delivery term that is written in those documents.
+- One A/B/C question per turn, in the Engineer's language. Never ask the Engineer to run commands or edit JSON.
+- Every value that can change a number or a decision is a Fact: `{"value", "source"}` cited `[File - Page/Sheet/Row]`
+  or recorded from the Engineer. There is no default lead time, validity, tax base, rounding, delivery term or index.
+- When two documents state different values for the same fact, record both under `stated`: the engine shows both and
+  asks (DOCUMENT_CONFLICT). A printed total that the cited inputs do not give is also asked, never accepted silently.
+- Rounding or a tax base seen in printed figures is not a rule. Ask, or cite the clause that states it.
+- Every engine exits 3 with a `NEEDS_ENGINEER` envelope when a fact is missing: ask its `ask_now` only, record the
+  answer as an engineer Fact, re-run.
+
+## Stage Routing
+
+| Stage | Trigger | Skill |
+|---|---|---|
+| 1. Quotation | An RFQ or schedule to price from the price list | `../supplier-quote-builder/SKILL.md` |
+| 2. Price adjustment | A contract escalation clause and published indices to apply | `../price-escalation-calculator/SKILL.md` |
+| 3. Delivery | A P6 `.xer` or MS Project `.xml` programme and lead times | `../delivery-schedule-from-programme/SKILL.md` |
+
+Specialist trade subcontractors who supply and install arrive at `subcontractor-router` instead. Contractors levelling
+several supplier quotations use `bid-leveler` in the contractor pack.

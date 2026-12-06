@@ -1,0 +1,356 @@
+{
+ "agent": "C4",
+ "round": 3,
+ "retrieved": "2026-12-06",
+ "note": "New Supplier and Lender role packs. Real public documents; where Engineer answers or a loan file were not public, the dialogue is SIMULATED and labelled in each case.",
+ "cases": [
+  {
+   "case_id": "SUP-PA-ADB-C",
+   "role": "supplier",
+   "skills": [
+    "price-escalation-calculator"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "https://www.adb.org/sites/default/files/procurement-price-adjustment.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "c061c2c5f52a9709efe4d6b79c1f804dda3cf35ca030a51d6452e45436ca2bfc",
+     "cache_path": "/home/user/qs-corpus/C4/pa/adb_price_adjustment.pdf",
+     "licence_note": "ADB 2023, CC BY-NC-ND 3.0 IGO; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "figures printed in ADB Appendix 2 C (p.18-19)",
+    "terms": "0.15000,0.34200,0.05099,0.04688,0.08539,0.09371,0.09357,0.07966,0.08500",
+    "Pn": "1.02720",
+    "EV": "15,000,000",
+    "adjustment": "408,000"
+   },
+   "facts": "all from the document; term rounding (5 dp), factor rounding (none), money rounding and after-TfC = SIMULATED Engineer answers (engine asked for rounding first)",
+   "observed": {
+    "Pn": "1.02720",
+    "adjustment": "408000.00",
+    "printed_checks": "11/11 MATCHES_PRINTED",
+    "libreoffice": "ok"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "SUP-PA-ADB-D",
+   "role": "supplier",
+   "skills": [
+    "price-escalation-calculator"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.adb.org/sites/default/files/procurement-price-adjustment.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "c061c2c5f52a9709efe4d6b79c1f804dda3cf35ca030a51d6452e45436ca2bfc",
+     "cache_path": "/home/user/qs-corpus/C4/pa/adb_price_adjustment.pdf",
+     "licence_note": "ADB 2023, CC BY-NC-ND 3.0 IGO; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "ADB Appendix 2 D table p.21 (Mar/Apr/May adjustments 6,828,099 / 7,638,202 / 7,861,380; factors 115.58/117.43/117.94) + scratch Decimal recomputation",
+    "document_conflict": "MLo base 134.34 (calc table p.21) vs 223.58 (index table p.20)"
+   },
+   "facts": "composite fuel index 1P+5D from the table header; MLo resolved 134.34 by SIMULATED Engineer; terms NOT rounded (SIMULATED Engineer)",
+   "observed": {
+    "conflict": "asked first (DOCUMENT_CONFLICT, both citations)",
+    "terms_rounded_2dp": "engine stops: factor 115.60 vs printed 115.58",
+    "terms_unrounded": "Mar 6828099, Apr 7638202, May 7861380, all printed checks match, LibreOffice ok"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "SUP-QB-BLT2025-CONCRETE",
+   "role": "supplier",
+   "skills": [
+    "supplier-quote-builder"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "https://public.destinyhosted.com/sanludocs/2025/CC/20250813_1944/5179_Combined_Proposals_x_12_months.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "c1941d973b2de597e3951ad455b44a61fb985ec3556c38873863e051532b2d64",
+     "cache_path": "/home/user/qs-corpus/C4/sq/5179_Combined_Proposals_x_12_months.pdf",
+     "licence_note": "Public City of San Luis AZ council packet; the quotation's referenced T&C page is not in the public file"
+    },
+    {
+     "source_url": "https://public.destinyhosted.com/sanludocs/2024/CC/20240724_1896/4702_BLT_Proposal_FY25_Plus_City_Calc_-_071224.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "ad1842cf49966aab16d56e6f742569ce16d33d1262a286c625973b018bc535e5",
+     "cache_path": "/home/user/qs-corpus/C4/sq/4702_BLT_Proposal_FY25_Plus_City_Calc_-_071224.pdf",
+     "licence_note": "Public City of San Luis AZ council packet (supplier quotations + City calc); cached outside the repo"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed quote MQ0002075: 40 CY x 164.00, tax 702.71, fuel surcharge 293.89, 'ESTIMATED Total (excluding tax and fuel surcharge)' 7,556.60"
+   },
+   "facts": "tax rate 10.712% cited from City calc; tax base LINES, tax rounding, delivery term and responsibilities = SIMULATED Engineer (quote's T&C page absent)",
+   "observed": {
+    "first_ask": "terms.delivery_term.rule_set (not stated in the quotation)",
+    "tax": "702.71 MATCHES_PRINTED",
+    "printed_total": "DOCUMENT_CONFLICT asked; label says LINES (6,560.00) but 7,556.60 = LINES + CHARGES + TAXES",
+    "flags": [
+     "PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE",
+     "PRICE_NOT_FIRM"
+    ],
+    "libreoffice": "ok"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "SUP-QB-SANLUIS-FY25-BUDGET",
+   "role": "supplier",
+   "skills": [
+    "supplier-quote-builder"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "https://public.destinyhosted.com/sanludocs/2024/CC/20240724_1896/4702_BLT_Proposal_FY25_Plus_City_Calc_-_071224.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "ad1842cf49966aab16d56e6f742569ce16d33d1262a286c625973b018bc535e5",
+     "cache_path": "/home/user/qs-corpus/C4/sq/4702_BLT_Proposal_FY25_Plus_City_Calc_-_071224.pdf",
+     "licence_note": "Public City of San Luis AZ council packet (supplier quotations + City calc); cached outside the repo"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "City calc p.3: Total 149,594.05 (176.50 and 105.00 x 40/month x 12 months x 1.10712)",
+    "note": "City's displayed line budgets 93,795.21 + 55,798.85 = 149,594.06 (1 cent display inconsistency)"
+   },
+   "facts": "unit prices corroborated by quote and City calc (stated x2); required validity 2025-06-30 and rounding = SIMULATED Engineer",
+   "observed": {
+    "total": "149594.05 MATCHES_PRINTED",
+    "flags": [
+     "VALIDITY_SHORTER_THAN_REQUIRED (asphalt quote expires 2024-07-31)",
+     "PRICE_NOT_FIRM"
+    ],
+    "libreoffice": "ok"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "SUP-QB-BLT-RETARDER",
+   "role": "supplier",
+   "skills": [
+    "supplier-quote-builder"
+   ],
+   "tier": "T1",
+   "files": [
+    {
+     "source_url": "https://public.destinyhosted.com/sanludocs/2024/CC/20240724_1896/4702_BLT_Proposal_FY25_Plus_City_Calc_-_071224.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "ad1842cf49966aab16d56e6f742569ce16d33d1262a286c625973b018bc535e5",
+     "cache_path": "/home/user/qs-corpus/C4/sq/4702_BLT_Proposal_FY25_Plus_City_Calc_-_071224.pdf",
+     "licence_note": "Public City of San Luis AZ council packet (supplier quotations + City calc); cached outside the repo"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "quote line 'DS/Retarder (27 oz per CY)' QNTY 1080.00 Ounces at $0.80"
+   },
+   "observed": {
+    "quantity": "1080.00 MATCHES_PRINTED (PRODUCT_DATA factor 27 cited)",
+    "amount": "864.00"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "SUP-DS-AIRPORT",
+   "role": "supplier",
+   "skills": [
+    "delivery-schedule-from-programme"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "A2 corpus S1-airport (round-01)",
+     "retrieved": "2026-12-06",
+     "sha256": "a2f3b2469e26f19985ac801786c90edfb965a7bc194a6e57704aa845c5f8611f",
+     "cache_path": "/home/user/qs-corpus/A2/cases/S1-airport/airport.xer",
+     "licence_note": "public P6 sample reused from A2 corpus"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "scratch raw-XER read of TASK.restart_date (not the engine): BA-P1-30 2012-05-24, BA-P1-70 2012-08-12; order-by 2012-04-07 and 2012-05-24"
+   },
+   "facts": "activity mapping, buffers, transit, lead times, approval = SIMULATED Engineer (no public supply contract for this programme)",
+   "observed": {
+    "first_ask": "activity for pile cages, options BA-P1-30 / BA-P2-20 cited to TASK rows",
+    "order_by": [
+     "2012-04-07",
+     "2012-05-24"
+    ],
+    "flags": [
+     "ORDER_DATE_ALREADY_PASSED (-24 days)"
+    ],
+    "libreoffice": "ok"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "LEN-DV-MADISON-8766",
+   "role": "lender",
+   "skills": [
+    "drawdown-verification"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "City of Madison Engineering payment certificates (round-01 A3 corpus)",
+     "retrieved": "2026-12-06",
+     "sha256": "b3f28de07ca4a55e97ad5679255eb234828dae0695247117204e3c813ccd4513",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-03.pdf",
+     "licence_note": "public City of Madison certificates; reused from A3 corpus"
+    },
+    {
+     "source_url": "City of Madison Engineering payment certificates (round-01 A3 corpus)",
+     "retrieved": "2026-12-06",
+     "sha256": "b75b1d846f61871634f4ef00aba6bbad84d32239da7c985a061ba3a4a888b80b",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-05.pdf",
+     "licence_note": "public City of Madison certificates; reused from A3 corpus"
+    },
+    {
+     "source_url": "City of Madison Engineering payment certificates (round-01 A3 corpus)",
+     "retrieved": "2026-12-06",
+     "sha256": "d07d7f0e56ed14d0f12b701e8af8acd817a436259af5bf63fd4f0b800fd4af0a",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-06.pdf",
+     "licence_note": "public City of Madison certificates; reused from A3 corpus"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed lines D-I of certificates 8766-03/05/06; H6 = 253,555.08; G6 = F5 = 1,585,227.98"
+   },
+   "facts": "draw request DR-05, facility commitment, draw register = SIMULATED (no public loan for this contract)",
+   "observed": {
+    "supported": "477351.44",
+    "in_balance_surplus": "122269.28",
+    "injections": {
+     "already_funded": "CERTIFICATE_ALREADY_FUNDED + NOT_IN_BALANCE",
+     "gross_not_net": "LINE_EXCEEDS_SUPPORT",
+     "certificate_typo": "DOCUMENT_CONFLICT asked",
+     "deductions_unknown": "asked",
+     "drawn_conflict": "DOCUMENT_CONFLICT asked first"
+    }
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "LEN-CTC-SFMTA-JUL2020",
+   "role": "lender",
+   "skills": [
+    "cost-to-complete-and-contingency-adequacy"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.sfmta.com/media/42280/download",
+     "retrieved": "2026-12-06",
+     "sha256": "13cdb5b6f67d5e8161fe3b01a59819ea3e216d3ba2ee6792750f9c0928aee0ec",
+     "cache_path": "/home/user/qs-corpus/C4/lender/sfmta_42280.pdf",
+     "licence_note": "FTA PMOC Monthly Monitoring Report July 2020, Central Subway (public, SFMTA site)"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "PMOC Table 3 rows 10-50/60/70/80 and Subtotal (10-80); Table 1; p.7 text; Table 4",
+    "found_in_document": [
+     "Subtotal Expenditures 1,525,846,545 vs sum of rows 1,518,234,826 (diff 7,611,719) and CTC 85,079,255 vs 92,690,974 (offsetting)",
+     "Table 3 total contingency (17,239,743) vs -24,122,613 + 6,882,669 = -17,239,944 (June report prints 17,239,944)",
+     "remaining contingency stated -34,852,324 / -17,239,743 / -7.9M"
+    ]
+   },
+   "facts": "remaining-contingency figure and subtotal resolution = SIMULATED Engineer",
+   "observed": {
+    "first_ask": "contingency.remaining DOCUMENT_CONFLICT (3 citations)",
+    "then": "printed_resolution.total.incurred, .cost_to_complete, contingency total",
+    "funding_gap": "-32,625,800 = printed Table 3 total variance",
+    "flags": [
+     "CONTINGENCY_BELOW_REQUIRED_MINIMUM (25M)",
+     "CONTINGENCY_BELOW_RISK_EXPOSURE (53.4M)",
+     "FUNDING_GAP",
+     "LINE_FORECAST_OVER_BUDGET 10-50"
+    ],
+    "libreoffice": "ok"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "LEN-PS-SFMTA-JUN-JUL2020",
+   "role": "lender",
+   "skills": [
+    "programme-slippage-monitor"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "https://www.sfmta.com/media/42281/download",
+     "retrieved": "2026-12-06",
+     "sha256": "ec66857be4e1380bf12f7c108ab03ecfa7605c1fbf0147f7c945c7da18beef95",
+     "cache_path": "/home/user/qs-corpus/C4/lender/sfmta_42281.pdf",
+     "licence_note": "FTA PMOC Monthly Monitoring Report June 2020, Central Subway (public, SFMTA site)"
+    },
+    {
+     "source_url": "https://www.sfmta.com/media/42280/download",
+     "retrieved": "2026-12-06",
+     "sha256": "13cdb5b6f67d5e8161fe3b01a59819ea3e216d3ba2ee6792750f9c0928aee0ec",
+     "cache_path": "/home/user/qs-corpus/C4/lender/sfmta_42280.pdf",
+     "licence_note": "FTA PMOC Monthly Monitoring Report July 2020, Central Subway (public, SFMTA site)"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed dates and statements: SC 12/28/2020 -> 12/29/2020 'change of one day', RSD 12/28/2021 -> 12/29/2021, '>1,000 days later' than 2/10/2018"
+   },
+   "observed": {
+    "slips": "RSD +1, SC +1, 1253 +1, 1256 0",
+    "vs_contract": "RSD 1099 d, SC 1053 d",
+    "conflict": "July Table 2 (12/30/2020) vs Table 5 SC (12/29/2020) asked when recorded as one key date",
+    "libreoffice": "ok"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "LEN-PS-AIRPORT-DERIVED",
+   "role": "lender",
+   "skills": [
+    "programme-slippage-monitor"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "A2 corpus S1-airport (round-01)",
+     "retrieved": "2026-12-06",
+     "sha256": "a2f3b2469e26f19985ac801786c90edfb965a7bc194a6e57704aa845c5f8611f",
+     "cache_path": "/home/user/qs-corpus/A2/cases/S1-airport/airport.xer",
+     "licence_note": "public P6 sample reused from A2 corpus"
+    },
+    {
+     "source_url": "DERIVED from airport.xer by C4 (documented edits: data date +1 month, A1010 actualised, A3450/A5800 forecast +14 d and float 8 h -> -80 h, BA-P1-30 renamed)",
+     "retrieved": "2026-12-06",
+     "sha256": "712bed3a17b54faffd8ba18d2f779d552b0c784f114161b75daefdc3c80a2717",
+     "cache_path": "/home/user/qs-corpus/C4/prog/airport_upd1_DERIVED.xer",
+     "licence_note": "derived test file; no public consecutive P6 updates of one project were found"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "scratch raw-XER read: A3450/A5800 2013-02-27 -> 2013-03-13 (+14), float 8 h -> -80 h (1 -> -10 working days at 8 h/day)"
+   },
+   "observed": {
+    "slips": "+14/+14/0",
+    "flags": [
+     "KEY_ACTIVITY_RENAMED",
+     "FLOAT_ERODED",
+     "NEGATIVE_FLOAT",
+     "LATE_AGAINST_CONTRACT_DATE (simulated contract date)",
+     "FORECAST_BEFORE_DATA_DATE"
+    ],
+    "first_ask_without_key_dates": "milestones A1010/A3450/A5800 as cited options"
+   },
+   "verdict": "PASS",
+   "note": "second update is DERIVED, labelled as such"
+  }
+ ]
+}

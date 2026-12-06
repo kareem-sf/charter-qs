@@ -284,6 +284,102 @@
         "notice-time-bar-tracker",
         "claims-router"
       ]
+    },
+    {
+      "id": "R38",
+      "prompt": "Price this RFQ from our ready-mix concrete price list: convert cubic yards to cubic metres, add fuel surcharge and sales tax, state validity, lead time and Incoterms delivery responsibilities in the supplier quotation.",
+      "expected_top_skills": [
+        "supplier-quote-builder",
+        "supplier-router"
+      ]
+    },
+    {
+      "id": "R39",
+      "prompt": "سعّر طلب التسعير من قائمة أسعار المصنع مع تحويل الوحدات وشروط التسليم إنكوترمز ومدة التوريد وصلاحية عرض المورد",
+      "expected_top_skills": [
+        "supplier-quote-builder",
+        "supplier-router"
+      ]
+    },
+    {
+      "id": "R40",
+      "prompt": "Calculate the FIDIC 13.8 price adjustment for this month using the coefficients and base and current cost indices from the table of adjustment data.",
+      "expected_top_skills": [
+        "price-escalation-calculator",
+        "supplier-router"
+      ]
+    },
+    {
+      "id": "R41",
+      "prompt": "احسب فروق الأسعار بمعادلة تعديل الأسعار حسب مؤشرات الأساس والمؤشرات الحالية ومعاملات جدول بيانات التعديل",
+      "expected_top_skills": [
+        "price-escalation-calculator",
+        "supplier-router"
+      ]
+    },
+    {
+      "id": "R42",
+      "prompt": "From the P6 programme, when must the long-lead materials be on site and what is the latest order date for each delivery after lead time and approval?",
+      "expected_top_skills": [
+        "delivery-schedule-from-programme",
+        "supplier-router"
+      ]
+    },
+    {
+      "id": "R43",
+      "prompt": "من البرنامج الزمني حدد تاريخ وصول المواد المطلوب للموقع وآخر موعد لإصدار أمر الشراء لكل مادة",
+      "expected_top_skills": [
+        "delivery-schedule-from-programme",
+        "supplier-router"
+      ]
+    },
+    {
+      "id": "R44",
+      "prompt": "As the lender's technical advisor, verify this borrower drawdown request against the certified payment certificates, invoices, contingency and the in-balance test before funds are released.",
+      "expected_top_skills": [
+        "drawdown-verification",
+        "lender-router"
+      ]
+    },
+    {
+      "id": "R45",
+      "prompt": "تحقق كمستشار فني للممول من طلب السحب مقابل شهادات الدفع المعتمدة واختبار كفاية الأموال قبل صرف التمويل",
+      "expected_top_skills": [
+        "drawdown-verification",
+        "lender-router"
+      ]
+    },
+    {
+      "id": "R46",
+      "prompt": "Review the monthly cost report: cost to complete, estimate at completion versus budget, and whether remaining contingency is adequate against the risk register for the funder.",
+      "expected_top_skills": [
+        "cost-to-complete-and-contingency-adequacy",
+        "lender-router"
+      ]
+    },
+    {
+      "id": "R47",
+      "prompt": "راجع تكلفة الإكمال والتكلفة المتوقعة عند الإنجاز وكفاية الاحتياطي المتبقي مقابل سجل المخاطر لصالح الممول",
+      "expected_top_skills": [
+        "cost-to-complete-and-contingency-adequacy",
+        "lender-router"
+      ]
+    },
+    {
+      "id": "R48",
+      "prompt": "Compare last month's and this month's programme updates: how much have the key dates slipped and how much total float has eroded for the lender's monitoring report?",
+      "expected_top_skills": [
+        "programme-slippage-monitor",
+        "lender-router"
+      ]
+    },
+    {
+      "id": "R49",
+      "prompt": "قارن بين تحديثي البرنامج الزمني وحدد انزلاق التواريخ الرئيسية وتآكل الفائض الكلي لتقرير مراقبة الممول",
+      "expected_top_skills": [
+        "programme-slippage-monitor",
+        "lender-router"
+      ]
     }
   ]
 }
