@@ -1,0 +1,5 @@
+{
+  "name": "charter-qs-lender",
+  "version": "0.0.1",
+  "description": "Lender's Technical Advisor & Project Monitor Suite: drawdown request verification against certified IPCs, invoices, contingency and the in-balance test; cost to complete and contingency adequacy against the risk register; programme slippage between two updates (P6 / MS Project files or reported key dates)."
+}
