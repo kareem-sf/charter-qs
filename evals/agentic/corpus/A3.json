@@ -1,0 +1,611 @@
+{
+ "agent": "A3",
+ "round": "round-01",
+ "retrieved": "2026-12-06",
+ "cases": [
+  {
+   "case_id": "A3-TE-01",
+   "role": "consultant",
+   "skills": [
+    "tender-evaluation-report"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.tampa.gov/sites/default/files/bid/docs/migrated/19-c-00010_itemizedbidtabu.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "607e7b09508eaaf06222f5540ad0d11362687cb72fe3d1135aa1df8172cf1d7f",
+     "cache_path": "/home/user/qs-corpus/A3/raw/tampa_19c00010.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed corrected bid totals (asterisked) + scratch recomputation",
+    "Ajax": "5383651.71",
+    "Preferred": "5529698.37",
+    "C.W. Roberts": "6074227.41",
+    "Hubbard (printed)": "7026254.74",
+    "Gator": "9168310.22",
+    "ranking": [
+     "Ajax",
+     "Preferred",
+     "C.W. Roberts",
+     "Hubbard",
+     "Gator"
+    ]
+   },
+   "verdict": "PASS (source-rounding exemption on 1 of 5 bidders: Hubbard 0.01)"
+  },
+  {
+   "case_id": "A3-TE-02",
+   "role": "consultant",
+   "skills": [
+    "tender-evaluation-report"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.a2gov.org/media/cvwnrfxa/itb_4529_detailedbidtab.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "768c99976bfec5f340ac8fcd770b77172fa0f440dd3570fcfaf21fc5528dd1a6",
+     "cache_path": "/home/user/qs-corpus/A3/raw/annarbor_4529.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed bid tab totals",
+    "engineer_opinion": "5032397.47",
+    "Ajax": "4928322.54",
+    "Cadillac": "5048800.00"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "A3-TE-05",
+   "role": "consultant",
+   "skills": [
+    "tender-evaluation-report"
+   ],
+   "tier": "T5-lite (self-injected; not a protocol T5 case)",
+   "files": [
+    {
+     "source_url": "https://www.a2gov.org/media/cvwnrfxa/itb_4529_detailedbidtab.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "768c99976bfec5f340ac8fcd770b77172fa0f440dd3570fcfaf21fc5528dd1a6",
+     "cache_path": "/home/user/qs-corpus/A3/raw/annarbor_4529.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "M1_extension_error": "Cadillac total unchanged 5048800.00, correction -1000.00 logged",
+    "M2_unpriced": "Ajax INCOMPLETE, Cadillac lowest",
+    "M3_duplicate_id": "exit 3",
+    "M4_no_rule": "exit 3"
+   },
+   "verdict": "PASS 4/4"
+  },
+  {
+   "case_id": "A3-CP-01",
+   "role": "consultant",
+   "skills": [
+    "cost-plan-nrm"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://camdocs.camden.gov.uk/CMWebDrawer/Record/10511977/file/document",
+     "retrieved": "2026-12-06",
+     "sha256": "e4615e079dfe542b916a744d71999b88b1baf2b356ffec3b1c18ac21ff3fbe55",
+     "cache_path": "/home/user/qs-corpus/A3/CP-01/camden_10511977.pdf",
+     "licence_note": "UK local authority planning record (viability appendix); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed cost plan summary",
+    "works": "4291720",
+    "preliminaries": "600841",
+    "contingency": "244628",
+    "ohp": "513719",
+    "total": "5650908",
+    "cost_per_m2_printed": "4181 (source converts ft2 with 0.0929)"
+   },
+   "verdict": "PASS (money lines exact; cost/m2 4180.47 with 0.09290304)"
+  },
+  {
+   "case_id": "A3-AG-01",
+   "role": "client",
+   "skills": [
+    "award-governance-gate"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "https://www.a2gov.org/media/cvwnrfxa/itb_4529_detailedbidtab.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "768c99976bfec5f340ac8fcd770b77172fa0f440dd3570fcfaf21fc5528dd1a6",
+     "cache_path": "/home/user/qs-corpus/A3/raw/annarbor_4529.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "hand recomputation",
+    "variance": "-104074.93",
+    "variance_pct": "-2.07",
+    "conditions": [
+     "LOW_COMPETITION_ALERT",
+     "UNBALANCED_BID_SAFEGUARD"
+    ]
+   },
+   "verdict": "PASS (budget is the Engineer's Opinion used as proxy; security % Engineer-confirmed test value)"
+  },
+  {
+   "case_id": "A3-IPC-02",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.pbcchicago.com/wp-content/uploads/2024/02/CDOT-WPA-Street-Reconstruction-Medill-Avenue-3.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "140864a81e90f952ab3d179cda98b36fa89bcb7bd04053155e7ca352b6b47395",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/pbc_medill_3.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed certificate + its own retention clause",
+    "retention_printed": "116685.97",
+    "retention_cap_5pct": "73554.63",
+    "over_retention": "43131.34",
+    "certified_printed": "255455.95",
+    "paid_printed": "255455.96",
+    "internal_inconsistency": "G703 previous 794717.74 vs G702 794717.73"
+   },
+   "verdict": "PASS (anomaly detected)"
+  },
+  {
+   "case_id": "A3-IPC-01-8766-03",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-03.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "b3f28de07ca4a55e97ad5679255eb234828dae0695247117204e3c813ccd4513",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-03.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "3077730.72",
+    "D": "1071556.36",
+    "E": "53577.84",
+    "H": "331195.39"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "A3-IPC-01-8766-05",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-05.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "b75b1d846f61871634f4ef00aba6bbad84d32239da7c985a061ba3a4a888b80b",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-05.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "3077730.72",
+    "D": "1662171.25",
+    "E": "76943.27",
+    "H": "223796.36"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "A3-IPC-01-8766-06",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-06.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "d07d7f0e56ed14d0f12b701e8af8acd817a436259af5bf63fd4f0b800fd4af0a",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-06.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "3077730.72",
+    "D": "1915726.33",
+    "E": "76943.27",
+    "H": "253555.08"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "A3-IPC-01-8766-11",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-11.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "3117480.50",
+    "D": "2993040.78",
+    "E": "77937.01",
+    "H": "63112.30"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "A3-IPC-01-9591-09",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-09.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "1633169.32",
+    "D": "1395689.48",
+    "E": "40829.23",
+    "H": "2583.74"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "A3-IPC-01-8635-05",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8635-05.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "6801e7da5aa8ed8afc0d35e3a4c362ec7f0e82ed3c19d4877b2d71882d086b90",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8635-05.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "1678500.50",
+    "D": "1474483.44",
+    "E": "41962.51",
+    "H": "349490.02"
+   },
+   "verdict": "PARTIAL (0.01, one line, display-rounded quantity)"
+  },
+  {
+   "case_id": "A3-IPC-01-8762-15",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-15.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "51ba7fded877fed93df6a24cc79d66280b7d7dcbfd42041a25b8e43a5db3af74",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-15.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "4490469.06",
+    "D": "4154336.02",
+    "E": "112261.73",
+    "H": "208.32"
+   },
+   "verdict": "PARTIAL (0.01, one line, display-rounded quantity)"
+  },
+  {
+   "case_id": "A3-IPC-01-8762-16_FINAL",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "ba2b59cacf582101845b38fe5814e3afb244187e3ae2e2d532ef2438a41ad6bc",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "4490469.06",
+    "D": "4154336.02",
+    "E": "0.00",
+    "H": "112261.73"
+   },
+   "verdict": "PARTIAL (0.01, one line, display-rounded quantity)"
+  },
+  {
+   "case_id": "A3-IPC-01-9591-08",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-08.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "c9df38984e568030df8c2c3284971e48d6559861127400548eb59a3f24602ddc",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-08.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "1633169.32",
+    "D": "1393105.74",
+    "E": "40829.23",
+    "H": "7192.46"
+   },
+   "verdict": "PARTIAL (0.01, one line, display-rounded quantity)"
+  },
+  {
+   "case_id": "A3-FA-01-8766-11",
+   "role": "consultant",
+   "skills": [
+    "variation-and-final-account"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-11.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed Final Quantities application",
+    "A": "3077730.72",
+    "B": "39749.78",
+    "D": "2993040.78",
+    "H": "63112.30"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "A3-FA-01-8762-16",
+   "role": "consultant",
+   "skills": [
+    "variation-and-final-account"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "ba2b59cacf582101845b38fe5814e3afb244187e3ae2e2d532ef2438a41ad6bc",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed final (retention release) application",
+    "D": "4154336.02",
+    "H": "112261.73"
+   },
+   "verdict": "PARTIAL with qty_x_rate (0.01, implied qty 7706.6988); PASS with stated_amount_when_given"
+  },
+  {
+   "case_id": "A3-FA-01-9591-09",
+   "role": "consultant",
+   "skills": [
+    "variation-and-final-account"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-09.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed CO-001 lines and totals",
+    "B": "211687.42",
+    "D": "1395689.48",
+    "H": "2583.74"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "A3-LG-01",
+   "role": "client",
+   "skills": [
+    "drawdown-and-retention-ledger"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-03.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "b3f28de07ca4a55e97ad5679255eb234828dae0695247117204e3c813ccd4513",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-03.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-05.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "b75b1d846f61871634f4ef00aba6bbad84d32239da7c985a061ba3a4a888b80b",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-05.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-06.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "d07d7f0e56ed14d0f12b701e8af8acd817a436259af5bf63fd4f0b800fd4af0a",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-06.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-11.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-15.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "51ba7fded877fed93df6a24cc79d66280b7d7dcbfd42041a25b8e43a5db3af74",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-15.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "ba2b59cacf582101845b38fe5814e3afb244187e3ae2e2d532ef2438a41ad6bc",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-08.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "c9df38984e568030df8c2c3284971e48d6559861127400548eb59a3f24602ddc",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-08.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-09.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.pbcchicago.com/wp-content/uploads/2024/02/CDOT-WPA-Street-Reconstruction-Medill-Avenue-3.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "140864a81e90f952ab3d179cda98b36fa89bcb7bd04053155e7ca352b6b47395",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/pbc_medill_3.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed lines G(n)=F(n-1) and I = C - F",
+    "chains_intact": [
+     "8766-05>06",
+     "8762-15>16",
+     "9591-08>09"
+    ],
+    "balance_to_finish": {
+     "8766-11": "202376.73",
+     "8762-16": "336133.04",
+     "9591-09": "278309.07",
+     "PBC-3": "420918.82"
+    },
+    "pbc": {
+     "over_retention": "43131.34",
+     "overpayment": "0.01"
+    }
+   },
+   "verdict": "PASS (4 ledgers)"
+  },
+  {
+   "case_id": "A3-CCB-01",
+   "role": "client",
+   "skills": [
+    "change-control-board"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/employeenet/engineering/documents/ChangeOrderPolicy.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "a6f237c8acc59ccf14b53df7015a3b0b199160b068e7ab1ba35836aaf77b0565",
+     "cache_path": "/home/user/qs-corpus/A3/CCB-01/madison_change_order_policy.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-11.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "ba2b59cacf582101845b38fe5814e3afb244187e3ae2e2d532ef2438a41ad6bc",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-09.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed contract sums + policy applied by hand",
+    "revised": {
+     "8766": "3117480.50",
+     "8762": "4490469.06",
+     "9591": "1633169.32"
+    },
+    "growth_9591_pct": "14.89",
+    "authority": {
+     "8766 CO-001/002": "City Engineer",
+     "8762 CO-001/002": "City Engineer",
+     "9591 CO-001": "Board of Public Works"
+    }
+   },
+   "verdict": "PASS (3 contracts; contingency 8% is the policy's 'generally' figure, not the project award figure)"
+  }
+ ]
+}
