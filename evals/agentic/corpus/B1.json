@@ -1,0 +1,210 @@
+[
+ {
+  "case_id": "B1-C01-sars-durban-xls",
+  "role": "Main Contractor",
+  "skills": [
+   "commercial-closer",
+   "xlsx"
+  ],
+  "tier": "T2",
+  "source_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-08-Annexure-C-BOQ-for-Durban-State-Warehouse.zip",
+  "addendum_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-12-Amended-Bill-of-Quantities.pdf",
+  "retrieved": "2026-12-06",
+  "sha256": {
+   "Annexure C - BOQ for Durban State Warehouse.xls": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14",
+   "SARS-Tend-RFP32-2020-12-Amended-Bill-of-Quantities.pdf": "69b58cbc8097e9dac6d3df31e0d24367a86cc24b9e67b32cd1c5faed802854f5"
+  },
+  "licence_note": "Public South African government tender document (SARS RFP 32/2020). Stored outside the repository at /home/user/qs-corpus/A1/C01-sars-durban-xls; not redistributed.",
+  "ground_truth": {
+   "format": "legacy .xls (BIFF8), ASAQS/JBCC SoQ, H1/H2/H3 heading markers in unit column",
+   "actionable_rows": 539,
+   "unvalued_provisional_sums": [
+    "Contingency equal to 10% of the total (no client amount; Engineer must confirm)"
+   ],
+   "writeback_total_zar": "252426735.66",
+   "writeback_invariants": "only declared rate/amount cells change; client-priced PS/PC lines untouched; zero style mutations after independent LibreOffice recalculation",
+   "addendum": "Amended BOQ PDF switches the conditions of contract (JBCC 2000 to FIDIC Yellow 1999); not yet diffed"
+  },
+  "round": "round-02",
+  "oracle": "/home/user/qs-corpus/A1/_oracle_scripts/grade_writeback.py (independent LibreOffice recalc + cell diff)",
+  "inputs_note": "Dry rates and every commercial term are SIMULATED Engineer answers recorded as Engineer Facts marked 'simulated'; client quantities and PS amounts are real.",
+  "result": {
+   "verdict": "PASS",
+   "eitl_turns": 28,
+   "max_missing_count": 15,
+   "questions_per_turn": 1,
+   "tender_sum_zar": "250542688.02",
+   "independent_total_zar": "250542688.02",
+   "net_financing_cost_zar": "875366.44",
+   "rounding_variance_zar": "-57.04",
+   "target_cover_surplus": "0.00",
+   "items_written": 529,
+   "mutated_non_rate_cells": 0,
+   "value_style_structure_mutations": 0,
+   "arithmetic_errors": 0,
+   "unpriced_rows": [
+    "R2196 contingency PS (answered 0, simulated)"
+   ],
+   "fact_ledger_entries": 29,
+   "fact_removal_checks": {
+    "removed": [
+     "duration",
+     "ohp",
+     "retention",
+     "payment_lag",
+     "cost_of_capital",
+     "progress_profile",
+     "amount_rounding_mode",
+     "R2196 dry_amount"
+    ],
+    "exit3_naming_fact": "8/8",
+    "missing_count": 1,
+    "arabic_question_present": true
+   }
+  }
+ },
+ {
+  "case_id": "B1-T5-c03-injected",
+  "role": "Main Contractor",
+  "skills": [
+   "boq-packager"
+  ],
+  "tier": "T5",
+  "source_url": "derived from A1-C03 (https://iitbhu.ac.in/sites/default/files/institute/2026/tender/retender_boq_iwd_ct23_419_culvert.xls)",
+  "addendum_url": null,
+  "retrieved": "2026-12-06",
+  "sha256": {
+   "culvert_t5.xlsx": "2c4dd95033e53d16b1a529420b4307891e1daa07b2fdabb08cb826f7e55bf39e"
+  },
+  "licence_note": "Derivative of a public CPPP tender document with four injected defects; stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "injected": [
+    {
+     "defect": "amount != qty x rate on one item",
+     "expected": "MATH_MISMATCH",
+     "caught": true
+    },
+    {
+     "defect": "quantity typed as text",
+     "expected": "NON_NUMERIC_QTY_TEXT",
+     "caught": true
+    },
+    {
+     "defect": "measured row hidden",
+     "expected": "reported / EITL before RFQ",
+     "caught": true,
+     "note": "caught only after fix edc2385"
+    },
+    {
+     "defect": "hidden legacy sheet carrying leaked estimate rates",
+     "expected": "flagged as rate leak",
+     "caught": "partial",
+     "note": "listed in hidden_sheets only; not classified as a leak on the contractor side"
+    }
+   ]
+  },
+  "round": "round-02",
+  "oracle": "/home/user/qs-corpus/A1/_oracle_scripts/grade_rfq.py (oracle_items minus R0022: grader cannot read a blank qty)",
+  "inputs_note": "Attendance matrix and the hidden-row / text-quantity answers are SIMULATED Engineer answers.",
+  "result": {
+   "injections_caught": "4/4 (round 1: 3 + 1 partial)",
+   "MATH_MISMATCH": "row 15",
+   "HIDDEN_ROW": "row 20 asked as include_hidden_rows citing the row",
+   "NON_NUMERIC_QTY_TEXT": "row 22 asked as non_numeric_quantity_rows Fact; sent rate-only, client unit, qty blank",
+   "HIDDEN_SHEET_PRICED_COPY_OF_BILL": "IPC_Backup_Rev0, 12 of 13 leak rows matched",
+   "rfq_grade": {
+    "oracle_items_exact": "12/12",
+    "missing": 0,
+    "pte_rate_leaks": 0,
+    "verdict_string": "FAIL only because R0022 is absent from the trimmed oracle"
+   }
+  }
+ },
+ {
+  "case_id": "B1-C08-griekwastad-wwtw-pdf",
+  "role": "Main Contractor",
+  "skills": [
+   "pdf",
+   "boq-packager"
+  ],
+  "tier": "T3",
+  "source_url": "https://siyancuma.gov.za/wp-content/uploads/2025/11/Griekwastad-BOQ-WWTW_October-2025.pdf",
+  "addendum_url": null,
+  "retrieved": "2026-12-06",
+  "sha256": {
+   "Griekwastad-BOQ-WWTW_October-2025.pdf": "47cea7252415f37a3b0421ad295fe67edef850178fd9b5be1bc95dda8b867d3e"
+  },
+  "licence_note": "Public South African municipal tender document (Siyancuma LM). Stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "format": "vector PDF SoQ, SANS 1200, vertical column rules without row rules (word_rows required)",
+   "provisional_sums_total_zar": "1560000",
+   "percentage_of_base_lines": 8,
+   "description_rows": 340,
+   "known_gap": "19 rows whose description is typeset above the item number get EMPTY_PDF_DESCRIPTION; pages 5 and 29 fall back to table mode"
+  },
+  "round": "round-02",
+  "oracle": "/home/user/qs-corpus/A1/_oracle_scripts/grade_pdf_vs_layout.py vs oracle_layout.json (pdftotext -layout)",
+  "inputs_note": "word_rows geometry measured on the probe (min_ruling_len 8, ruling_cluster_tol 1.0, x_tolerance 3); decimal_comma_mode and description_position 'above' supplied as document Facts.",
+  "result": {
+   "oracle_slots_matched": "331/331",
+   "missing": 0,
+   "extra_slots": 2,
+   "extra_slots_note": "m2 2020 and m2 2695: genuine items with the unit on the line above (pdftotext lines 1881-1886); oracle regex misses them",
+   "ps_total_zar": "1560000 (matches)",
+   "percent_lines": "8/8",
+   "empty_descriptions": "19 -> 1 (page 25 row 11, 0.5 m3)",
+   "verdict_string": "FAIL only due to the 2 oracle misses"
+  }
+ },
+ {
+  "case_id": "B1-C07-pdtra-jordan-bilingual-pdf",
+  "role": "Main Contractor",
+  "skills": [
+   "pdf"
+  ],
+  "tier": "T3",
+  "source_url": "https://pdtra.gov.jo/EBV4.0/Root_Storage/AR/EB_Tenders/تجميع_جداول_الكميات_مع_الخلاصة.pdf",
+  "addendum_url": null,
+  "retrieved": "2026-12-06",
+  "sha256": {
+   "تجميع_جداول_الكميات_مع_الخلاصة.pdf": "fe9e9c3783d04fb7eaddb1130d6a1bea16151465e08e96c53996ca11f3095ac3"
+  },
+  "licence_note": "Public Jordanian government tender document. Stored outside the repository; not redistributed.",
+  "ground_truth": null,
+  "round": "round-02",
+  "oracle": "none (triage only; no bilingual bill ground truth)",
+  "result": {
+   "pages": 61,
+   "vector_pages": 61,
+   "scanned_pages": 0,
+   "arabic_presentation_forms": "49/160 glyphs before fold, 0 after; 'جداول الكميات' now searchable",
+   "boq_parse": "NOT RUN"
+  }
+ },
+ {
+  "case_id": "B1-C09-odpp-kenol-pdf",
+  "role": "Main Contractor",
+  "skills": [
+   "pdf"
+  ],
+  "tier": "T3",
+  "source_url": "https://odpp.go.ke/wp-content/uploads/2026/02/PROPOSED-CONTAINERIZED-OFFICE-FOR-ODPP-OFFICES-AT-KENOL-OFFICE.pdf",
+  "addendum_url": null,
+  "retrieved": "2026-12-06",
+  "sha256": {
+   "PROPOSED-CONTAINERIZED-OFFICE-FOR-ODPP-OFFICES-AT-KENOL-OFFICE.pdf": "a38a4d344482f2207504f2f76469e7368d0bca154d4f9d5f90b39391dff05661"
+  },
+  "licence_note": "Public Kenyan government tender document (ODPP). Stored outside the repository; not redistributed.",
+  "ground_truth": null,
+  "round": "round-02",
+  "oracle": "independent pdftotext/pdfimages per-page character and image counts (B1 script, not an external oracle)",
+  "result": {
+   "pages": 309,
+   "routed_to_vision": 14,
+   "raster_pages_routed": "1/1 (page 161)",
+   "text_pages_dropped": 0,
+   "notes": "pages 90/191/222 (50-53 char dividers) stay vector; page 10 (28-char divider) routed unnecessarily",
+   "boq_parse": "NOT RUN"
+  }
+ }
+]

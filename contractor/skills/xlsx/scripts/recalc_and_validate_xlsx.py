@@ -5,7 +5,16 @@
 #     "openpyxl>=3.1.2",
 # ]
 # ///
-"""Standalone Construction Spreadsheet Recalculator & Formula/BOQ Validator."""
+"""Standalone Construction Spreadsheet Recalculator & Formula/BOQ Validator.
+
+`--xlsx` alone recalculates every formula with headless LibreOffice and reports broken cells. The status is
+"ok" only when LibreOffice really recalculated the file; without it the result is "NOT_VERIFIED".
+
+`--schema-json` adds the BOQ audit (Qty x Rate == Amount, hidden sheets/rows, leaked-rate hidden sheets). The audit
+reads the workbook through the Agent's schema contract only: no column, header row or number convention is guessed.
+If the contract leaves a number-interpretation fact open (undeclared currency token, ambiguous decimal mark) the
+script exits 3 with a NEEDS_ENGINEER envelope instead of auditing guessed numbers.
+"""
 
 from __future__ import annotations
 
@@ -17,13 +26,16 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from qs_excel_engine import parse_and_audit_boq, recalculate_and_verify_xlsx  # noqa: E402
+from qs_eitl import NeedsEngineer, emit_needs_engineer  # noqa: E402
+from qs_excel_engine import parse_boq_with_schema, recalculate_and_verify_xlsx  # noqa: E402
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Recalculate Excel formulas via headless LibreOffice and audit QS math.")
     parser.add_argument("--xlsx", required=True, help="Target .xlsx / .xlsm workbook")
-    parser.add_argument("--boq-audit", action="store_true", help="Also run full BOQ hierarchy & Decimal math audit")
+    parser.add_argument("--schema-json", help="WorkbookSchemaContract for the BOQ audit (required for --boq-audit)")
+    parser.add_argument("--boq-audit", action="store_true", help="Also run the BOQ Decimal math audit (needs --schema-json)")
+    parser.add_argument("--language", choices=["en", "ar"], help="Engineer's language for a NEEDS_ENGINEER question")
     args = parser.parse_args()
 
     path = Path(args.xlsx)
@@ -32,14 +44,29 @@ def main() -> None:
         sys.exit(2)
 
     out: dict[str, object] = {"formula_check": recalculate_and_verify_xlsx(path)}
-    if args.boq_audit:
-        rep = parse_and_audit_boq(path)
+    if args.boq_audit or args.schema_json:
+        if not args.schema_json:
+            print(
+                "[FAIL] --boq-audit needs --schema-json: the BOQ columns, first data row and number conventions are "
+                "read from the Agent's schema contract, never guessed.",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        raw = json.loads(Path(args.schema_json).read_text(encoding="utf-8-sig"))
+        schema = (raw.get("excel_schemas") or {}).get(path.name, raw)
+        rep = parse_boq_with_schema(path, schema)
+        try:
+            rep.require_complete()
+        except NeedsEngineer as err:
+            emit_needs_engineer(err, language=args.language)
         out["boq_audit"] = {
             "visible_sheets": rep.visible_sheets,
             "hidden_sheets": rep.hidden_sheets,
             "hidden_rows_count": rep.hidden_rows_count,
             "measured_items_count": rep.measured_items_count,
             "formula_anomalies": rep.formula_anomalies,
+            "reconciliation_diagnostics": rep.reconciliation_diagnostics,
+            "fact_ledger": rep.fact_ledger,
         }
     print(json.dumps(out, ensure_ascii=False, indent=2))
 

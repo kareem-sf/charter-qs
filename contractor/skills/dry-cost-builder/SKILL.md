@@ -17,7 +17,7 @@ Builds a complete, formula-linked Main Contractor `Master_Dry_Cost_Workbook.xlsx
 
 - Building bottom-up unit rate breakdowns (`M + L + P + S`) for self-performed or split-package BOQ items.
 - Combining leveled subcontractor rates from `bid-leveler` with self-perform rate cards, Provisional Sums, and Prime Cost (`PC`) rates.
-- Identifying the Pareto top 20% cost-driving items that carry 80% of tender Dry Cost prior to management adjudication.
+- Ranking items by dry cost (Pareto) so the Engineer reviews the cost drivers first; a cut-off (for example the items carrying a stated share of cost) is applied only when the Engineer gives it as `pareto_cutoff_pct`.
 
 ## Steps
 
@@ -26,10 +26,11 @@ Builds a complete, formula-linked Main Contractor `Master_Dry_Cost_Workbook.xlsx
    Before pricing any item that has governing SMM Preamble rules (consult `references/wastage-and-smm-rules.md`) or an unresolved conflict from `tender-rfi-hunter`, display that exact alert to the Engineer!
 
 2. **EITL Gate 1 - First-Principles Inputs (Prioritized by Pareto Impact):**
-   Never fabricate material prices, wastage percentages, crew daily wages, or daily productivity outputs. Walk through self-perform trade groups one structured checkpoint at a time so the Engineer confirms:
-   - Net material supply rate + confirmed `wastage_pct` (covering cutting, laps/chairs, or bulking) + sundries/mortar.
-   - Labor basis: either lump-sum labor-only rate per unit OR `gang_daily_cost` and `gang_daily_output`.
-   - Plant/equipment hourly or daily rate allocation + specific testing allowances.
+   Never fabricate material prices, wastage percentages, crew daily wages, or daily productivity outputs. Each line needs `cost_route`, `quantity` and `unit`; a `FIRST_PRINCIPLES` line needs every component below as a Fact (`{"value","source"}` cited to a supplier quote or rate card, or confirmed by the Engineer), or as a bare value on a line that carries a `rate_card_source` citation:
+   - `material_net` and `wastage_pct` (covering cutting, laps/chairs, or bulking).
+   - Labour: `labor_unit_rate`, or `gang_daily_cost` and `gang_daily_output` (output above zero).
+   - `plant_unit_rate` and `specific_other_rate` (a confirmed `0` where there is none).
+   `SUBCONTRACT`, `PROVISIONAL_SUM` and `BUDGETARY_PLUG` lines need a sourced `unit_rate`. A blank component is never read as zero: the script stops with exit `3` and asks for that one component.
 
 3. **EITL Gate 2 - Zero-Blank Gate for Unquoted Items:**
    If any BOQ line still lacks a confirmed rate or card, present the exact list to the Engineer to assign an explicit `BUDGETARY_PLUG` rate (tagged visibly in red for commercial review) and confirm the pricing assumption text for open RFIs.
@@ -38,10 +39,12 @@ Builds a complete, formula-linked Main Contractor `Master_Dry_Cost_Workbook.xlsx
    Run the deterministic builder:
 
    ```bash
-   uv run --no-project scripts/build_dry_cost_workbook.py --input-json "<dry_cost_input.json>" --out "Master_Dry_Cost_Workbook.xlsx" --db ".tender/tender_graph.db"
+   uv run --no-project scripts/build_dry_cost_workbook.py --input-json "<dry_cost_input.json>" --out "Master_Dry_Cost_Workbook.xlsx" --db ".tender/tender_graph.db" --language <ar|en>
    ```
 
-   Verify that `formula_verification.status == "ok"` (zero `#REF!`, `#DIV/0!`, or `#VALUE!` errors across all 5 tabs: `Executive_Cost_Summary`, `Pareto_Top_Items`, `Dry_Cost_BOQ`, `Rate_Analysis_Cards`, and `Pricing_Assumptions`).
+   On exit `3`, ask the single `ask_now` question, record the answer as a Fact and re-run.
+
+   Verify that `formula_verification.status == "ok"` (zero `#REF!`, `#DIV/0!`, or `#VALUE!` errors across the tabs `Executive_Cost_Summary`, `Pareto_Top_Items`, `Dry_Cost_BOQ`, `Rate_Analysis_Cards` and `Pricing_Assumptions`), and show the Engineer the `Provenance` sheet listing every Fact used.
 
 ## Gotchas
 

@@ -31,25 +31,31 @@ import tempfile
 import zipfile
 from collections import Counter
 from dataclasses import asdict, dataclass, field
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
 import openpyxl
-from openpyxl.styles import Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import column_index_from_string, get_column_letter
+
+from qs_eitl import FactBook, NeedsEngineer, Question
 
 # ECMA-376 / ISO-29500 standard spreadsheet formula error literals (file-format specification, not domain language)
 EXCEL_ERROR_TOKENS = ("#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "Err:")
 
 FONT_HEADER = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-FONT_SECTION = Font(name="Calibri", size=10, bold=True, color="1B365D")
+# House identity (brand/OUTPUTS.md): table headers on Datum Ink 900. Applied only to workbooks CharterQS generates,
+# never to a client's file.
+BRAND_PRIMARY_HEX = "0E1B2C"
+BRAND_ACCENT_HEX = "8A5F12"
+FONT_SECTION = Font(name="Calibri", size=10, bold=True, color=BRAND_PRIMARY_HEX)
 FONT_INPUT = Font(name="Calibri", size=10, bold=False, color="0000FF")
 FONT_FORMULA = Font(name="Calibri", size=10, bold=False, color="000000")
 FONT_FORMULA_BOLD = Font(name="Calibri", size=10, bold=True, color="000000")
 FONT_LINK = Font(name="Calibri", size=10, bold=False, color="008000")
 
-FILL_NAVY = PatternFill("solid", fgColor="1B365D")
+FILL_NAVY = PatternFill("solid", fgColor=BRAND_PRIMARY_HEX)
 FILL_SECTION = PatternFill("solid", fgColor="E8EEF5")
 FILL_INPUT = PatternFill("solid", fgColor="FFFDF0")
 FILL_ALERT = PatternFill("solid", fgColor="FDE8E8")
@@ -65,152 +71,236 @@ _ARABIC_DIGITS_MAP = str.maketrans(
     "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬",
     "01234567890123456789.,",
 )
-_INVISIBLE_BIDI_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\u00a0\u202f]")
-_CURRENCY_SYMBOL_PAT = r"(?:US\$|CA\$|AU\$|NZ\$|HK\$|SG\$|R\$|[$€£¥₹₺﷼])"
-_CURRENCY_CODE_PAT = (
-    # Short local tender codes seen in real public BOQs: "R180 000,00" (South African Rand), "Rs. 29,67,560.00"
-    # (India), "KShs 1,250.00" (Kenya), "JD 500" (Jordan). A code only matches when followed by a space, sign,
-    # bracket or digit, so prose such as "Rate Only" / "Item 10" is still rejected.
-    r"(?:(?:SAR|EGP|USD|EUR|GBP|AED|KWD|QAR|BHD|OMR|TRY|MAD|ZAR|JOD|CHF|CAD|AUD|JPY|CNY|INR|DHS|KSHS|KSH|KES|NGN|GHS"
-    r"|TZS|UGX|PKR|LKR|NAD|BWP|ZMW|RS|JD|SR|TL|R)\.?"
-    r"|(?:ر\.س\.?|ج\.م\.?|د\.إ\.?|د\.ك\.?|ر\.ق\.?|د\.ب\.?|ر\.ع\.?|د\.م\.?))"
-)
-_CURRENCY_PREFIX_RE = re.compile(
-    rf"^(?:{_CURRENCY_SYMBOL_PAT}[ \t]*|{_CURRENCY_CODE_PAT}(?=[ \t]|[+\-(0-9.])[ \t]*)",
-    re.IGNORECASE,
-)
-_CURRENCY_SUFFIX_RE = re.compile(
-    rf"(?:[ \t]*{_CURRENCY_SYMBOL_PAT}|(?<=[ \t0-9)\-])[ \t]*{_CURRENCY_CODE_PAT})$",
-    re.IGNORECASE,
-)
+_INVISIBLE_BIDI_RE = re.compile(r"[​-‏‪-‮⁦-⁩﻿  ]")
 _SCI_NOTATION_RE = re.compile(r"^(?:\d+(?:\.\d*)?|\.\d+)[eE][+-]?\d+$")
+# A run of non-digit characters glued to a number (e.g. "R180 000,00", "KShs 1,250.00", "1,250.00 EGP"). Used ONLY
+# to *report* an undeclared token as a candidate for the Engineer; it never strips anything by itself.
+_UNDECLARED_PREFIX_RE = re.compile(r"^([^\d\s+\-(),.%][^\d\s+\-(),%]{0,7})\s*(.+)$")
+_UNDECLARED_SUFFIX_RE = re.compile(r"^(.+?[\d)])\s*([^\d\s+\-(),.%][^\d\s+\-(),%]{0,7})$")
+
+# Decimal-separator conventions:
+#   "true"  -> comma is the decimal mark, dot / space group thousands  ("1.250,50", "165 315,00")
+#   "false" -> dot is the decimal mark, comma / space group thousands   ("1,250.50", "29,67,560.00")
+#   "auto"  -> no convention declared: only strings that can be read ONE way are parsed. "1,250" or "1.250"
+#              (one separator followed by exactly three digits) is ambiguous (1250 or 1.25) and is refused.
+# Text read from a tender document is parsed with the bill's declared convention, or "auto" when none is declared
+# (the schema engines always pass it). `to_decimal()` called without a convention parses CharterQS's own config/JSON
+# values, whose decimal mark is the dot by definition of the format (JSON numbers) - that is "false".
+DECIMAL_COMMA_MODES = ("auto", "true", "false")
+CONFIG_DECIMAL_MODE = "false"
 
 
-def _strip_one_currency(text: str) -> tuple[str, bool]:
-    m_pre = _CURRENCY_PREFIX_RE.match(text)
-    if m_pre:
-        return text[m_pre.end() :].strip(), True
-    m_suf = _CURRENCY_SUFFIX_RE.search(text)
-    if m_suf:
-        return text[: m_suf.start()].strip(), True
+def _norm_currency_tokens(currency_tokens: Any) -> tuple[str, ...]:
+    if not currency_tokens:
+        return ()
+    if isinstance(currency_tokens, str):
+        currency_tokens = [currency_tokens]
+    toks = {str(t).strip() for t in currency_tokens if str(t).strip()}
+    # Longest first so "US$" is tried before "$" and "KShs" before "KSh".
+    return tuple(sorted(toks, key=lambda t: (-len(t), t)))
+
+
+def _strip_declared_currency(text: str, tokens: tuple[str, ...]) -> tuple[str, bool]:
+    """Strip at most one *declared* currency token (exact, case-sensitive) as a prefix or a suffix."""
+    for tok in tokens:
+        if text.startswith(tok):
+            rest = text[len(tok) :]
+            if rest and (rest[0] in " \t+-(." or rest[0].isdigit()):
+                return rest.strip(), True
+        if text.endswith(tok):
+            head = text[: -len(tok)]
+            if head and (head[-1] in " \t)-" or head[-1].isdigit()):
+                return head.strip(), True
     return text, False
+
+
+def _valid_grouping(parts: list[str]) -> bool:
+    """Digit groups between thousands separators: 1-3 leading digits, a 3-digit last group, 2/3-digit middles."""
+    return (
+        len(parts) >= 2
+        and 1 <= len(parts[0]) <= 3
+        and len(parts[-1]) == 3
+        and all(p.isdigit() for p in parts)
+        and all(len(p) in (2, 3) for p in parts[1:-1])
+    )
+
+
+def _resolve_separators(core: str, mode: str) -> tuple[str | None, str | None]:
+    """Return (plain decimal string, issue). `core` holds only digits, ',' and '.'."""
+    has_c, has_d = "," in core, "." in core
+    if mode in ("true", "false"):
+        dec, grp = (",", ".") if mode == "true" else (".", ",")
+        bad = "CONTRADICTS_DECLARED_DECIMAL_COMMA" if mode == "true" else "CONTRADICTS_DECLARED_DECIMAL_POINT"
+        if core.count(dec) > 1:
+            return None, bad
+        int_part, _, frac = core.partition(dec)
+        if dec in core and not frac:
+            return None, bad
+        if grp in frac:
+            return None, bad
+        if grp in int_part and not _valid_grouping(int_part.split(grp)):
+            return None, bad
+        return int_part.replace(grp, "") + (f".{frac}" if frac else ""), None
+    # auto: unambiguous strings only
+    if has_c and has_d:
+        dec = "," if core.rfind(",") > core.rfind(".") else "."
+        grp = "." if dec == "," else ","
+        if core.count(dec) > 1:
+            return None, "MALFORMED_NUMBER"
+        return core.replace(grp, "").replace(dec, "."), None
+    sep = "," if has_c else ("." if has_d else "")
+    if not sep:
+        return core, None
+    parts = core.split(sep)
+    if len(parts) > 2:
+        # A repeated separator can only be digit grouping: Western 3-digit or South-Asian 2-digit middle groups.
+        if _valid_grouping(parts):
+            return "".join(parts), None
+        return None, "MALFORMED_NUMBER"
+    int_part, frac = parts
+    if not frac:
+        return None, "MALFORMED_NUMBER"
+    if len(frac) == 3 and 1 <= len(int_part) <= 3 and not int_part.startswith("0"):
+        return None, "AMBIGUOUS_DECIMAL_SEPARATOR"
+    return f"{int_part or '0'}.{frac}", None
+
+
+def _parse_clean(cleaned: str, mode: str, tokens: tuple[str, ...]) -> tuple[Decimal | None, str | None]:
+    neg = False
+    has_sign = False
+    has_currency = False
+
+    # Leading sign immediately before a declared currency prefix, e.g. "-SAR 1,250.50"
+    if tokens and cleaned[0] in "+-":
+        _rest, ok = _strip_declared_currency(cleaned[1:].lstrip(), tokens)
+        if ok:
+            neg = cleaned[0] == "-"
+            has_sign = True
+            cleaned = cleaned[1:].strip()
+
+    if tokens:
+        cleaned, has_currency = _strip_declared_currency(cleaned, tokens)
+    if not cleaned:
+        return None, None
+
+    # Accounting parentheses negative: "(25,000.00)", "(SAR 1,250.50)"
+    if cleaned.startswith("(") and cleaned.endswith(")") and len(cleaned) > 2:
+        if has_sign:
+            return None, None
+        neg = True
+        has_sign = True
+        cleaned = cleaned[1:-1].strip()
+        if tokens and not has_currency:
+            cleaned, has_currency = _strip_declared_currency(cleaned, tokens)
+        if not cleaned:
+            return None, None
+
+    # Trailing percentage sign: "15%" -> 15 (the figure, not a money value; never combined with a currency)
+    if cleaned.endswith("%"):
+        if has_currency:
+            return None, None
+        cleaned = cleaned[:-1].strip()
+        if not cleaned:
+            return None, None
+
+    if cleaned[0] in "+-":
+        if has_sign:
+            return None, None
+        neg = cleaned[0] == "-"
+        has_sign = True
+        cleaned = cleaned[1:].strip()
+    elif cleaned.endswith("-"):
+        if has_sign:
+            return None, None
+        neg = True
+        has_sign = True
+        cleaned = cleaned[:-1].strip()
+    if not cleaned:
+        return None, None
+
+    if _SCI_NOTATION_RE.fullmatch(cleaned):
+        try:
+            d = Decimal(("-" if neg else "") + cleaned)
+        except InvalidOperation:
+            return None, None
+        return (d, None) if d.is_finite() else (None, None)
+
+    # Horizontal spaces used as digit grouping: "165 315,00" -> "165315,00" (only well-formed 3-digit groups)
+    if re.search(r"[ \t]", cleaned) and re.fullmatch(r"\d[\d \t.,]*\d", cleaned):
+        if not re.fullmatch(r"\d{1,3}(?:[ \t]\d{3})+(?:[.,]\d+)?", cleaned):
+            return None, "MALFORMED_NUMBER"
+        cleaned = re.sub(r"[ \t]+", "", cleaned)
+
+    if not re.fullmatch(r"[\d.,]+", cleaned) or not any(ch.isdigit() for ch in cleaned):
+        return None, None
+
+    core, issue = _resolve_separators(cleaned, mode)
+    if core is None:
+        return None, issue
+    try:
+        d = Decimal(("-" if neg else "") + core)
+    except InvalidOperation:
+        return None, "MALFORMED_NUMBER"
+    return (d, None) if d.is_finite() else (None, None)
+
+
+def parse_number_text(
+    val: Any,
+    null_tokens: set[str] | None = None,
+    decimal_comma_mode: str = CONFIG_DECIMAL_MODE,
+    currency_tokens: Any = None,
+) -> tuple[Decimal | None, str | None, str | None]:
+    """Parse one cell value into an exact Decimal. Returns (value, issue, token).
+
+    Nothing is guessed: a currency token is stripped only when the schema contract declared it (read from the
+    document and cited), and a separator convention is applied only when declared. `issue` explains a refusal
+    (`AMBIGUOUS_DECIMAL_SEPARATOR`, `UNDECLARED_CURRENCY_TOKEN` with the token found, ...) so the Agent can cite
+    the document or ask the Engineer; it is None for a clean parse or for plain prose.
+    """
+    if val is None or isinstance(val, bool):
+        return None, None, None
+    if isinstance(val, Decimal):
+        return (val, None, None) if val.is_finite() else (None, None, None)
+    if isinstance(val, (int, float)):
+        try:
+            d = Decimal(str(val))
+        except InvalidOperation:
+            return None, None, None
+        return (d, None, None) if d.is_finite() else (None, None, None)
+    if not isinstance(val, str):
+        return None, None, None
+    mode = str(decimal_comma_mode or "auto").strip().lower()
+    if mode not in DECIMAL_COMMA_MODES:
+        raise ValueError(f"decimal_comma_mode must be one of {DECIMAL_COMMA_MODES}, got {decimal_comma_mode!r}")
+    tokens = _norm_currency_tokens(currency_tokens)
+    cleaned = _INVISIBLE_BIDI_RE.sub("", val).translate(_ARABIC_DIGITS_MAP).strip()
+    if not cleaned or "\n" in cleaned or "\r" in cleaned:
+        return None, None, None
+    if null_tokens and cleaned.lower() in null_tokens:
+        return None, None, None
+    value, issue = _parse_clean(cleaned, mode, tokens)
+    if value is not None or issue:
+        return value, issue, None
+    # Refused as prose: if one glued token would make it a clean number, report that token as an undeclared
+    # candidate (with the cell it came from) for the Agent to cite or the Engineer to confirm. Never stripped here.
+    for rx, tok_group in ((_UNDECLARED_PREFIX_RE, 1), (_UNDECLARED_SUFFIX_RE, 2)):
+        m = rx.match(cleaned)
+        if m:
+            tok = m.group(tok_group)
+            v2, _ = _parse_clean(cleaned, mode, _norm_currency_tokens([tok]))
+            if v2 is not None:
+                return None, "UNDECLARED_CURRENCY_TOKEN", tok
+    return None, None, None
 
 
 def to_decimal(
     val: Any,
     null_tokens: set[str] | None = None,
-    decimal_comma_mode: str = "auto",
+    decimal_comma_mode: str = CONFIG_DECIMAL_MODE,
+    currency_tokens: Any = None,
 ) -> Decimal | None:
-    """Convert raw cell value to exact Decimal (handling Eastern Arabic digits, BiDi marks, currency prefixes/suffixes, accounting/trailing negatives, percentages, scientific notation, and EU/US separators)."""
-    if val is None or isinstance(val, bool):
-        return None
-    if isinstance(val, Decimal):
-        return val if val.is_finite() else None
-    if isinstance(val, (int, float)):
-        try:
-            d = Decimal(str(val))
-            return d if d.is_finite() else None
-        except InvalidOperation:
-            return None
-    if isinstance(val, str):
-        cleaned = _INVISIBLE_BIDI_RE.sub("", val).translate(_ARABIC_DIGITS_MAP).strip()
-        if not cleaned or "\n" in cleaned or "\r" in cleaned:
-            return None
-        if null_tokens and cleaned.lower() in null_tokens:
-            return None
-
-        neg = False
-        has_sign = False
-        has_currency = False
-
-        # Leading sign immediately before currency prefix, e.g. "-$1,250.50" or "-SAR 1,250.50"
-        if cleaned[0] in "+-" and _CURRENCY_PREFIX_RE.match(cleaned[1:].lstrip()):
-            neg = cleaned[0] == "-"
-            has_sign = True
-            cleaned = cleaned[1:].strip()
-
-        # Strip at most one currency prefix or suffix outside parentheses
-        cleaned, stripped_cur = _strip_one_currency(cleaned)
-        if stripped_cur:
-            has_currency = True
-        if not cleaned:
-            return None
-
-        # Accounting parentheses negative: e.g. "(25,000.00)", "($1,250.50)", "(1,250.50 EGP)"
-        if cleaned.startswith("(") and cleaned.endswith(")") and len(cleaned) > 2:
-            if has_sign:
-                return None
-            neg = True
-            has_sign = True
-            cleaned = cleaned[1:-1].strip()
-            if not has_currency:
-                cleaned, stripped_inner = _strip_one_currency(cleaned)
-                if stripped_inner:
-                    has_currency = True
-            if not cleaned:
-                return None
-
-        # Trailing percentage sign: e.g. "15%" -> Decimal("15") (not combined with currency)
-        if cleaned.endswith("%"):
-            if has_currency:
-                return None
-            cleaned = cleaned[:-1].strip()
-            if not cleaned:
-                return None
-
-        # Leading or trailing sign on numeric core (e.g. "-1250.50", "1250.50-")
-        if cleaned[0] in "+-":
-            if has_sign:
-                return None
-            neg = cleaned[0] == "-"
-            has_sign = True
-            cleaned = cleaned[1:].strip()
-        elif cleaned.endswith("-"):
-            if has_sign:
-                return None
-            neg = True
-            has_sign = True
-            cleaned = cleaned[:-1].strip()
-
-        if not cleaned:
-            return None
-
-        # Scientific notation (e.g. "1.5e6", "2.5E-3")
-        if _SCI_NOTATION_RE.fullmatch(cleaned):
-            try:
-                d = Decimal(("-" if neg else "") + cleaned)
-                return d if d.is_finite() else None
-            except InvalidOperation:
-                return None
-
-        # Strip horizontal spaces used as thousands separators: e.g. "165 315,00" -> "165315,00"
-        if re.fullmatch(r"\d[\d \t.,]*\d", cleaned):
-            cleaned = re.sub(r"[ \t]+", "", cleaned)
-
-        # Reject any remaining non-numeric text (e.g. "Pour Mémoire", "100m2", "Item 10", "NaN", "Inf")
-        if not re.fullmatch(r"[\d.,]+", cleaned) or not any(ch.isdigit() for ch in cleaned):
-            return None
-
-        if "," in cleaned and "." in cleaned:
-            # Whichever separator appears LAST is the decimal separator ("1.250,50" vs "1,250.50")
-            if cleaned.rfind(",") > cleaned.rfind("."):
-                cleaned = cleaned.replace(".", "").replace(",", ".")
-            else:
-                cleaned = cleaned.replace(",", "")
-        elif "," in cleaned:
-            if decimal_comma_mode == "true" or (
-                decimal_comma_mode == "auto"
-                and re.fullmatch(r"\d+,\d{1,2}", cleaned)
-            ):
-                cleaned = cleaned.replace(",", ".")
-            else:
-                cleaned = cleaned.replace(",", "")
-        try:
-            d = Decimal(("-" if neg else "") + cleaned)
-            return d if d.is_finite() else None
-        except InvalidOperation:
-            return None
-    return None
+    """Exact Decimal of a cell value, or None. See `parse_number_text`: no undeclared currency, no separator guess."""
+    return parse_number_text(val, null_tokens, decimal_comma_mode, currency_tokens)[0]
 
 
 @dataclass
@@ -248,9 +338,18 @@ class WorkbookAuditReport:
     shared_formula_sheets: list[str]
     reconciliation_diagnostics: list[dict[str, Any]]
     rows: list[ParsedBOQRow]
+    # Facts the parse could not resolve from the schema contract (undeclared currency token, ambiguous decimal
+    # separator, unsourced row_semantics fact). Each entry is NEEDS_ENGINEER-shaped; nothing was guessed instead.
+    open_questions: list[dict[str, Any]] = field(default_factory=list)
+    fact_ledger: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    def require_complete(self) -> None:
+        """Raise `NeedsEngineer` when any number in this report would otherwise rest on a guess."""
+        if self.open_questions:
+            raise NeedsEngineer(list(self.open_questions))
 
 
 def detect_shared_formulas_xml(xlsx_path: Path) -> list[str]:
@@ -812,6 +911,206 @@ def _build_safe_sheet_map(sheetnames: list[str]) -> dict[str, str]:
     return safe_map
 
 
+_ROUNDING_MODES = {
+    "ROUND_HALF_UP": ROUND_HALF_UP,
+    "ROUND_HALF_EVEN": ROUND_HALF_EVEN,
+    "ROUND_UP": ROUND_UP,
+    "ROUND_DOWN": ROUND_DOWN,
+}
+# Spreadsheet ROUND / ROUNDUP / ROUNDDOWN semantics (ECMA-376 / OpenFormula definitions, not a choice): ROUND rounds
+# half away from zero, ROUNDUP away from zero, ROUNDDOWN toward zero.
+_SHEET_ROUND_FUNCS = {"ROUND": ROUND_HALF_UP, "ROUNDUP": ROUND_UP, "ROUNDDOWN": ROUND_DOWN}
+_ROUND_FORMULA_RE = re.compile(r"^=\s*(ROUND|ROUNDUP|ROUNDDOWN)\s*\((.+),\s*(-?\d+)\s*\)\s*$", re.IGNORECASE)
+# IEEE-754 doubles stored by spreadsheet applications carry 15 significant decimal digits (ECMA-376 / Excel
+# specification limit). Cached values are compared at that precision so binary artefacts such as
+# 0.30000000000000004 never raise a false arithmetic flag; this is a file-format constant, not a tolerance choice.
+_SHEET_SIGNIFICANT_DIGITS = 15
+
+
+def _sig(d: Decimal) -> Decimal:
+    if d == 0:
+        return Decimal("0")
+    exp = d.adjusted() - (_SHEET_SIGNIFICANT_DIGITS - 1)
+    return d.quantize(Decimal(1).scaleb(exp), rounding=ROUND_HALF_EVEN)
+
+
+def _same_sheet_number(a: Decimal, b: Decimal) -> bool:
+    return a == b or _sig(a) == _sig(b)
+
+
+def round_money(value: Decimal, decimals: int, mode: str) -> Decimal:
+    """Round by a sourced rounding Fact (decimals + Decimal rounding mode name). Never called with a default."""
+    if mode not in _ROUNDING_MODES:
+        raise ValueError(f"rounding mode must be one of {sorted(_ROUNDING_MODES)}, got {mode!r}")
+    return value.quantize(Decimal(1).scaleb(-int(decimals)), rounding=_ROUNDING_MODES[mode])
+
+
+ROUNDING_MODE_CHOICES = tuple(_ROUNDING_MODES)
+
+
+def _cell_rounding(formula: str) -> tuple[int, Any] | None:
+    """Decimals and mode written in the client's own amount formula (`=ROUND(E6*F6,2)`): a document fact."""
+    m = _ROUND_FORMULA_RE.match(formula or "")
+    if not m:
+        return None
+    return int(m.group(3)), _SHEET_ROUND_FUNCS[m.group(1).upper()]
+
+
+def _decimals_of(d: Decimal) -> int:
+    exp = d.as_tuple().exponent
+    return -exp if isinstance(exp, int) and exp < 0 else 0
+
+
+def _q(field_name: str, why: str, en: str, ar: str, options: list[dict[str, Any]] | None = None) -> Question:
+    return Question(field_name, why, en, ar, list(options or []))
+
+
+def _open_question(q: Question, reason: str) -> dict[str, Any]:
+    return {"field": q.field, "reason": f"'{q.field}' {reason}", "question": q.as_dict()}
+
+
+def _sheet_semantics_facts(sheet_name: str, sem: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
+    """Read the number-interpretation Facts of one bill from `row_semantics` (each with its own provenance).
+
+    Only keys the Agent declared are read; nothing has a default. A declared key without a source becomes an open
+    question instead of a value.
+    """
+    fb = FactBook(sem)
+    pre = f"{sheet_name}.row_semantics"
+    out: dict[str, Any] = {
+        "currency_tokens": (),
+        "decimal_comma_mode": "auto",
+        "amount_rounding": None,
+        "percentage_extension_rule": None,
+    }
+    if sem.get("currency_tokens") is not None:
+        val = fb.get(
+            "currency_tokens",
+            _q(
+                f"{pre}.currency_tokens",
+                "Only currency tokens printed in the bill and cited may be stripped from a money cell.",
+                f"Which currency tokens are printed in the money cells of '{sheet_name}'?",
+                f"ما رموز العملة المطبوعة في خانات المبالغ في '{sheet_name}'؟",
+            ),
+            kind="text",
+        )
+        if val is not None:
+            toks = [val] if isinstance(val, str) else list(val) if isinstance(val, (list, tuple)) else None
+            if toks is None:
+                fb.missing.append(
+                    _open_question(
+                        _q(f"{pre}.currency_tokens", "must be a list of tokens", "Currency tokens?", "رموز العملة؟"),
+                        f"must be a list of tokens ({val!r})",
+                    )
+                )
+            else:
+                out["currency_tokens"] = _norm_currency_tokens(toks)
+    raw_mode = sem.get("decimal_comma_mode")
+    if raw_mode is not None and raw_mode != "auto":
+        val = fb.get(
+            "decimal_comma_mode",
+            _q(
+                f"{pre}.decimal_comma_mode",
+                "The decimal mark changes every number written as text by a factor of up to 1000.",
+                f"In '{sheet_name}', is the comma the decimal mark (1.250,50) or the thousands separator (1,250.50)?",
+                f"في '{sheet_name}'، هل الفاصلة علامة عشرية (1.250,50) أم فاصل آلاف (1,250.50)؟",
+            ),
+            kind="enum",
+            choices=["true", "false"],
+        )
+        if val is not None:
+            out["decimal_comma_mode"] = val
+    if sem.get("amount_rounding_decimals") is not None or sem.get("amount_rounding_mode") is not None:
+        dec = fb.get(
+            "amount_rounding_decimals",
+            _q(
+                f"{pre}.amount_rounding_decimals",
+                "Amounts are audited against qty x rate rounded as the document states.",
+                f"To how many decimals does '{sheet_name}' round each amount?",
+                f"إلى كم منزلة عشرية تُقرّب المبالغ في '{sheet_name}'؟",
+            ),
+            kind="int",
+        )
+        mode = fb.get(
+            "amount_rounding_mode",
+            _q(
+                f"{pre}.amount_rounding_mode",
+                "Amounts are audited against qty x rate rounded as the document states.",
+                f"Which rounding rule does '{sheet_name}' apply to amounts?",
+                f"ما قاعدة التقريب المطبقة على المبالغ في '{sheet_name}'؟",
+            ),
+            kind="enum",
+            choices=list(ROUNDING_MODE_CHOICES),
+        )
+        if dec is not None and mode is not None:
+            out["amount_rounding"] = (int(dec), _ROUNDING_MODES[mode])
+    if sem.get("percentage_extension_rule") is not None:
+        out["percentage_extension_rule"] = fb.get(
+            "percentage_extension_rule",
+            _q(
+                f"{pre}.percentage_extension_rule",
+                "A percentage line's quantity is a money base; how it is extended is written in the document.",
+                f"How are percentage lines in '{sheet_name}' extended?",
+                f"كيف تُحسب بنود النسبة المئوية في '{sheet_name}'؟",
+                [{"value": "qty_x_rate_div_100", "label": "base x percentage / 100"}, {"value": "qty_x_rate", "label": "qty x rate"}],
+            ),
+            kind="enum",
+            choices=["qty_x_rate", "qty_x_rate_div_100"],
+        )
+    return out, fb
+
+
+def write_provenance_sheet(
+    wb: Any,
+    ledger: list[dict[str, Any]],
+    *,
+    title: str = "Provenance",
+    open_questions: list[dict[str, Any]] | None = None,
+) -> Any:
+    """Append the Fact ledger as a `Provenance` sheet to a workbook CharterQS generated (never a client's file).
+
+    One row per Fact the numbers depend on: its value and where it came from (document citation or Engineer
+    confirmation). House header style per brand/OUTPUTS.md; every cell is text so values stay exactly as sourced.
+    """
+    ws = wb.create_sheet(title)
+    headers = [
+        "Fact", "Value", "Source", "File", "Locator", "Engineer question", "Engineer answer", "Confirmed at",
+    ]
+    ws.append(headers)
+    for c in range(1, len(headers) + 1):
+        cell = ws.cell(1, c)
+        cell.font = FONT_HEADER
+        cell.fill = FILL_NAVY
+        cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    for entry in ledger:
+        src = entry.get("source") or {}
+        ws.append(
+            [
+                str(entry.get("field", "")),
+                str(entry.get("value", "")),
+                str(src.get("type", "")),
+                str(src.get("file", "")),
+                str(src.get("locator", "")),
+                str(src.get("question", "")),
+                str(src.get("answer", "")),
+                str(src.get("confirmed_at", "")),
+            ]
+        )
+    for q in open_questions or []:
+        ws.append([str(q.get("field", "")), "OPEN - not used", "NEEDS_ENGINEER", "", str(q.get("reason", "")), "", "", ""])
+        for c in range(1, len(headers) + 1):
+            ws.cell(ws.max_row, c).fill = FILL_ALERT
+    for row in ws.iter_rows(min_row=2):
+        for cell in row:
+            cell.number_format = "@"
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+    widths = [34, 22, 12, 28, 34, 40, 24, 22]
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.freeze_panes = "A2"
+    return ws
+
+
 def parse_boq_with_schema(
     xlsx_path: Path,
     schema: dict[str, Any],
@@ -846,6 +1145,8 @@ def parse_boq_with_schema(
     anomalies: list[dict[str, Any]] = []
     parsed_rows: list[ParsedBOQRow] = []
     reconciliation_diagnostics: list[dict[str, Any]] = []
+    open_questions: list[dict[str, Any]] = []
+    fact_ledger: list[dict[str, Any]] = []
 
     for sheet_idx, sheet_name in enumerate(wb_f.sheetnames, start=1):
         ws_f = wb_f[sheet_name]
@@ -879,8 +1180,8 @@ def parse_boq_with_schema(
         err_scan_cols = max(30, (max(bound_cols) + 1) if bound_cols else 0)
 
         # 1. Sheet-wide scan for ECMA-376 Excel formula evaluation errors (#VALUE!, #REF!, etc.)
-        for er in range(1, min(ws_v.max_row + 1, 2500)):
-            for ec in range(1, min(ws_v.max_column + 1, err_scan_cols)):
+        for er in range(1, ws_v.max_row + 1):
+            for ec in range(1, min(ws_v.max_column, err_scan_cols) + 1):
                 cv = ws_v.cell(er, ec).value
                 fv = ws_f.cell(er, ec).value
                 if isinstance(cv, str) and any(tok in cv for tok in EXCEL_ERROR_TOKENS):
@@ -932,7 +1233,43 @@ def parse_boq_with_schema(
         amt_c = int(cols.get("amount_col") or 0)
 
         sem = s_spec.get("row_semantics") or {}
-        dec_comma_mode = str(sem.get("decimal_comma_mode", "auto")).lower()
+        num_facts, sem_fb = _sheet_semantics_facts(sheet_name, sem)
+        open_questions.extend(sem_fb.missing)
+        fact_ledger.extend({**e, "field": f"{sheet_name}.row_semantics.{e['field'].split('.')[-1]}"} for e in sem_fb.ledger())
+        dec_comma_mode = num_facts["decimal_comma_mode"]
+        currency_tokens = num_facts["currency_tokens"]
+        amount_rounding_fact = num_facts["amount_rounding"]
+        pct_rule = num_facts["percentage_extension_rule"]
+        pct_unit_tokens = {str(t).strip().lower() for t in (sem.get("percentage_unit_tokens") or []) if str(t).strip()}
+        number_issues: list[dict[str, Any]] = []
+
+        def _num(val: Any, col: int, nulls: set[str], _r: int, money: bool = True) -> Decimal | None:
+            d, issue, tok = parse_number_text(val, nulls, dec_comma_mode, currency_tokens if money else ())
+            if issue == "UNDECLARED_CURRENCY_TOKEN" and not money:
+                # A quantity never carries a currency: "7000 letters" is narrative text (NON_NUMERIC_QTY_TEXT below).
+                issue = None
+            if issue:
+                cell_ref = f"{get_column_letter(col)}{_r}"
+                number_issues.append({"issue": issue, "cell": cell_ref, "text": str(val)[:60], "token": tok})
+                anomalies.append(
+                    {
+                        "sheet": sheet_name,
+                        "row": _r,
+                        "cell": cell_ref,
+                        "type": issue,
+                        "detail": (
+                            f"{sheet_name}!{cell_ref} holds {str(val)[:60]!r}: not read as a number because "
+                            + (
+                                f"the token {tok!r} is not a declared currency token."
+                                if issue == "UNDECLARED_CURRENCY_TOKEN"
+                                else "its decimal mark is ambiguous and no convention is declared."
+                                if issue == "AMBIGUOUS_DECIMAL_SEPARATOR"
+                                else f"it does not fit the declared convention ({issue})."
+                            )
+                        ),
+                    }
+                )
+            return d
         null_tokens = {str(t).strip().lower() for t in (sem.get("null_tokens") or []) if str(t).strip()}
         rate_only_tokens = {str(t).strip().lower() for t in (sem.get("rate_only_tokens") or []) if str(t).strip()}
         rate_only_phrases = [str(t).strip().lower() for t in (sem.get("rate_only_phrases") or []) if str(t).strip()]
@@ -967,7 +1304,12 @@ def parse_boq_with_schema(
         disc_rules: list[dict[str, Any]] = list(s_spec.get("discipline_rules") or [])
         default_disc = str(s_spec.get("default_discipline") or "General")
 
-        start_r = int(s_spec.get("data_start_row") or 2)
+        if not s_spec.get("data_start_row"):
+            raise ValueError(
+                f"[AGENT_SCHEMA_REQUIRED] Sheet '{sheet_name}' BOQ_BILL schema must state `data_start_row` (read from the "
+                "probe); the first data row is never assumed."
+            )
+        start_r = int(s_spec["data_start_row"])
         end_r = min(ws_v.max_row, int(s_spec["data_end_row"])) if s_spec.get("data_end_row") else ws_v.max_row
         pinned_rows = [int(x) for x in (s_spec.get("pinned_note_rows") or [])]
 
@@ -1060,7 +1402,7 @@ def parse_boq_with_schema(
             if not desc_str and qty_val is None and not qty_has_formula and amt_val is None:
                 continue
 
-            amt_dec = to_decimal(amt_val, null_tokens=null_tokens, decimal_comma_mode=dec_comma_mode)
+            amt_dec = _num(amt_val, amt_c, null_tokens, r) if amt_c else None
 
             # Pure structural handling of unlabeled bottom sum / checker / currency sub-header rows
             if not desc_str and not code_str and not unit_str:
@@ -1108,8 +1450,10 @@ def parse_boq_with_schema(
             unit_low = unit_str.lower()
 
             eff_nulls = null_tokens | rate_only_tokens
-            qty_dec = to_decimal(qty_val, null_tokens=eff_nulls, decimal_comma_mode=dec_comma_mode)
-            rate_dec = to_decimal(rate_val, null_tokens=eff_nulls, decimal_comma_mode=dec_comma_mode)
+            n_issues_before_qty = len(number_issues)
+            qty_dec = _num(qty_val, qty_c, eff_nulls, r, money=False) if qty_c else None
+            qty_unreadable = len(number_issues) > n_issues_before_qty
+            rate_dec = _num(rate_val, rate_c, eff_nulls, r) if rate_c else None
 
             is_explicit_ro = (
                 (qty_raw_s in rate_only_tokens)
@@ -1150,6 +1494,7 @@ def parse_boq_with_schema(
                 and not qty_has_formula
                 and qty_raw_s not in eff_nulls
                 and not is_explicit_ro
+                and not qty_unreadable
                 and not any(tok in qty_val for tok in EXCEL_ERROR_TOKENS)
             )
             if qty_is_free_text:
@@ -1159,6 +1504,8 @@ def parse_boq_with_schema(
                         "row": r,
                         "cell": f"{get_column_letter(qty_c)}{r}",
                         "type": "NON_NUMERIC_QTY_TEXT",
+                        "quantity_text": qty_val,
+                        "unit": unit_str,  # kept so an Engineer-confirmed rate-only line still carries the client's unit
                         "detail": (
                             f"Row {r}: quantity cell holds free text {qty_val[:40]!r}; treated as narrative. Declare it in "
                             "`rate_only_tokens`/`null_tokens` if it is a pricing marker."
@@ -1222,7 +1569,10 @@ def parse_boq_with_schema(
                 current_preamble = (current_preamble + " | " + desc_str[:180]).strip(" |")[-400:]
                 full_desc = desc_str
                 parent_crumb = section_heading
-            elif qty_dec is None and not qty_has_formula and not unit_str and not default_unit and not is_explicit_ro:
+            elif (
+                qty_dec is None and not qty_has_formula and not qty_unreadable and not unit_str and not default_unit
+                and not is_explicit_ro
+            ):
                 last_clause_text = desc_str
                 cased_chars = [ch for ch in desc_str if ch.isalpha() and (ch.isupper() or ch.islower())]
                 is_caps_banner = bool(cased_chars) and (sum(1 for ch in cased_chars if ch.isupper()) / len(cased_chars) >= 0.78)
@@ -1280,7 +1630,8 @@ def parse_boq_with_schema(
                 if sub_heading_child_len > 0 and sub_heading and len(desc_str) > sub_heading_child_len:
                     sub_heading = ""
                 parent_crumb = f"{section_heading} > {sub_heading}".strip(" >")
-                lump_units = {str(u).strip().upper() for u in (sem.get("lump_sum_units") or ["SUM", "ITEM", "LS"])} | prov_unit_tokens
+                # Lump-sum unit tokens come only from the contract (read from this bill); none are assumed.
+                lump_units = {str(u).strip().upper() for u in (sem.get("lump_sum_units") or [])} | prov_unit_tokens
                 parent_low = parent_crumb.lower()
                 is_prov = (
                     (unit_str.upper() in prov_unit_tokens)
@@ -1314,6 +1665,14 @@ def parse_boq_with_schema(
                     row_kind = "RATE_ONLY"
                     sheet_ro_cnt += 1
                     row_anomalies.append("ZERO_OR_RATE_ONLY_QTY")
+                elif qty_dec is None and qty_unreadable and not qty_has_formula:
+                    # A quantity printed as text that cannot be read one way (undeclared token / ambiguous decimal
+                    # mark) stays a measured item with NO quantity until the Engineer or the document settles it.
+                    row_kind = "MEASURED_ITEM"
+                    sheet_measured_cnt += 1
+                    row_anomalies.append("UNREADABLE_QTY_TEXT")
+                    if amt_dec is not None:
+                        sheet_computed_sum += amt_dec
                 elif qty_dec is None and qty_has_formula:
                     row_kind = "MEASURED_ITEM"
                     sheet_measured_cnt += 1
@@ -1356,32 +1715,88 @@ def parse_boq_with_schema(
                 if eff_preamble:
                     full_desc = f"{full_desc} (Preamble: {eff_preamble[:360]})"
 
-                # Deterministic Decimal Extension Audit (Qty * Rate == Amount, including negative/omission items)
+                # Deterministic Decimal Extension Audit (Qty x Rate == Amount, including negative/omission items).
+                # Exact comparison. Rounding is applied only where the document states it: the client's own
+                # =ROUND(...,n) amount formula, or a cited `amount_rounding_*` Fact. No tolerance is assumed.
+                is_pct_row = bool(unit_str) and unit_str.lower() in pct_unit_tokens
+                if is_pct_row:
+                    row_anomalies.append("PERCENTAGE_OF_BASE_ITEM")
                 if qty_dec is not None and qty_dec != Decimal("0") and rate_dec is not None and rate_dec != Decimal("0"):
-                    expected = (qty_dec * rate_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                    if row_kind == "MEASURED_ITEM":
-                        sheet_extension_sum += expected
-                    actual = (amt_dec if amt_dec is not None else Decimal("0.00")).quantize(
-                        Decimal("0.01"), rounding=ROUND_HALF_UP
-                    )
+                    exact_qr = qty_dec * rate_dec
+                    rounding = _cell_rounding(formula_str) or amount_rounding_fact
+
+                    def _expected(base: Decimal, _rnd: Any = rounding) -> Decimal:
+                        if _rnd is None:
+                            return base
+                        return base.quantize(Decimal(1).scaleb(-_rnd[0]), rounding=_rnd[1])
+
                     amt_is_error = isinstance(amt_val, str) and any(tok in amt_val for tok in EXCEL_ERROR_TOKENS)
-                    if amt_c and (amt_val is not None or formula_str):
-                        if abs(expected - actual) > Decimal("0.05"):
+                    if is_pct_row and pct_rule is None:
+                        # How a percentage line extends is a document fact. Without it: no audit, only evidence.
+                        evidence = []
+                        if amt_dec is not None:
+                            if _same_sheet_number(amt_dec, _expected(exact_qr)):
+                                evidence.append("qty_x_rate")
+                            if _same_sheet_number(amt_dec, _expected(exact_qr / Decimal("100"))):
+                                evidence.append("qty_x_rate_div_100")
+                        row_anomalies.append("PERCENTAGE_EXTENSION_RULE_UNDECLARED")
+                        anomalies.append(
+                            {
+                                "sheet": sheet_name,
+                                "row": r,
+                                "type": "PERCENTAGE_EXTENSION_RULE_UNDECLARED",
+                                "detail": (
+                                    f"Item {code_str or r}: percentage line ({qty_dec} {unit_str} x {rate_dec}); the "
+                                    "client amount matches: " + (", ".join(evidence) or "neither rule")
+                                    + ". Declare `percentage_extension_rule` from the document before pricing."
+                                ),
+                                "evidence": evidence,
+                            }
+                        )
+                    else:
+                        base_qr = exact_qr / Decimal("100") if (is_pct_row and pct_rule == "qty_x_rate_div_100") else exact_qr
+                        expected = _expected(base_qr)
+                        if row_kind == "MEASURED_ITEM":
+                            sheet_extension_sum += expected
+                        actual = amt_dec if amt_dec is not None else Decimal("0")
+                        if amt_c and (amt_val is not None or formula_str):
                             if amt_is_error:
                                 err_tag = "AMOUNT_CELL_ERROR"
+                            elif amt_dec is None and formula_str:
+                                # The amount is a formula with no calculated value saved in the file (written by a
+                                # tool that does not calculate). It is not zero: it is unknown until recalculated.
+                                err_tag = "AMOUNT_FORMULA_NOT_CALCULATED"
+                            elif _same_sheet_number(actual, expected):
+                                err_tag = ""
+                            elif rounding is None and amt_dec is not None and any(
+                                _same_sheet_number(
+                                    actual, base_qr.quantize(Decimal(1).scaleb(-_decimals_of(actual)), rounding=m)
+                                )
+                                for m in (ROUND_HALF_UP, ROUND_HALF_EVEN, ROUND_UP, ROUND_DOWN)
+                            ):
+                                # Differs from the exact extension only by rounding at the amount's own precision;
+                                # whether that rounding is right is a document fact, so this is a flag, not an error.
+                                err_tag = "EXTENSION_ROUNDING_UNDECLARED"
                             else:
-                                err_tag = "ZEROED_EXTENSION_ERROR" if actual == Decimal("0.00") else "MATH_MISMATCH"
-                            row_anomalies.append(f"{err_tag}:{expected}!={actual}")
-                            anomalies.append(
-                                {
-                                    "sheet": sheet_name,
-                                    "row": r,
-                                    "type": err_tag,
-                                    "detail": f"Item {code_str or r}: {qty_dec} * {rate_dec} = {expected}, sheet shows {actual}",
-                                }
-                            )
-                        elif not formula_str and amt_dec is not None:
-                            row_anomalies.append("HARDCODED_AMOUNT")
+                                err_tag = "ZEROED_EXTENSION_ERROR" if actual == Decimal("0") else "MATH_MISMATCH"
+                            if err_tag:
+                                row_anomalies.append(
+                                    f"{err_tag}:{expected}!=" + ("?" if err_tag == "AMOUNT_FORMULA_NOT_CALCULATED" else f"{actual}"))
+                                anomalies.append(
+                                    {
+                                        "sheet": sheet_name,
+                                        "row": r,
+                                        "type": err_tag,
+                                        "detail": (
+                                            f"Item {code_str or r}: {qty_dec} * {rate_dec} = {base_qr} "
+                                            f"(expected {expected}), sheet shows "
+                                            + ("no calculated value (recalculate the file)"
+                                               if err_tag == "AMOUNT_FORMULA_NOT_CALCULATED" else f"{actual}")
+                                        ),
+                                    }
+                                )
+                            elif not formula_str and amt_dec is not None:
+                                row_anomalies.append("HARDCODED_AMOUNT")
 
             # Agent-supplied dynamic discipline mapping rules (0 hardcoded keywords in Python)
             row_disc = default_disc
@@ -1424,11 +1839,13 @@ def parse_boq_with_schema(
                 )
             )
 
-        q_sum = sheet_computed_sum.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        rec_status = "UNPRICED_TENDER_BOQ" if q_sum == Decimal("0.00") else "PRICED_COMPUTED"
-        if detected_subtotals and q_sum != Decimal("0.00"):
-            last_sub = Decimal(detected_subtotals[-1]["value"]).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            rec_status = "RECONCILED_EXACT" if abs(q_sum - last_sub) <= Decimal("0.10") else f"DELTA_{q_sum - last_sub}"
+        # Exact sums (no quantize, no tolerance): a subtotal reconciles only if it equals the sum of the items at the
+        # spreadsheet's own stored precision.
+        q_sum = _clean_sum(sheet_computed_sum)
+        rec_status = "UNPRICED_TENDER_BOQ" if q_sum == Decimal("0") else "PRICED_COMPUTED"
+        if detected_subtotals and q_sum != Decimal("0"):
+            last_sub = Decimal(detected_subtotals[-1]["value"])
+            rec_status = "RECONCILED_EXACT" if _same_sheet_number(q_sum, last_sub) else f"DELTA_{_clean_sum(q_sum - last_sub)}"
 
         reconciliation_diagnostics.append(
             {
@@ -1437,11 +1854,14 @@ def parse_boq_with_schema(
                 "provisional_sums": sheet_ps_cnt,
                 "rate_only_items": sheet_ro_cnt,
                 "computed_items_sum": str(q_sum),
-                "computed_qty_x_rate_sum": str(sheet_extension_sum.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+                "computed_qty_x_rate_sum": str(_clean_sum(sheet_extension_sum)),
                 "detected_sheet_subtotals": detected_subtotals,
                 "reconciliation_status": rec_status,
             }
         )
+        open_questions.extend(_number_issue_questions(source_path.name, sheet_name, number_issues))
+
+    anomalies.extend(_hidden_sheet_findings(wb_v, wb_f, parsed_rows, spec_by_name))
 
     wb_f.close()
     wb_v.close()
@@ -1459,7 +1879,165 @@ def parse_boq_with_schema(
         shared_formula_sheets=detect_shared_formulas_xml(xlsx_path),
         reconciliation_diagnostics=reconciliation_diagnostics,
         rows=parsed_rows,
+        open_questions=open_questions,
+        fact_ledger=fact_ledger,
     )
+
+
+def _clean_sum(d: Decimal) -> Decimal:
+    """Drop binary-float residue beyond the spreadsheet's 15 significant digits; keep exact values unchanged."""
+    sd = _sig(d)
+    return d if sd == d else sd.normalize()
+
+
+def _number_issue_questions(file_name: str, sheet_name: str, issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Turn refused numeric cells into ONE question per missing fact, with the document cells as evidence."""
+    out: list[dict[str, Any]] = []
+    tok_cells: dict[str, list[dict[str, Any]]] = {}
+    for it in issues:
+        if it["issue"] == "UNDECLARED_CURRENCY_TOKEN" and it.get("token"):
+            tok_cells.setdefault(it["token"], []).append(it)
+    if tok_cells:
+        options = [
+            {
+                "value": [tok],
+                "source": {
+                    "type": "document",
+                    "file": file_name,
+                    "locator": f"{sheet_name}!{cells[0]['cell']} {cells[0]['text']!r} ({len(cells)} cells)",
+                },
+            }
+            for tok, cells in sorted(tok_cells.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+        ]
+        q = _q(
+            f"{sheet_name}.row_semantics.currency_tokens",
+            "Money cells carry a token that no cited fact declares as a currency; they were not read as numbers.",
+            f"In '{sheet_name}', which of these printed tokens is the currency of the amounts?",
+            f"في '{sheet_name}'، أيّ من هذه الرموز المطبوعة هو عملة المبالغ؟",
+            options,
+        )
+        out.append(_open_question(q, f"has {sum(len(v) for v in tok_cells.values())} money cells with an undeclared token"))
+    amb = [it for it in issues if it["issue"] == "AMBIGUOUS_DECIMAL_SEPARATOR"]
+    if amb:
+        ex = ", ".join(f"{a['cell']} {a['text']!r}" for a in amb[:3])
+        q = _q(
+            f"{sheet_name}.row_semantics.decimal_comma_mode",
+            f"Numbers written as text can be read two ways (e.g. {ex}); one reading is 1000x the other.",
+            f"In '{sheet_name}', is the comma the decimal mark or the thousands separator? (e.g. {ex})",
+            f"في '{sheet_name}'، هل الفاصلة علامة عشرية أم فاصل آلاف؟ (مثال: {ex})",
+            [
+                {"value": "true", "label": "comma = decimal mark (1.250,50)"},
+                {"value": "false", "label": "comma = thousands separator (1,250.50)"},
+            ],
+        )
+        out.append(_open_question(q, f"has {len(amb)} numeric cells with an ambiguous decimal mark"))
+    other = [it for it in issues if it["issue"] not in ("UNDECLARED_CURRENCY_TOKEN", "AMBIGUOUS_DECIMAL_SEPARATOR")]
+    if other:
+        ex = ", ".join(f"{a['cell']} {a['text']!r} ({a['issue']})" for a in other[:3])
+        q = _q(
+            f"{sheet_name}.numeric_cells",
+            "These numeric cells do not fit the declared number convention and were not read.",
+            f"In '{sheet_name}', how should these cells be read? {ex}",
+            f"في '{sheet_name}'، كيف تُقرأ هذه الخانات؟ {ex}",
+        )
+        out.append(_open_question(q, f"has {len(other)} numeric cells that contradict the declared convention"))
+    return out
+
+
+def _hidden_sheet_findings(
+    wb_v: Any, wb_f: Any, parsed_rows: list[ParsedBOQRow], spec_by_name: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Flag hidden sheets that carry numbers, and hidden sheets that are a priced copy of the bound bill.
+
+    Exact comparison only: a hidden-sheet row counts as a copy of a bill item when one of its text cells equals that
+    item's description character for character and the same row holds a non-zero number. The finding is a flag for
+    the Engineer (a leaked estimate or a legacy IPC tab); nothing is excluded or priced from it.
+    """
+    findings: list[dict[str, Any]] = []
+    bill_desc = {
+        r.raw_description.strip(): r
+        for r in parsed_rows
+        if r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY") and len(r.raw_description.strip()) > 0
+    }
+    # Second exact test for copies whose description was cut short: the hidden row holds the item's own quantity AND
+    # its own rate (both non-zero, compared exactly) and a text cell that begins the item's description.
+    by_qty_rate: dict[tuple[Decimal, Decimal], list[ParsedBOQRow]] = {}
+    for r in parsed_rows:
+        if r.row_kind != "MEASURED_ITEM":
+            continue
+        q, rt = to_decimal(r.quantity), to_decimal(r.rate)
+        if q and rt:
+            by_qty_rate.setdefault((q, rt), []).append(r)
+    for sname in wb_f.sheetnames:
+        ws_f = wb_f[sname]
+        if ws_f.sheet_state == "visible":
+            continue
+        if str((spec_by_name.get(sname) or {}).get("sheet_role", "")).upper() == "BOQ_BILL":
+            continue
+        ws_v = wb_v[sname]
+        numeric_cells = 0
+        formula_cells = 0
+        copy_rows: list[dict[str, Any]] = []
+        for r_idx, (v_row, f_row) in enumerate(
+            zip(ws_v.iter_rows(values_only=True), ws_f.iter_rows(values_only=True)), start=1
+        ):
+            texts = [str(v).strip() for v in v_row if isinstance(v, str) and str(v).strip()]
+            nums = [
+                (c_idx, v)
+                for c_idx, v in enumerate(v_row, start=1)
+                if isinstance(v, (int, float, Decimal)) and not isinstance(v, bool) and v != 0
+            ]
+            numeric_cells += len(nums)
+            formula_cells += sum(1 for f in f_row if isinstance(f, str) and f.startswith("="))
+            match = next((t for t in texts if t in bill_desc), None)
+            item = bill_desc[match] if match else None
+            how = "description"
+            if item is None and len(nums) >= 2 and texts:
+                vals = {Decimal(str(v)) for _, v in nums}
+                for q in vals:
+                    for rt in vals:
+                        for cand in by_qty_rate.get((q, rt), []):
+                            if any(cand.raw_description.strip().startswith(t) for t in texts):
+                                item, how = cand, "description_start+quantity+rate"
+                                break
+                        if item:
+                            break
+                    if item:
+                        break
+            if item is not None and nums and len(copy_rows) < 50:
+                copy_rows.append(
+                    {
+                        "hidden_cell_row": r_idx,
+                        "bill_item": item.master_boq_id,
+                        "matched_on": how,
+                        "numbers": [f"{get_column_letter(c)}{r_idx}={v}" for c, v in nums[:4]],
+                    }
+                )
+        if copy_rows:
+            findings.append(
+                {
+                    "sheet": sname,
+                    "type": "HIDDEN_SHEET_PRICED_COPY_OF_BILL",
+                    "detail": (
+                        f"Hidden sheet '{sname}' ({ws_f.sheet_state}) repeats {len(copy_rows)} bill item descriptions "
+                        "verbatim with non-zero numbers (quantities and/or rates) on the same rows: a possible leaked estimate or legacy "
+                        "priced copy. Raise it with the Engineer before any file leaves the company."
+                    ),
+                    "rows": copy_rows,
+                }
+            )
+        elif numeric_cells:
+            findings.append(
+                {
+                    "sheet": sname,
+                    "type": "HIDDEN_SHEET_WITH_NUMERIC_CONTENT",
+                    "detail": (
+                        f"Hidden sheet '{sname}' ({ws_f.sheet_state}) holds {numeric_cells} non-zero numeric cells and "
+                        f"{formula_cells} formulas. Not parsed; confirm its purpose with the Engineer."
+                    ),
+                }
+            )
+    return findings
 
 
 def find_soffice() -> str | None:
@@ -1483,7 +2061,8 @@ def find_soffice() -> str | None:
 def recalculate_and_verify_xlsx(xlsx_path: Path, timeout_sec: int = 120, visible_only: bool = False) -> dict[str, Any]:
     soffice_bin = find_soffice()
     if not soffice_bin:
-        return _static_formula_syntax_scan(xlsx_path, note="LibreOffice not installed; ran static XML formula check.")
+        # Nothing was recalculated: never report "ok". The static syntax findings are attached for information.
+        return _not_verified(xlsx_path, "libreoffice_not_installed")
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_dir_path = Path(tmpdir)
@@ -1526,20 +2105,11 @@ def recalculate_and_verify_xlsx(xlsx_path: Path, timeout_sec: int = 120, visible
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_sec)
         except subprocess.TimeoutExpired:
-            return {
-                **_static_formula_syntax_scan(xlsx_path),
-                "engine": "static_xml_fallback",
-                "libreoffice_status": f"timeout_after_{timeout_sec}s",
-            }
+            return _not_verified(xlsx_path, f"timeout_after_{timeout_sec}s")
         recalc_file = tmp_dir_path / "out" / xlsx_path.name
         if proc.returncode != 0 or not recalc_file.exists():
             # Report the static check's verdict, but never pretend LibreOffice recalculated the file.
-            return {
-                **_static_formula_syntax_scan(xlsx_path),
-                "engine": "static_xml_fallback",
-                "libreoffice_status": "recalc_process_failed",
-                "stderr": (proc.stderr or "")[:500],
-            }
+            return {**_not_verified(xlsx_path, "recalc_process_failed"), "stderr": (proc.stderr or "")[:500]}
 
         wb_val = openpyxl.load_workbook(str(recalc_file), data_only=True)
         wb_frm = openpyxl.load_workbook(str(src_copy), data_only=False)
@@ -1576,6 +2146,26 @@ def recalculate_and_verify_xlsx(xlsx_path: Path, timeout_sec: int = 120, visible
             "total_errors": len(errors_found),
             "errors": errors_found,
         }
+
+
+def _not_verified(xlsx_path: Path, reason: str) -> dict[str, Any]:
+    """Result when LibreOffice did not recalculate the workbook. Status is NOT_VERIFIED (or errors_found when the
+    static scan already proves a broken formula) - never "ok", because no formula value was checked."""
+    static = _static_formula_syntax_scan(xlsx_path)
+    return {
+        "status": "errors_found" if static["total_errors"] else "NOT_VERIFIED",
+        "engine": "static_xml_scan",
+        "libreoffice_status": reason,
+        "formula_cells_checked": 0,
+        "formula_cells_found": static["formula_cells_checked"],
+        "total_errors": static["total_errors"],
+        "errors": static["errors"],
+        "static_syntax_scan": {"status": static["status"], "total_errors": static["total_errors"]},
+        "note": (
+            "Formulas were NOT recalculated (LibreOffice unavailable or failed). Only a static syntax scan ran; "
+            "install LibreOffice or open and recalculate the workbook before relying on its totals."
+        ),
+    }
 
 
 def _static_formula_syntax_scan(xlsx_path: Path, note: str = "") -> dict[str, Any]:
@@ -1687,8 +2277,14 @@ def writeback_rates_to_client_boq(
     out_boq_path: Path,
     schema: dict[str, Any],
     rates_by_master_id: dict[str, Decimal | str | float],
+    *,
+    amount_rounding: tuple[int, str] | None = None,
 ) -> dict[str, Any]:
     """Non-destructively write final Selling Rates into a clone of the Client's native `.xlsx` BOQ.
+
+    Rates are written exactly as given (rounding them is the caller's sourced Fact). Where the client's amount cell
+    has no formula, `=qty*rate` is written, wrapped in `ROUND(..., n)` only when `amount_rounding=(n, mode)` is
+    passed from a cited/confirmed Fact (mode must be ROUND_HALF_UP, which is what a spreadsheet ROUND does).
 
     Guarantees:
     1. Preserves 100% of Client formulas (`=ROUND(E6*F6,2)`, `=SUM(...)`), merged cells, styles, and hidden tabs.
@@ -1705,7 +2301,13 @@ def writeback_rates_to_client_boq(
         )
         if Path(out_boq_path).suffix.lower() in LEGACY_SPREADSHEET_EXTS:
             out_boq_path = Path(out_boq_path).with_suffix(".xlsx")
+    if amount_rounding is not None and amount_rounding[1] != "ROUND_HALF_UP":
+        raise ValueError(
+            "[ROUNDING_NOT_EXPRESSIBLE] A spreadsheet ROUND() rounds half away from zero (ROUND_HALF_UP); "
+            f"{amount_rounding[1]} cannot be written as a live client formula."
+        )
     rep = parse_boq_with_schema(orig_boq_path, schema)
+    rep.require_complete()
     orig_boq_path = materialize_openxml_workbook(Path(orig_boq_path))
     spec_by_name = {str(s["sheet_name"]): s for s in (schema.get("sheets") or []) if "sheet_name" in s}
     bound_bill_sheets = {
@@ -1755,8 +2357,7 @@ def writeback_rates_to_client_boq(
         if r_dec is None:
             missing_rates.append(row.master_boq_id)
             continue
-        r_q = r_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        planned_writes.append((row, rate_c, amt_c, qty_c, r_q))
+        planned_writes.append((row, rate_c, amt_c, qty_c, r_dec))
 
     if missing_rates:
         raise ValueError(
@@ -1776,18 +2377,28 @@ def writeback_rates_to_client_boq(
         try:
             for row, rate_c, amt_c, qty_c, r_q in planned_writes:
                 ws = wb_edit[row.sheet_name]
+                # A float carries the rate exactly to 15 significant digits (the spreadsheet's own precision).
                 ws.cell(row.row_number, rate_c).value = float(r_q)
                 written_cells.add((row.sheet_name, row.row_number, rate_c))
                 written_count += 1
 
                 if row.row_kind == "MEASURED_ITEM" and row.quantity:
-                    q_dec = to_decimal(row.quantity) or Decimal("0")
-                    ext = (q_dec * r_q).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    q_dec = Decimal(row.quantity)
+                    existing_f = ws.cell(row.row_number, amt_c).value if amt_c > 0 else None
+                    client_round = _cell_rounding(existing_f) if isinstance(existing_f, str) else None
+                    if client_round is not None:
+                        ext = (q_dec * r_q).quantize(Decimal(1).scaleb(-client_round[0]), rounding=client_round[1])
+                    elif amount_rounding is not None:
+                        ext = round_money(q_dec * r_q, amount_rounding[0], amount_rounding[1])
+                    else:
+                        ext = q_dec * r_q
                     computed_extension_total += ext
                     if amt_c > 0 and qty_c > 0:
-                        existing_f = ws.cell(row.row_number, amt_c).value
                         if not (isinstance(existing_f, str) and existing_f.startswith("=")):
-                            ws.cell(row.row_number, amt_c).value = f"=ROUND({get_column_letter(qty_c)}{row.row_number}*{get_column_letter(rate_c)}{row.row_number},2)"
+                            prod = f"{get_column_letter(qty_c)}{row.row_number}*{get_column_letter(rate_c)}{row.row_number}"
+                            ws.cell(row.row_number, amt_c).value = (
+                                f"=ROUND({prod},{int(amount_rounding[0])})" if amount_rounding is not None else f"={prod}"
+                            )
                             written_cells.add((row.sheet_name, row.row_number, amt_c))
 
             wb_edit.save(str(staged_path))

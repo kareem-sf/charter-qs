@@ -22,25 +22,20 @@ Converts inconsistent subcontractor and supplier quotations into a verified, app
 ## Steps
 
 1. **Ingest & Audit Raw Quotations:**
-   - For `.xlsx` quotes: inspect via `scripts/recalc_and_validate_xlsx.py --boq-audit`.
-   - For `.pdf` quotes (vector or scanned): run `scripts/pdf_triage_and_crop.py triage --pdf "<quote.pdf>"`. If scanned pages exist, read the `300 DPI` PNG crops visually and immediately run `verify-math` to guarantee zero OCR digit errors!
+   - Returned `RFQ_*.xlsx` files: run `scripts/extract_returned_rfq_quotes.py --baseline-rfq <RFQ.xlsx> --vendor "<Name>=<returned.xlsx>" --package-code <WP> --out-json <quotes.json>`. It reads rates exactly as typed: a blank supply or install rate, a zero rate or text in a rate cell is flagged (`extraction_flags`), never read as `0`; changed units, quantities or descriptions are listed by exact comparison. It does not invent currency, FX or VAT.
+   - `.pdf` quotes (vector or scanned): run `scripts/pdf_triage_and_crop.py triage --pdf "<quote.pdf>"`. For scanned pages read the 300-DPI crops and run `verify-math` (exact comparison; any rounding or tolerance must be a sourced Fact).
 
-2. **EITL Gate 1 - Line Alignment, Unit Conversion & Foreign Currency:**
-   Read `references/leveling-adjustments-guide.md`. If a bidder quoted in an alternate unit (e.g., rolls, tons, or lumped multiple BOQ items) or foreign currency, ask the Engineer **one focused question** at a time to lock the exact conversion divisor (including wastage/overlap) and hedged exchange rate.
+2. **Build the levelling config as Facts.** Every commercial input is `{"value", "source"}` cited to the bidder's quotation or the tender, or confirmed by the Engineer: `base_currency`, `plug_rate_strategy` (`MAX_PEER` | `AVG_PEER` | `CUSTOM`), and per bidder `currency`, `fx_to_base` (only when the currency differs from the base), `prices_include_vat` (+ `vat_rate_pct`), `confirmed_exclusions_loading`, `confirmed_financing_loading`, and `quote_units_match_boq` / `unit_conversion_divisor` when units differ. Optional: `outlier_flag_threshold_pct` (without it, outliers are reported as `NOT_EVALUATED`).
 
-3. **EITL Gate 2 - Plug-Rate Rule & Commercial Qualification Loadings:**
-   Present extracted technical compliance, AVL status, payment terms, and exclusions per bidder. Never invent financial loadings on your own. Ask the Engineer:
-   - Which `plug_rate_strategy` to apply to unquoted/excluded bidder cells (`MAX_PEER` conservative default, `AVG_PEER`, or `CUSTOM` rate)?
-   - What monetary loading (`confirmed_exclusions_loading` and `confirmed_financing_loading`) to add to bidders who excluded site attendance, testing, delivery, or demanded heavy advance payments?
-
-4. **EITL Gate 3 - Winner Selection for Dry Cost Handoff:**
-   Run `audit_and_level_bids.py` to compute true leveled totals and build the live-formula Excel matrix:
+3. **Run and ask one question at a time:**
 
    ```bash
-   uv run --no-project scripts/audit_and_level_bids.py --input-json "<leveling_config.json>" --out "<Bid_Comparison.xlsx>" --db ".tender/tender_graph.db"
+   uv run --no-project scripts/audit_and_level_bids.py --input-json "<leveling_config.json>" --out "<Bid_Comparison.xlsx>" --db ".tender/tender_graph.db" --language <ar|en>
    ```
 
-   Show the `Raw` vs. `Leveled` ranking and any `Outlier (> +-25%)` rate alerts, then ask the Engineer which bidder (or split award) to lock into `tender_graph.db` for `dry-cost-builder`.
+   Exit `3` returns a `NEEDS_ENGINEER` envelope with one `ask_now` question (for example the FX rate of one bidder, or what a text entry such as "Incl." means for one line). Ask it, record the answer as a Fact and re-run. Never pick a strategy, rate or loading on the Engineer's behalf.
+
+4. **Winner selection for the Dry Cost handoff:** show the `Raw` vs. `Leveled` ranking, the exact-compare flags (quantity changes, arithmetic differences, unit differences, plugged lines) and the `Provenance` sheet, then ask the Engineer which bidder (or split award) to lock into `tender_graph.db` for `dry-cost-builder`.
 
 ## Gotchas
 

@@ -472,7 +472,7 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     recalc = recalculate_and_verify_xlsx(out_xlsx)
     res_lo = recalc_cell_values(out_xlsx, {k: ("PQS_Tender_Evaluation", k) for k in expected_cells})
     if res_lo["engine"] != "libreoffice_headless":
-        recon = {"status": "not_verified", "engine": res_lo["engine"], "checked": 0, "mismatches": []}
+        recon = {"status": "NOT_VERIFIED", "engine": res_lo["engine"], "checked": 0, "mismatches": []}
     else:
         mism = []
         for ref, exp in expected_cells.items():

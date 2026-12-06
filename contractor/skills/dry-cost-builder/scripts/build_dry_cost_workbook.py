@@ -5,12 +5,15 @@
 #     "openpyxl>=3.1.2",
 # ]
 # ///
-"""First-Principles Rate Build-Up (M+L+P+S) & Master Dry Cost Workbook Builder.
+"""First-principles rate build-up (M+L+P+S) and Master Dry Cost Workbook builder.
 
-Enforces:
-1. Zero-Blank Gate: refuses to finalize if any BOQ line lacks a confirmed rate/card/PS.
-2. Live cross-sheet Excel formulas ('Rate_Analysis_Cards' -> 'Dry_Cost_BOQ' -> 'Executive_Cost_Summary').
-3. Pareto 80/20 top cost-driver ranking & pricing assumptions register linked to open RFIs.
+Every input that changes a dry rate is a Fact (a document citation or an Engineer confirmation, `qs_eitl.py`):
+material net rate, wastage %, labour (direct rate, or gang daily cost and gang daily output), plant, specific
+items, subcontract rates, provisional sum amounts and plug rates, and each line's quantity and unit. A component
+may be given as a Fact itself, or as a bare value inside a line that carries a valid `rate_card_source` (the
+rate card or quotation it was read from). A blank component is asked about, never carried as 0. Rates are exact
+(no rounding is applied to a cost build-up). The Pareto cut-off is applied only when it is a stated Fact;
+otherwise the full ranking is reported.
 """
 
 from __future__ import annotations
@@ -18,16 +21,16 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import openpyxl
-from openpyxl.styles import Alignment
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+from qs_eitl import FactBook, NeedsEngineer, Question, _source_problem, emit_needs_engineer  # noqa: E402
 from qs_excel_engine import (  # noqa: E402
     FILL_ALERT,
     FILL_BEST,
@@ -43,8 +46,98 @@ from qs_excel_engine import (  # noqa: E402
     auto_fit_columns,
     recalculate_and_verify_xlsx,
     to_decimal,
+    write_provenance_sheet,
 )
 from qs_graph_db import TenderGraphDB  # noqa: E402
+
+ROUTES = ("SUBCONTRACT", "FIRST_PRINCIPLES", "PROVISIONAL_SUM", "BUDGETARY_PLUG")
+
+
+def _component(item: dict[str, Any], key: str, fb: FactBook, why: str, en: str, ar: str) -> Decimal | None:
+    """A rate component as a Fact, or a bare value covered by the line's own `rate_card_source`."""
+    mid = str(item.get("master_boq_id"))
+    field = f"boq_cost_items[{mid}].{key}"
+    q = Question(field, why, en, ar, [])
+    raw = item.get(key)
+    if isinstance(raw, dict) and "value" in raw:
+        val = FactBook({key: raw}).get(key, q, kind="decimal", minimum=Decimal("0"))
+        if val is None:
+            fb._miss(q, "is not a sourced non-negative number", None)  # noqa: SLF001
+            return None
+        fb.used.append({"field": field, "value": str(val), "source": raw["source"]})
+        return val
+    card = item.get("rate_card_source")
+    if raw is None:
+        fb._miss(q, "is blank (an explicit 0 must be confirmed too)", None)  # noqa: SLF001
+        return None
+    if _source_problem(card) is not None:
+        fb._miss(q, "was given as a bare value and the line has no valid rate_card_source", None)  # noqa: SLF001
+        return None
+    d = to_decimal(raw)
+    if d is None or d < 0:
+        fb._miss(q, f"is not a non-negative number ({raw!r})", None)  # noqa: SLF001
+        return None
+    fb.used.append({"field": field, "value": str(d), "source": card})
+    return d
+
+
+def _price_items(items: list[dict[str, Any]], fb: FactBook) -> list[dict[str, Any]]:
+    priced: list[dict[str, Any]] = []
+    for item in items:
+        mid = str(item.get("master_boq_id") or "")
+        route = item.get("cost_route")
+        if route not in ROUTES:
+            fb._miss(Question(f"boq_cost_items[{mid}].cost_route", "Decides how the line is priced.",  # noqa: SLF001
+                              f"How is line {mid} priced?", f"كيف يُسعّر البند {mid}؟",
+                              [{"value": r} for r in ROUTES]), f"must be one of {list(ROUTES)} ({route!r})", None)
+            continue
+        qty = to_decimal(item.get("quantity"))
+        if qty is None:
+            fb._miss(Question(f"boq_cost_items[{mid}].quantity", "A line's cost is quantity x rate.",  # noqa: SLF001
+                              f"What is the BOQ quantity of line {mid}?", f"ما كمية البند {mid} في المقايسة؟"),
+                     "is blank", None)
+        if not str(item.get("unit") or "").strip():
+            fb._miss(Question(f"boq_cost_items[{mid}].unit", "The rate is per this unit.",  # noqa: SLF001
+                              f"What is the BOQ unit of line {mid}?", f"ما وحدة البند {mid} في المقايسة؟"), "is blank", None)
+        comp: dict[str, Decimal | None] = {}
+        if route == "FIRST_PRINCIPLES":
+            comp["material_net"] = _component(item, "material_net", fb, "Material cost per BOQ unit before waste.",
+                                              f"What net material rate applies to {mid} (cite the supplier quote)?",
+                                              f"ما سعر المواد الصافي للبند {mid} (اذكر عرض المورد)؟")
+            comp["wastage_pct"] = _component(item, "wastage_pct", fb, "Waste added to material.",
+                                             f"What wastage % applies to {mid}?", f"ما نسبة الهالك للبند {mid}؟")
+            if item.get("gang_daily_cost") is not None or item.get("gang_daily_output") is not None:
+                g_cost = _component(item, "gang_daily_cost", fb, "Gang cost per day.",
+                                    f"What is the daily cost of the gang for {mid}?", f"ما التكلفة اليومية للفرقة للبند {mid}؟")
+                g_out = _component(item, "gang_daily_output", fb, "Gang output per day in BOQ units.",
+                                   f"What output per day (BOQ units) does the gang achieve on {mid}?",
+                                   f"ما الإنتاجية اليومية للفرقة (بوحدة المقايسة) للبند {mid}؟")
+                if g_out is not None and g_out == 0:
+                    fb._miss(Question(f"boq_cost_items[{mid}].gang_daily_output", "Output per day divides the gang cost.",  # noqa: SLF001
+                                      f"Gang output for {mid} is 0; what is the real daily output?",
+                                      f"إنتاجية الفرقة للبند {mid} صفر؛ ما الإنتاجية الفعلية؟"), "must be > 0", None)
+                    g_out = None
+                comp["labour"] = None if g_cost is None or g_out is None else g_cost / g_out
+            else:
+                comp["labour"] = _component(item, "labor_unit_rate", fb, "Labour cost per BOQ unit.",
+                                            f"What labour rate per unit (or gang cost and output) applies to {mid}?",
+                                            f"ما تكلفة العمالة للوحدة (أو تكلفة وإنتاجية الفرقة) للبند {mid}؟")
+            comp["plant"] = _component(item, "plant_unit_rate", fb, "Plant cost per BOQ unit.",
+                                       f"What plant rate per unit applies to {mid}? (0 must be confirmed)",
+                                       f"ما تكلفة المعدات للوحدة للبند {mid}؟ (الصفر يحتاج تأكيداً)")
+            comp["specific"] = _component(item, "specific_other_rate", fb, "Testing / specific items per BOQ unit.",
+                                          f"What specific / testing rate per unit applies to {mid}? (0 must be confirmed)",
+                                          f"ما تكلفة الاختبارات / البنود الخاصة للوحدة للبند {mid}؟ (الصفر يحتاج تأكيداً)")
+            rate = None
+            if all(v is not None for v in comp.values()):
+                rate = comp["material_net"] * (1 + comp["wastage_pct"] / 100) + comp["labour"] + comp["plant"] + comp["specific"]
+        else:
+            key = {"SUBCONTRACT": "unit_rate", "PROVISIONAL_SUM": "unit_rate", "BUDGETARY_PLUG": "unit_rate"}[route]
+            rate = _component(item, key, fb, f"{route} rate per BOQ unit.",
+                              f"What {route.lower().replace('_', ' ')} rate applies to {mid} (cite the leveled bid / tender)?",
+                              f"ما السعر ({route}) للبند {mid} (اذكر المصدر)؟")
+        priced.append({"item": item, "mid": mid, "route": route, "qty": qty, "rate": rate, "comp": comp})
+    return priced
 
 
 def build_dry_cost(
@@ -54,21 +147,15 @@ def build_dry_cost(
     items: list[dict[str, Any]] = cfg.get("boq_cost_items") or []
     assumptions: list[dict[str, Any]] = cfg.get("pricing_assumptions") or []
     if not items:
-        print("[FAIL] No BOQ cost items provided.", file=sys.stderr)
-        sys.exit(2)
-
-    # Zero-Blank Gate
-    unpriced = [
-        i["master_boq_id"]
-        for i in items
-        if i.get("cost_route") not in ("SUBCONTRACT", "FIRST_PRINCIPLES", "PROVISIONAL_SUM", "BUDGETARY_PLUG")
-    ]
-    if unpriced:
-        print(
-            f"[FAIL] Zero-Blank Gate Blocked: {len(unpriced)} BOQ items have no confirmed cost route: {unpriced[:10]}",
-            file=sys.stderr,
-        )
-        sys.exit(3)
+        raise ValueError("[DATA] No BOQ cost items provided.")
+    fb = FactBook(cfg)
+    pareto_cut = None
+    if cfg.get("pareto_cutoff_pct") is not None:
+        pareto_cut = fb.get("pareto_cutoff_pct", Question(
+            "pareto_cutoff_pct", "Where the cost-driver list is cut.", "At what cumulative % is the Pareto list cut?",
+            "عند أي نسبة تراكمية تُقطع قائمة باريتو؟", []), kind="percent")
+    priced = _price_items(items, fb)
+    fb.require_complete()
 
     wb = openpyxl.Workbook()
     ws_sum = wb.active
@@ -98,35 +185,22 @@ def build_dry_cost(
     card_row_map: dict[str, int] = {}
     computed_item_totals: list[dict[str, Any]] = []
 
-    for item in items:
-        if item["cost_route"] != "FIRST_PRINCIPLES":
+    for pr in priced:
+        if pr["route"] != "FIRST_PRINCIPLES":
             continue
+        item, comp = pr["item"], pr["comp"]
         r = ws_cards.max_row + 1
-        card_row_map[item["master_boq_id"]] = r
-        mat_net = float(to_decimal(item.get("material_net", 0)) or Decimal("0"))
-        waste_pct = float(to_decimal(item.get("wastage_pct", 0)) or Decimal("0")) / 100.0
-
-        # Labor: either direct labor_unit_rate OR gang_daily_cost / gang_daily_output
-        if item.get("gang_daily_cost") and item.get("gang_daily_output"):
-            g_cost = Decimal(str(item["gang_daily_cost"]))
-            g_out = Decimal(str(item["gang_daily_output"]))
-            labor_val = float((g_cost / g_out).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-        else:
-            labor_val = float(to_decimal(item.get("labor_unit_rate", 0)) or Decimal("0"))
-
-        plant_val = float(to_decimal(item.get("plant_unit_rate", 0)) or Decimal("0"))
-        spec_val = float(to_decimal(item.get("specific_other_rate", 0)) or Decimal("0"))
-
+        card_row_map[pr["mid"]] = r
         ws_cards.append(
             [
-                item["master_boq_id"],
+                pr["mid"],
                 item.get("item_code", ""),
-                mat_net,
-                waste_pct,
+                float(comp["material_net"]),
+                float(comp["wastage_pct"] / 100),
                 f"=C{r}*(1+D{r})",
-                labor_val,
-                plant_val,
-                spec_val,
+                float(comp["labour"]),
+                float(comp["plant"]),
+                float(comp["specific"]),
                 f"=SUM(E{r}:H{r})",
             ]
         )
@@ -169,49 +243,22 @@ def build_dry_cost(
         "BUDGETARY_PLUG": Decimal("0"),
     }
 
-    for idx, item in enumerate(items, start=2):
-        mid = item["master_boq_id"]
-        route = item["cost_route"]
-        qty_dec = to_decimal(item.get("quantity", 1)) or Decimal("1")
-
+    for idx, pr in enumerate(priced, start=2):
+        item, mid, route, qty_dec, py_rate = pr["item"], pr["mid"], pr["route"], pr["qty"], pr["rate"]
         if route == "FIRST_PRINCIPLES":
-            cr = card_row_map[mid]
-            rate_cell_val: Any = f"=Rate_Analysis_Cards!I{cr}"
+            rate_cell_val: Any = f"=Rate_Analysis_Cards!I{card_row_map[mid]}"
             rate_font = FONT_LINK
-            mat_g = (to_decimal(item.get("material_net", 0)) or Decimal("0")) * (
-                Decimal("1") + (to_decimal(item.get("wastage_pct", 0)) or Decimal("0")) / Decimal("100")
-            )
-            if item.get("gang_daily_cost") and item.get("gang_daily_output"):
-                lab_d = Decimal(str(item["gang_daily_cost"])) / Decimal(str(item["gang_daily_output"]))
-            else:
-                lab_d = to_decimal(item.get("labor_unit_rate", 0)) or Decimal("0")
-            plt_d = to_decimal(item.get("plant_unit_rate", 0)) or Decimal("0")
-            spc_d = to_decimal(item.get("specific_other_rate", 0)) or Decimal("0")
-            py_rate = (mat_g + lab_d + plt_d + spc_d).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         else:
-            raw_ur = item.get("unit_rate")
-            if raw_ur is None:
-                raw_ur = item.get("subcontract_unit_rate") if route == "SUBCONTRACT" else item.get("provisional_sum_amount")
-            if raw_ur is None or (to_decimal(raw_ur) or Decimal("0")) <= Decimal("0"):
-                print(
-                    f"[FAIL] Zero-Blank Gate Blocked: item {mid} ({route}) missing positive unit_rate / subcontract_unit_rate.",
-                    file=sys.stderr,
-                )
-                sys.exit(3)
-            py_rate = (to_decimal(raw_ur) or Decimal("0")).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP
-            )
             rate_cell_val = float(py_rate)
             rate_font = FONT_INPUT
-
-        py_tot = (qty_dec * py_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        py_tot = qty_dec * py_rate
         grand_dec += py_tot
         route_totals[route] += py_tot
         computed_item_totals.append(
             {
                 "master_boq_id": mid,
                 "item_code": item.get("item_code", ""),
-                "description": item["description"],
+                "description": item.get("description", ""),
                 "cost_route": route,
                 "unit_rate": str(py_rate),
                 "total_dry_cost": str(py_tot),
@@ -221,11 +268,11 @@ def build_dry_cost(
         ws_boq.append(
             [
                 mid,
-                item.get("discipline", "General"),
+                item.get("discipline", ""),
                 item.get("item_code", ""),
-                item["description"],
+                item.get("description", ""),
                 route,
-                item.get("unit", "LS"),
+                item["unit"],
                 float(qty_dec),
                 rate_cell_val,
                 f"=G{idx}*H{idx}",
@@ -275,7 +322,7 @@ def build_dry_cost(
     ws_sum.cell(6, 2).number_format = "#,##0.00"
     ws_sum.cell(6, 3).number_format = "0.0%"
 
-    # 4. Populate Pareto_Top_Items (Top items cumulative >= 80% of Dry Cost)
+    # 4. Pareto ranking: the full list, cut only at a stated cut-off Fact.
     ws_pareto.append(["Rank", "Master_BOQ_ID", "Description", "Cost Route", "Total Dry Cost", "Cumulative %"])
     for c in range(1, 7):
         ws_pareto.cell(1, c).font = FONT_HEADER
@@ -286,12 +333,12 @@ def build_dry_cost(
     for rk, it in enumerate(sorted_items, start=1):
         val_d = Decimal(it["total_dry_cost"])
         cum += val_d
-        share = float(cum / grand_dec) if grand_dec > 0 else 0.0
-        ws_pareto.append([rk, it["master_boq_id"], it["description"], it["cost_route"], float(val_d), share])
+        share = cum / grand_dec if grand_dec > 0 else Decimal("0")
+        ws_pareto.append([rk, it["master_boq_id"], it["description"], it["cost_route"], float(val_d), float(share)])
         ws_pareto.cell(rk + 1, 5).number_format = "#,##0.00"
         ws_pareto.cell(rk + 1, 6).number_format = "0.0%"
         pareto_count += 1
-        if share >= 0.80:
+        if pareto_cut is not None and share * 100 >= pareto_cut:
             break
 
     # 5. Populate Pricing_Assumptions
@@ -300,10 +347,12 @@ def build_dry_cost(
         ws_assump.cell(1, c).font = FONT_HEADER
         ws_assump.cell(1, c).fill = FILL_NAVY
     for a_i, assump in enumerate(assumptions, start=1):
-        ws_assump.append([f"QUAL-{a_i:02d}", assump.get("linked_ref", "General"), assump.get("statement", "")])
+        ws_assump.append([f"QUAL-{a_i:02d}", assump.get("linked_ref", ""), assump.get("statement", "")])
 
     for sheet in (ws_sum, ws_pareto, ws_boq, ws_cards, ws_assump):
         auto_fit_columns(sheet)
+        sheet.freeze_panes = "A2"
+    write_provenance_sheet(wb, fb.ledger())
     out_xlsx.parent.mkdir(parents=True, exist_ok=True)
     wb.save(str(out_xlsx))
 
@@ -329,8 +378,10 @@ def build_dry_cost(
         "dry_cost_workbook": str(out_xlsx),
         "grand_total_dry_cost": str(grand_dec),
         "route_breakdown": {k: str(v) for k, v in route_totals.items()},
-        "pareto_80pct_drivers_count": pareto_count,
+        "pareto_cutoff_pct": None if pareto_cut is None else str(pareto_cut),
+        "pareto_drivers_count": pareto_count,
         "formula_verification": recalc,
+        "fact_ledger": fb.ledger(),
     }
 
 
@@ -339,9 +390,15 @@ def main() -> None:
     parser.add_argument("--input-json", required=True, help="JSON confirmed dry cost build-up data")
     parser.add_argument("--out", required=True, help="Output Master_Dry_Cost_Workbook.xlsx")
     parser.add_argument("--db", help="Optional path to tender_graph.db")
+    parser.add_argument("--language", choices=["en", "ar"], help="Engineer's language for the NEEDS_ENGINEER envelope")
     args = parser.parse_args()
-
-    res = build_dry_cost(Path(args.input_json), Path(args.out), Path(args.db) if args.db else None)
+    try:
+        res = build_dry_cost(Path(args.input_json), Path(args.out), Path(args.db) if args.db else None)
+    except NeedsEngineer as err:
+        emit_needs_engineer(err, language=args.language)
+    except ValueError as err:
+        print(f"[FAIL] {err}", file=sys.stderr)
+        sys.exit(2)
     print(json.dumps(res, ensure_ascii=False, indent=2))
 
 

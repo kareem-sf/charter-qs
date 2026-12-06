@@ -232,7 +232,7 @@ def reconcile_formulas(xlsx_path: Path, expected: dict[str, Decimal], cells: dic
     """Prove the live Excel formulas recompute to exactly the Decimal engine's figures (tolerance 0 at the minor unit)."""
     res = recalc_cell_values(xlsx_path, cells)
     if res["engine"] != "libreoffice_headless":
-        return {"status": "not_verified", "engine": res["engine"], "checked": 0, "mismatches": []}
+        return {"status": "NOT_VERIFIED", "engine": res["engine"], "checked": 0, "mismatches": []}
     mismatches = []
     for label, exp in expected.items():
         got = res["values"].get(label)

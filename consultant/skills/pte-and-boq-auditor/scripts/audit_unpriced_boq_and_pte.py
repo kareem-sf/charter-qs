@@ -32,7 +32,14 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_contract_ledger import FactBook, ask, check_source, gap, run_engine  # noqa: E402
-from qs_excel_engine import materialize_openxml_workbook, parse_boq_with_schema, recalculate_and_verify_xlsx, to_decimal  # noqa: E402
+from qs_excel_engine import materialize_openxml_workbook, parse_boq_with_schema, recalculate_and_verify_xlsx  # noqa: E402
+from qs_excel_engine import to_decimal as _to_decimal_config  # noqa: E402
+
+
+def to_decimal(val):  # noqa: F811
+    """Cell value from an external workbook. Numeric cells are exact; a number typed as text is parsed only when its
+    decimal mark is unambiguous ("auto"): '1.250' or '1,250' returns None and is reported, never read as 1.25 or 1250."""
+    return _to_decimal_config(val, None, "auto")
 
 ACTIONS = ("keep", "remove")
 

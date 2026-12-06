@@ -37,7 +37,13 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from qs_excel_engine import to_decimal
+from qs_excel_engine import to_decimal as _to_decimal_config
+
+
+def to_decimal(val):  # noqa: F811
+    """Cell value from an external workbook. Numeric cells are exact; a number typed as text is parsed only when its
+    decimal mark is unambiguous ("auto"): '1.250' or '1,250' returns None and is reported, never read as 1.25 or 1250."""
+    return _to_decimal_config(val, None, "auto")
 
 ROW_KINDS = (
     "MEASURED",

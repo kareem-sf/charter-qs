@@ -92,7 +92,7 @@ def _ter_cfg(rounding: str) -> dict:
     }
 
 
-def test_ter_percentage_fixed_items_rounding_conventions_and_median_reference(tmp_path: Path) -> None:
+def test_ter_percentage_fixed_items_rounding_conventions_and_median_reference(tmp_path: Path, recalc_status: str) -> None:
     res = _run(TER, _ter_cfg("total_only"), tmp_path, "ter_total")
     tot = {r["contractor"]: r["corrected_net_total"] for r in res["rankings"]}
     # X: 3.015 + 16.331 = 19.346; MOB 10% = 1.9346; + 1000 fixed -> 1021.2806 -> 1021.28 (rounded once)
@@ -111,7 +111,7 @@ def test_ter_percentage_fixed_items_rounding_conventions_and_median_reference(tm
     z = {r["contractor"]: r for r in res["rankings"]}["Z"]
     assert z["unbalanced_items"][0]["reference_rate"] == "1.0025"
     assert {p["field"] for p in res["provenance"]} >= {"extension_rounding", "unbalanced_rate_ratio_limit", "early_stage_item_ids"}
-    assert res["formula_reconciliation"]["status"] in ("ok", "not_verified")
+    assert res["formula_reconciliation"]["status"] == recalc_status
 
 
 def test_ter_not_applied_thresholds_are_reported_as_not_tested_never_as_balanced(tmp_path: Path) -> None:
@@ -185,14 +185,14 @@ def _ipc_cfg(**over: Any) -> dict:
     return cfg
 
 
-def test_ipc_incremental_retention_cap_release_advance_and_negative_certificate(tmp_path: Path) -> None:
+def test_ipc_incremental_retention_cap_release_advance_and_negative_certificate(tmp_path: Path, recalc_status: str) -> None:
     res = _run(IPC, _ipc_cfg(), tmp_path, "ipc_cap")
     # raw 4000 + 10% x (60000 - 40000) = 6000, capped at 5% x 100000 = 5000; F 55000; due 55000 - 36000
     assert res["retention"]["held_to_date"] == "5000.00"
     assert res["amount_due"] == "19000.00"
     assert res["balance_to_finish_incl_retention"] == "45000.00"
     assert "RETENTION_LIMIT_REACHED" in _types(res)
-    assert res["formula_reconciliation"]["status"] in ("ok", "not_verified")
+    assert res["formula_reconciliation"]["status"] == recalc_status
     assert any(p["field"] == "retention.rate_pct" and p["source"] == DOC for p in res["provenance"])
     assert "Provenance" in openpyxl.load_workbook(tmp_path / "ipc_cap.xlsx").sheetnames
 
@@ -250,7 +250,7 @@ def _fa_cfg() -> dict:
     }
 
 
-def test_final_account_values_every_method_and_reconciles(tmp_path: Path) -> None:
+def test_final_account_values_every_method_and_reconciles(tmp_path: Path, recalc_status: str) -> None:
     res = _run(FA, _fa_cfg(), tmp_path, "fa")
     vals = {v["id"]: v["value"] for v in res["variations"]}
     # 30.015 -> 30.02; 4 x 11.25; 2 x 50; 230 + 110; -(5 x 20)
@@ -266,7 +266,7 @@ def test_final_account_values_every_method_and_reconciles(tmp_path: Path) -> Non
     for flag in ("STAR_RATE_BUILD_UP_MISMATCH", "DAYWORK_SHEET_NOT_REFERENCED", "CLAIMED_VS_VALUED", "VARIATION_WITHOUT_INSTRUCTION",
                  "CONTRACTOR_FINAL_ACCOUNT_DIFFERS"):
         assert flag in t, flag
-    assert res["formula_reconciliation"]["status"] in ("ok", "not_verified")
+    assert res["formula_reconciliation"]["status"] == recalc_status
     wb = openpyxl.load_workbook(tmp_path / "fa.xlsx")
     assert str(wb["Final_Account_Summary"]["C7"].value).startswith("=SUM(")
 
@@ -322,7 +322,7 @@ def _ccb_cfg() -> dict:
     }
 
 
-def test_change_control_board_authority_split_contingency_and_growth(tmp_path: Path) -> None:
+def test_change_control_board_authority_split_contingency_and_growth(tmp_path: Path, recalc_status: str) -> None:
     res = _run(CCB, _ccb_cfg(), tmp_path, "ccb")
     assert res["approved_changes"] == "51000.00" and res["revised_contract_sum"] == "1051000.00"
     assert res["contingency"] == "50000.00" and res["contingency_remaining"] == "-1000.00"
@@ -335,7 +335,7 @@ def test_change_control_board_authority_split_contingency_and_growth(tmp_path: P
     t = _types(res)
     for flag in ("POSSIBLE_SPLIT_CHANGE", "CONTINGENCY_EXHAUSTED", "PENDING_WOULD_BREACH_GROWTH_LIMIT", "QUOTE_ABOVE_VALUATION"):
         assert flag in t, flag
-    assert res["formula_reconciliation"]["status"] in ("ok", "not_verified")
+    assert res["formula_reconciliation"]["status"] == recalc_status
     dup = _ccb_cfg()
     dup["change_requests"].append(L(id="C1", status="PENDING", pqs_valued_amount="1", time_impact_days=0))
     assert _run(CCB, dup, tmp_path, "ccb_dup", expect=3)["ask_now"]["field"] == "C1.id"
@@ -369,7 +369,7 @@ def _ledger_cfg() -> dict:
     }
 
 
-def test_payment_ledger_arithmetic_chain_retention_payments_and_draws(tmp_path: Path) -> None:
+def test_payment_ledger_arithmetic_chain_retention_payments_and_draws(tmp_path: Path, recalc_status: str) -> None:
     cfg = _ledger_cfg()
     res = _run(LEDGER, cfg, tmp_path, "ledger")
     t = _types(res)
@@ -382,7 +382,7 @@ def test_payment_ledger_arithmetic_chain_retention_payments_and_draws(tmp_path: 
     assert res["sum_certified_in_ledger"] == "1075.00" and res["total_paid"] == "525.01" and res["certified_unpaid"] == "549.99"
     assert res["net_cumulative_certified"] == "1090.00" and res["balance_to_finish_incl_retention"] == "10.00"
     assert res["total_drawn"] == "1090.00"
-    assert res["formula_reconciliation"]["status"] in ("ok", "not_verified")
+    assert res["formula_reconciliation"]["status"] == recalc_status
 
     broken = {k: v for k, v in cfg.items() if k not in ("payments", "funding")}
     broken["retention_policy"] = {"limit": {"type": F("none")}}

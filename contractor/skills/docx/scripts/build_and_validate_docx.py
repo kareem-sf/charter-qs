@@ -24,10 +24,16 @@ from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
 
+HOUSE_PRIMARY = RGBColor(0x0E, 0x1B, 0x2C)  # brand/OUTPUTS.md primary_hex 0E1B2C (presentation only)
+
+
 def append_tracked_change_paragraph(
-    doc: Any, prefix_text: str, deleted_text: str, inserted_text: str, author: str = "CharterQS Commercial Team"
+    doc: Any, prefix_text: str, deleted_text: str, inserted_text: str, author: str, change_id: int
 ) -> None:
-    """Insert genuine OOXML <w:del> and <w:ins> tracked changes for contract qualification review."""
+    """Insert genuine OOXML <w:del> and <w:ins> tracked changes for contract qualification review.
+
+    `change_id` must be unique in the document: the deletion takes `change_id`, the insertion `change_id + 1`.
+    """
     p = doc.add_paragraph()
     if prefix_text:
         p.add_run(prefix_text + " ")
@@ -35,7 +41,7 @@ def append_tracked_change_paragraph(
 
     if deleted_text:
         w_del = OxmlElement("w:del")
-        w_del.set(qn("w:id"), "101")
+        w_del.set(qn("w:id"), str(change_id))
         w_del.set(qn("w:author"), author)
         w_del.set(qn("w:date"), ts)
         r_del = OxmlElement("w:r")
@@ -48,7 +54,7 @@ def append_tracked_change_paragraph(
 
     if inserted_text:
         w_ins = OxmlElement("w:ins")
-        w_ins.set(qn("w:id"), "102")
+        w_ins.set(qn("w:id"), str(change_id + 1))
         w_ins.set(qn("w:author"), author)
         w_ins.set(qn("w:date"), ts)
         r_ins = OxmlElement("w:r")
@@ -67,6 +73,7 @@ def validate_docx_ooxml(docx_path: Path) -> dict[str, Any]:
     issues: list[str] = []
     tracked_ins = 0
     tracked_del = 0
+    change_ids: list[str] = []
     with zipfile.ZipFile(docx_path, "r") as zf:
         names = set(zf.namelist())
         for req in ("[Content_Types].xml", "word/document.xml", "_rels/.rels"):
@@ -82,8 +89,14 @@ def validate_docx_ooxml(docx_path: Path) -> dict[str, Any]:
                                 tracked_ins += 1
                             elif el.tag.endswith("}del"):
                                 tracked_del += 1
+                            else:
+                                continue
+                            change_ids.append(el.get(qn("w:id"), ""))
                 except ET.ParseError as exc:
                     issues.append(f"Malformed XML in {name}: {exc}")
+    dup = sorted({i for i in change_ids if change_ids.count(i) > 1})
+    if dup:
+        issues.append(f"Duplicate tracked-change w:id values {dup}: Word repairs or rejects the revisions")
     return {
         "status": "ok" if not issues else "invalid_ooxml",
         "file": str(docx_path),
@@ -95,10 +108,17 @@ def validate_docx_ooxml(docx_path: Path) -> dict[str, Any]:
 
 def build_from_json(spec_json: Path, out_docx: Path) -> dict[str, Any]:
     spec = json.loads(spec_json.read_text(encoding="utf-8-sig"))
+    has_redlines = any(sec.get("redlines") for sec in spec.get("sections") or [])
+    missing = [k for k in ("title",) + (("author",) if has_redlines else ()) if not str(spec.get(k) or "").strip()]
+    if missing:
+        # The document title and the tracked-change author (the company proposing the change) are never invented.
+        return {"status": "needs_engineer", "missing": missing,
+                "detail": "Ask the Engineer for: " + ", ".join(missing)}
     doc = docx.Document()
-    title = doc.add_heading(spec.get("title", "Tender Commercial Document"), level=0)
+    title = doc.add_heading(spec["title"], level=0)
     if title.runs:
-        title.runs[0].font.color.rgb = RGBColor(0x1B, 0x36, 0x5D)
+        title.runs[0].font.color.rgb = HOUSE_PRIMARY
+    change_id = 100
 
     if spec.get("subtitle"):
         sub = doc.add_paragraph(spec["subtitle"])
@@ -110,6 +130,8 @@ def build_from_json(spec_json: Path, out_docx: Path) -> dict[str, Any]:
             doc.add_paragraph(para)
         if sec.get("table"):
             rows = sec["table"]
+            if not rows or not rows[0] or any(len(r) != len(rows[0]) for r in rows):
+                return {"status": "invalid_spec", "detail": f"Table in section {sec['heading']!r} must be rectangular"}
             tbl = doc.add_table(rows=len(rows), cols=len(rows[0]))
             tbl.style = "Table Grid"
             for r_i, r_vals in enumerate(rows):
@@ -121,8 +143,10 @@ def build_from_json(spec_json: Path, out_docx: Path) -> dict[str, Any]:
                 prefix_text=red.get("clause_ref", ""),
                 deleted_text=red.get("original_text", ""),
                 inserted_text=red.get("proposed_text", ""),
-                author=spec.get("author", "CharterQS Commercial Team"),
+                author=spec["author"],
+                change_id=change_id,
             )
+            change_id += 2
 
     out_docx.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(out_docx))

@@ -93,7 +93,7 @@ def test_award_gate_decisions_thresholds_and_fail_closed(tmp_path: Path) -> None
         assert env["ask_now"]["field"] == k
 
 
-def test_capex_drawdown_reconciles_to_the_cent_and_rejects_bad_percentages(tmp_path: Path) -> None:
+def test_capex_drawdown_reconciles_to_the_cent_and_rejects_bad_percentages(tmp_path: Path, recalc_status: str) -> None:
     cfg = {
         "rounding": MONEY,
         "construction_months": F(7),
@@ -116,7 +116,7 @@ def test_capex_drawdown_reconciles_to_the_cent_and_rejects_bad_percentages(tmp_p
     assert res["base_capex"] == "1250000.01"
     assert res["contingency_reserve"] == "62500.00"  # 62,500.0005 -> 62,500.00
     assert res["total_approved_capex"] == "1312500.01"
-    assert res["formula_verification"]["status"] in ("ok", "not_verified")
+    assert res["formula_verification"]["status"] == recalc_status
 
     wb = openpyxl.load_workbook(out, data_only=False)
     assert Decimal(str(wb["Employer_CapEx_Summary"]["D2"].value)) == Decimal("1000000.01")
@@ -138,7 +138,7 @@ NRM = "consultant/skills/cost-plan-nrm/scripts/build_elemental_cost_plan.py"
 EVAL = "consultant/skills/tender-evaluation-report/scripts/evaluate_contractor_tenders.py"
 
 
-def test_nrm_cost_plan_cascading_markups(tmp_path: Path) -> None:
+def test_nrm_cost_plan_cascading_markups(tmp_path: Path, recalc_status: str) -> None:
     cfg = {
         "rounding": MONEY,
         "gifa_m2": F("1000"),
@@ -160,7 +160,7 @@ def test_nrm_cost_plan_cascading_markups(tmp_path: Path) -> None:
     assert res["base_works_total"] == "170602.63"
     assert res["total_cost_limit"] == "202957.41"
     assert Decimal(res["cost_per_m2_gifa"]) == Decimal("202.95741")  # exact; the rate is not display-rounded
-    assert res["formula_verification"]["status"] in ("ok", "not_verified")
+    assert res["formula_verification"]["status"] == recalc_status
     # Percentages are embedded in formulas as exact decimal text, not binary floats.
     formulas = [c.value for ws in openpyxl.load_workbook(out).worksheets for row in ws.iter_rows() for c in row
                 if isinstance(c.value, str) and c.value.startswith("=")]
@@ -170,7 +170,7 @@ def test_nrm_cost_plan_cascading_markups(tmp_path: Path) -> None:
                "--out", str(tmp_path / "x.xlsx")], 3)
 
 
-def test_tender_evaluation_never_ranks_an_incomplete_bid_as_lowest(tmp_path: Path) -> None:
+def test_tender_evaluation_never_ranks_an_incomplete_bid_as_lowest(tmp_path: Path, recalc_status: str) -> None:
     na = F("not_applied", ENG)
     cfg = {
         "rounding": MONEY,
@@ -201,7 +201,7 @@ def test_tender_evaluation_never_ranks_an_incomplete_bid_as_lowest(tmp_path: Pat
     assert by_name["Gap_Co"]["priced_completeness"] == "INCOMPLETE_UNPRICED_ITEMS"
     assert by_name["Gap_Co"]["missing_unpriced_items"] == ["I2"]
     assert res["rankings"][0]["contractor"] == "Complete_Co"
-    assert res["formula_verification"]["status"] in ("ok", "not_verified")
+    assert res["formula_verification"]["status"] == recalc_status
 
 
 # --------------------------------------------------------------------------------------------
@@ -299,22 +299,32 @@ LEVELER = "contractor/skills/bid-leveler/scripts/audit_and_level_bids.py"
 RFI = "contractor/skills/tender-rfi-hunter/scripts/export_rfi_logs.py"
 
 
-def test_bid_leveler_average_plug_rate_rounds_half_up_exactly(tmp_path: Path) -> None:
-    # Peers 2.67 and 2.68 average 2.675. Binary float round() gives 2.67; commercial rounding is 2.68.
+def test_bid_leveler_average_plug_rate_is_exact_and_never_rounded_by_default(tmp_path: Path) -> None:
+    # Peers 2.67 and 2.68 average exactly 2.675. No rounding rule was stated, so none is applied (binary float
+    # would give 2.67, a silent half-up 2.68: both are assumptions).
+    def fact(v, loc):
+        return {"value": v, "source": {"type": "document", "file": "quote.pdf", "locator": loc}}
+
+    def bidder(name: str, quoted: list) -> dict:
+        return {"name": name, "currency": fact("SAR", "cover"), "prices_include_vat": fact(False, "price basis"),
+                "confirmed_exclusions_loading": fact("0", "scope"), "confirmed_financing_loading": fact("0", "terms"),
+                "quote_units_match_boq": fact(True, "unit column"), "quoted_items": quoted}
+
     cfg = {
         "package_code": "WP-01",
-        "plug_rate_strategy": "AVG_PEER",
+        "base_currency": fact("SAR", "Form of Tender"),
+        "plug_rate_strategy": fact("AVG_PEER", "Engineer instruction"),
         "boq_items": [{"master_boq_id": "X1", "item_code": "01", "description": "Bolt", "unit": "nr", "quantity": 1000}],
         "bidders": [
-            {"name": "A", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "2.67"}]},
-            {"name": "B", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "2.68"}]},
-            {"name": "C", "prices_include_vat": False, "quoted_items": []},
+            bidder("A", [{"master_boq_id": "X1", "raw_rate": "2.67"}]),
+            bidder("B", [{"master_boq_id": "X1", "raw_rate": "2.68"}]),
+            bidder("C", []),
         ],
     }
     res = json.loads(_cli(LEVELER, ["--input-json", str(_json(tmp_path, "lvl.json", cfg)),
                                     "--out", str(tmp_path / "lvl.xlsx")]).stdout)
     assert res["plugged_items_log"] == [
-        {"bidder": "C", "master_boq_id": "X1", "plugged_rate": "2.68", "basis": "AVG_PEER"}
+        {"bidder": "C", "master_boq_id": "X1", "plugged_rate": "2.675", "basis": "AVG_PEER"}
     ]
 
 

@@ -21,7 +21,6 @@ import json
 import shutil
 import sys
 import tempfile
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +30,7 @@ from openpyxl.styles import Alignment
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+from qs_eitl import FactBook, NeedsEngineer, Question, _source_problem, emit_needs_engineer  # noqa: E402
 from qs_excel_engine import (  # noqa: E402
     FILL_INPUT,
     FILL_NAVY,
@@ -43,6 +43,7 @@ from qs_excel_engine import (  # noqa: E402
     GRID_BORDER,
     auto_fit_columns,
     parse_boq_with_schema,
+    write_provenance_sheet,
     recalculate_and_verify_xlsx,
     to_decimal,
 )
@@ -59,25 +60,67 @@ def generate_packages(
     raw_schema = json.loads(schema_json.read_text(encoding="utf-8-sig"))
     wb_schema = raw_schema.get("excel_schemas", {}).get(boq_xlsx.name, raw_schema)
     plan = json.loads(plan_json.read_text(encoding="utf-8-sig"))
-    # Hidden client rows are ambiguous (a consultant's internal reserve line OR real contract scope someone hid).
-    # Default stays "exclude", but never silently: every hidden actionable item is reported, a plan that references
-    # one is told why, and the Engineer can confirm `include_hidden_rows: true` to price them.
-    include_hidden = bool(plan.get("include_hidden_rows", False))
     report = parse_boq_with_schema(boq_xlsx, wb_schema, include_hidden_rows=True)
+    # Numbers in the bill that rest on an undeclared convention (currency token, decimal mark) stop the run first.
+    report.require_complete()
     hidden_actionable = {
         r.master_boq_id: r
         for r in report.rows
         if r.is_hidden_row and r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY")
     }
+    # Hidden client rows are ambiguous (a consultant's internal reserve line OR real contract scope someone hid).
+    # There is no default either way: when the bill has hidden priceable rows, whether they are scope is a Fact.
+    fb = FactBook(plan)
+    include_hidden = False
+    if hidden_actionable:
+        cited = [
+            {"value": mid, "source": {"type": "document", "file": boq_xlsx.name,
+                                      "locator": f"Sheet {r.sheet_name}, row {r.row_number} (hidden): {r.raw_description[:80]}"}}
+            for mid, r in list(hidden_actionable.items())[:10]
+        ]
+        include_hidden = fb.get("include_hidden_rows", Question(
+            "include_hidden_rows",
+            f"The client bill has {len(hidden_actionable)} hidden priceable row(s); pricing or dropping them changes scope.",
+            "Are the hidden rows of the client bill (listed) part of the tendered scope?",
+            "هل البنود المخفية في مقايسة المالك (المذكورة) جزء من نطاق العطاء؟",
+            [{"value": True, "label": "yes, price them"}, {"value": False, "label": "no, exclude them"}, *cited]),
+            kind="bool")
+    # A quantity cell holding free text ("7000 letters") is neither a quantity nor narrative by itself: the parser
+    # flags it and the row would silently drop out of every RFQ. Its treatment is one Fact per row.
+    rows_by_pos = {(r.sheet_name, r.row_number): r for r in report.rows}
+    for an in report.formula_anomalies:
+        if an.get("type") != "NON_NUMERIC_QTY_TEXT":
+            continue
+        row = rows_by_pos.get((an.get("sheet"), an.get("row")))
+        if row is None:
+            continue
+        treat = fb.get(f"non_numeric_quantity_rows.{row.master_boq_id}", Question(
+            f"non_numeric_quantity_rows.{row.master_boq_id}",
+            "The quantity cell holds text, so the line cannot go to a bidder with a quantity.",
+            f"{an.get('detail', '')} Is this line a priceable item (sent as rate-only, quantity blank, and raised as "
+            "an RFI) or narrative?",
+            f"خلية الكمية في الصف {an.get('row')} بورقة {an.get('sheet')} تحتوي نصاً. هل هذا البند قابل للتسعير "
+            "(يُرسل بسعر الوحدة فقط بدون كمية ويُرفع كاستيضاح) أم نص وصفي؟",
+            [{"value": "price_as_rate_only"}, {"value": "narrative_not_an_item"},
+             {"value": an.get("cell"), "source": {"type": "document", "file": boq_xlsx.name,
+                                                  "locator": f"Sheet {an.get('sheet')}, cell {an.get('cell')}"}}]),
+            kind="enum", choices=("price_as_rate_only", "narrative_not_an_item"))
+        if treat == "price_as_rate_only":
+            row.row_kind = "RATE_ONLY"
+            row.quantity = None
+            row.unit = str(an.get("unit") or "")
     packages_cfg: list[dict[str, Any]] = plan.get("packages") or []
-    attendance: dict[str, str] | None = plan.get("attendance_matrix")
-    if not isinstance(attendance, dict) or not attendance:
-        print(
-            "[FAIL] Zero-Hardcode Gate: `plan_json` must explicitly specify Engineer-confirmed `attendance_matrix` "
-            "(scaffolding, crane/hoisting, temporary power/water, testing, etc. in the project's language).",
-            file=sys.stderr,
-        )
-        sys.exit(3)
+    for pkg in packages_cfg:
+        if pkg.get("procurement_mode") not in PROCUREMENT_MODES:
+            print(f"[FAIL] Package {pkg.get('package_code')!r}: procurement_mode must be one of {PROCUREMENT_MODES}",
+                  file=sys.stderr)
+            sys.exit(2)
+    attendance: dict[str, str] = {}
+    if any(pkg["procurement_mode"] != "SELF_PERFORM" for pkg in packages_cfg):
+        # Who provides scaffolding, hoisting, temporary power/water, testing ... is a commercial Fact printed on
+        # every RFQ: the Engineer confirms it (or cites the tender clause). There is no default matrix.
+        attendance = _attendance_fact(fb, plan)
+    fb.require_complete()
 
     ui_labels: dict[str, str] = plan.get("rfq_labels") or {}
 
@@ -108,8 +151,8 @@ def generate_packages(
             if iid not in row_by_id:
                 if iid in hidden_actionable:
                     print(
-                        f"[FAIL] Master_BOQ_ID '{iid}' in package {pkg_code} sits on a HIDDEN client row. Ask the Engineer "
-                        "(EITL) whether hidden rows are contract scope; if yes set `include_hidden_rows: true` in the plan.",
+                        f"[FAIL] Master_BOQ_ID '{iid}' in package {pkg_code} sits on a HIDDEN client row and the "
+                        "confirmed include_hidden_rows Fact is false; correct the plan or the Fact.",
                         file=sys.stderr,
                     )
                 else:
@@ -167,7 +210,7 @@ def generate_packages(
                 )
 
         staged_master = stage_dir / "Master_Procurement_Schedule.xlsx"
-        _write_master_schedule(staged_master, packages_cfg)
+        _write_master_schedule(staged_master, packages_cfg, fb.used)
         recalc = recalculate_and_verify_xlsx(staged_master)
         staged_moves.append((staged_master, master_sched))
 
@@ -187,7 +230,7 @@ def generate_packages(
                     node_type="PACKAGE",
                     title=f"{pkg['package_code']} — {pkg['package_name']} ({pkg['procurement_mode']})",
                     body=f"Approved Vendors: {', '.join(pkg.get('approved_vendors') or [])}",
-                    discipline=pkg.get("discipline", "General"),
+                    discipline=pkg.get("discipline", ""),
                     package_code=pkg["package_code"],
                     confidence_mode="ENGINEER_CONFIRMED",
                     source_file=master_sched.name,
@@ -223,7 +266,40 @@ def generate_packages(
         "rfq_workbooks": generated_files,
         "master_procurement_schedule": str(master_sched),
         "formula_verification": recalc,
+        "fact_ledger": fb.used,
     }
+
+
+PROCUREMENT_MODES = ("SUBCONTRACT_SUPPLY_APPLY", "SUPPLY_ONLY", "SELF_PERFORM")
+
+
+def _attendance_fact(fb: FactBook, plan: dict[str, Any]) -> dict[str, str]:
+    """The attendance matrix is one table Fact: {item: allocation}, with provenance; the ledger records its size."""
+    q = Question(
+        "attendance_matrix",
+        "Every RFQ states who provides site attendances; a wrong allocation is priced twice or not at all.",
+        "Who provides each site attendance item (scaffolding, hoisting, temporary power/water, testing ...) on "
+        "these RFQs? Cite the tender clause or confirm the list.",
+        "من يوفر كل بند من بنود الخدمات المساندة في الموقع (السقالات، الرفع، الكهرباء والمياه المؤقتة، الاختبارات ...) "
+        "في طلبات التسعير هذه؟ اذكر بند العطاء أو أكد القائمة.",
+    )
+    raw = plan.get("attendance_matrix")
+    if raw is None:
+        fb._miss(q, "is not in the documents read so far and was not confirmed by the Engineer", None)
+        return {}
+    if not isinstance(raw, dict) or "value" not in raw:
+        fb._miss(q, "was given as a bare value without provenance", None)
+        return {}
+    problem = _source_problem(raw.get("source"))
+    if problem:
+        fb._miss(q, problem, None)
+        return {}
+    val = raw["value"]
+    if not isinstance(val, dict) or not val or not all(str(k).strip() and str(v).strip() for k, v in val.items()):
+        fb._miss(q, "must be a non-empty table of item -> allocation with no blank entries", None)
+        return {}
+    fb.used.append({"field": "attendance_matrix", "value": f"{len(val)} rows", "source": raw["source"]})
+    return {str(k): str(v) for k, v in val.items()}
 
 
 def _write_sanitized_rfq_workbook(
@@ -237,6 +313,7 @@ def _write_sanitized_rfq_workbook(
     ui_labels: dict[str, str],
 ) -> None:
     wb = openpyxl.Workbook()
+    wb.properties.keywords = "CharterQS generated"  # ours, so company-branding may style it (never a client file)
     ws_cov = wb.active
     ws_cov.title = "Instructions_&_Attendance"
     ws_cov.append([ui_labels.get("package_code", "Package Code"), pkg_code])
@@ -279,16 +356,16 @@ def _write_sanitized_rfq_workbook(
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
     for idx, r in enumerate(rows, start=2):
-        qty_num = float(to_decimal(r.quantity) or Decimal("0"))
+        qty_dec = to_decimal(r.quantity)
         ws.append(
             [
                 r.master_boq_id,
                 r.item_code,
                 r.full_inherited_description,
                 r.unit,
-                qty_num,
-                0.0,
-                0.0,
+                None if qty_dec is None else float(qty_dec),  # rate-only lines stay blank, never 0
+                None,  # supply and install rates are the bidder's to fill: never pre-filled with 0
+                None,
                 f"=F{idx}+G{idx}",
                 f"=E{idx}*H{idx}",
                 "",
@@ -315,7 +392,7 @@ def _write_sanitized_rfq_workbook(
     wb.save(str(rfq_path))
 
 
-def _write_master_schedule(out_path: Path, packages_cfg: list[dict[str, Any]]) -> None:
+def _write_master_schedule(out_path: Path, packages_cfg: list[dict[str, Any]], ledger: list[dict[str, Any]]) -> None:
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Procurement_Packages"
@@ -338,7 +415,10 @@ def _write_master_schedule(out_path: Path, packages_cfg: list[dict[str, Any]]) -
     tot_r = ws.max_row + 1
     ws.cell(tot_r, 3, "Total Assigned BOQ Items").font = FONT_SECTION
     ws.cell(tot_r, 4, f"=SUM(D2:D{tot_r - 1})").font = FONT_FORMULA_BOLD
+    ws.freeze_panes = "A2"
     auto_fit_columns(ws)
+    # Internal schedule only: the sanitized RFQs sent to bidders carry no Provenance sheet (zero-leak).
+    write_provenance_sheet(wb, ledger)
     wb.save(str(out_path))
 
 
@@ -349,15 +429,18 @@ def main() -> None:
     parser.add_argument("--plan-json", required=True, help="Engineer-confirmed Make-vs-Buy + Attendance JSON plan")
     parser.add_argument("--out-dir", required=True, help="Output directory for RFQ workbooks")
     parser.add_argument("--db", help="Optional path to tender_graph.db")
+    parser.add_argument("--language", choices=["en", "ar"], help="Engineer's language for the NEEDS_ENGINEER envelope")
     args = parser.parse_args()
-
-    res = generate_packages(
-        Path(args.boq),
-        Path(args.schema_json),
-        Path(args.plan_json),
-        Path(args.out_dir),
-        Path(args.db) if args.db else None,
-    )
+    try:
+        res = generate_packages(
+            Path(args.boq),
+            Path(args.schema_json),
+            Path(args.plan_json),
+            Path(args.out_dir),
+            Path(args.db) if args.db else None,
+        )
+    except NeedsEngineer as err:
+        emit_needs_engineer(err, language=args.language)
     print(json.dumps(res, ensure_ascii=False, indent=2))
 
 

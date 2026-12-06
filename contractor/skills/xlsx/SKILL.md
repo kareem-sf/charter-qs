@@ -31,7 +31,7 @@ Read `references/qs-spreadsheet-standards.md` before writing custom `openpyxl` c
    uv run --no-project scripts/recalc_and_validate_xlsx.py --xlsx "<workbook.xlsx>" --boq-audit
    ```
 
-   Inspect the JSON output and fix any `#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, unbalanced parentheses, or `MATH_MISMATCH` errors before delivering the file to the user.
+   Inspect the JSON output and fix any `#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, unbalanced parentheses, or `MATH_MISMATCH` errors before delivering the file to the user. Without LibreOffice the recalculation reports `NOT_VERIFIED` (never a silent pass): say so to the Engineer. `MATH_MISMATCH` is an exact comparison; a rounding rule for extensions is used only when the BOQ states it.
 
 ## Gotchas
 

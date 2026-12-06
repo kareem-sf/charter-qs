@@ -62,14 +62,33 @@ def _sheet_schema(sheet: str, start: int, cols: dict, sem: dict | None = None, e
 # Currency parsing
 # --------------------------------------------------------------------------------------------------------------
 def test_to_decimal_local_tender_currency_prefixes() -> None:
-    assert to_decimal("R180 000,00") == Decimal("180000.00")
-    assert to_decimal("R1 080 000,00") == Decimal("1080000.00")
-    assert to_decimal("R0,00") == Decimal("0.00")
-    assert to_decimal("Rs. 29,67,560.00") == Decimal("2967560.00")
-    assert to_decimal("KShs 1,250.00") == Decimal("1250.00")
-    assert to_decimal("JD 500") == Decimal("500")
+    # Currency tokens are document facts: only a token the contract declared (read from the bill) is stripped.
+    assert to_decimal("R180 000,00", decimal_comma_mode="auto", currency_tokens=["R"]) == Decimal("180000.00")
+    assert to_decimal("R1 080 000,00", decimal_comma_mode="auto", currency_tokens=["R"]) == Decimal("1080000.00")
+    assert to_decimal("R0,00", decimal_comma_mode="auto", currency_tokens=["R"]) == Decimal("0.00")
+    assert to_decimal("Rs. 29,67,560.00", decimal_comma_mode="auto", currency_tokens=["Rs."]) == Decimal("2967560.00")
+    assert to_decimal("KShs 1,250.00", decimal_comma_mode="auto", currency_tokens=["KShs"]) == Decimal("1250.00")
+    assert to_decimal("JD 500", decimal_comma_mode="auto", currency_tokens=["JD"]) == Decimal("500")
     for prose in ("Rate Only", "Item 10", "R", "Rs.", "Ref 12", "Rock", "N/A"):
-        assert to_decimal(prose) is None, prose
+        assert to_decimal(prose, decimal_comma_mode="auto", currency_tokens=["R", "Rs.", "JD"]) is None, prose
+
+
+def test_undeclared_currency_and_ambiguous_decimal_mark_are_refused_not_guessed() -> None:
+    from qs_excel_engine import parse_number_text
+
+    # No token list in the code: an undeclared token is refused and reported as a candidate, never stripped.
+    assert parse_number_text("R180 000,00", decimal_comma_mode="auto") == (None, "UNDECLARED_CURRENCY_TOKEN", "R")
+    assert parse_number_text("KShs 1,250.00", decimal_comma_mode="auto")[1:] == ("UNDECLARED_CURRENCY_TOKEN", "KShs")
+    # "1,250" / "1.250" read two ways (1250 or 1.25): refused until the decimal mark is a sourced fact.
+    assert parse_number_text("1,250", decimal_comma_mode="auto")[:2] == (None, "AMBIGUOUS_DECIMAL_SEPARATOR")
+    assert parse_number_text("1.250", decimal_comma_mode="auto")[:2] == (None, "AMBIGUOUS_DECIMAL_SEPARATOR")
+    assert to_decimal("1,250", decimal_comma_mode="true") == Decimal("1.250")
+    assert to_decimal("1.250", decimal_comma_mode="true") == Decimal("1250")
+    assert to_decimal("1,250", decimal_comma_mode="false") == Decimal("1250")
+    # Unambiguous text needs no declaration.
+    assert to_decimal("1,250.50", decimal_comma_mode="auto") == Decimal("1250.50")
+    assert to_decimal("1.250,50", decimal_comma_mode="auto") == Decimal("1250.50")
+    assert to_decimal("29,67,560.00", decimal_comma_mode="auto") == Decimal("2967560.00")
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -140,19 +159,32 @@ def test_sa_heading_unit_markers_zero_narrative_and_unvalued_provisional_sum(tmp
 
 
 def _closer_cfg(ps_amount: str | None) -> dict:
+    def f(v, loc="Engineer confirmation"):
+        return {"value": v, "source": {"type": "engineer", "question": loc, "answer": str(v), "confirmed_at": "2026-12-06T10:00:00Z"}}
+
     item = {"master_boq_id": "BOQ-BILL-R0007", "row_kind": "PROVISIONAL_SUM", "discipline": "PS"}
     if ps_amount is not None:
         item["dry_amount"] = ps_amount
     return {
-        "duration_months": 6,
-        "ohp_markup_pct": "8",
-        "risk_contingency_pct": "2",
-        "cashflow_terms": {"advance_payment_pct": "10", "retention_pct": "5", "payment_lag_months": 1, "annual_cost_of_capital_pct": "10"},
-        "preliminaries": [],
-        "dry_cost_items": [
+        "duration_months": f(6),
+        "ohp_markup_pct": f("8"), "ohp_base": f("cost_excl_financing"),
+        "risk_contingency_pct": f("2"), "risk_base": f("dry_only"),
+        "markup_spread_method": f("uniform"),
+        "cashflow_terms": {
+            "progress_profile_pct": f(["10", "20", "20", "20", "20", "10"]),
+            "cost_payment_lag_months": f(0), "risk_contingency_in_cost_outflow": f(False),
+            "provisional_sums_in_cashflow": f("excluded"),
+            "advance_payment_pct": f("0"), "retention_pct": f("0"), "payment_lag_months": f(1),
+            "annual_cost_of_capital_pct": f("10"), "interest_method": f("nominal_annual_div_12_simple"),
+        },
+        "rate_rounding_decimals": f(2), "rate_rounding_mode": f("ROUND_HALF_UP"),
+        "amount_rounding_mode": f("ROUND_HALF_UP"), "amount_rounding_decimals": f(2),
+        "rounding_drift_policy": f("report_variance"),
+        "preliminaries": f([]),
+        "dry_cost_items": f([
             {"master_boq_id": "BOQ-BILL-R0004", "row_kind": "MEASURED_ITEM", "quantity": "250", "dry_unit_rate": "100", "discipline": "Civil"},
             item,
-        ],
+        ]),
     }
 
 
@@ -161,11 +193,13 @@ def test_closer_zero_blank_gate_rejects_unvalued_provisional_sum(tmp_path: Path)
     cfg.write_text(json.dumps(_closer_cfg(None)))
     proc = subprocess.run([sys.executable, str(CLOSER), "--config-json", str(cfg), "--out-settlement", str(tmp_path / "s.xlsx")],
                           capture_output=True, text=True)
-    assert proc.returncode == 3 and "provisional sum BOQ-BILL-R0007 has no dry_amount" in proc.stderr
+    env = json.loads(proc.stdout)
+    assert proc.returncode == 3 and env["ask_now"]["field"] == "dry_cost_items[BOQ-BILL-R0007].dry_amount"
+    assert "provisional sum BOQ-BILL-R0007 has no dry_amount" in env["missing"][0]["reason"]
     cfg.write_text(json.dumps(_closer_cfg("0")))  # explicit Engineer answer is accepted
     proc = subprocess.run([sys.executable, str(CLOSER), "--config-json", str(cfg), "--out-settlement", str(tmp_path / "s.xlsx")],
                           capture_output=True, text=True)
-    assert proc.returncode == 0, proc.stderr
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 @pytest.mark.skipif(find_soffice() is None, reason="LibreOffice required for legacy .xls conversion")
@@ -217,7 +251,17 @@ def test_pdf_next_line_description_currency_ps_and_dash_unit(tmp_path: Path) -> 
         "row_semantics": {"rate_only_tokens": ["sum", "item"], "provisional_phrases": ["provide the amount of"]},
         "sections": [{"zone_name": "Bill 1", "start_page": 1, "end_page": 1}],
     }
+    # The "R" on the PS amount is not declared yet: the amount is refused and ONE question asks which token it is.
+    blind = parse_pdf_boq_with_schema(p, schema)
+    assert blind.pricing_ready is False
+    q = blind.open_questions[0]["question"]
+    assert q["field"].endswith("currency_tokens") and q["options"][0]["value"] == ["R"]
+    assert q["options"][0]["source"]["type"] == "document" and "R180 000,00" in q["options"][0]["source"]["locator"]
+    # The Agent cites the bill and re-runs.
+    schema["row_semantics"]["currency_tokens"] = {
+        "value": ["R"], "source": {"type": "document", "file": "soq.pdf", "locator": "Page 1, item 2 amount 'R180 000,00'"}}
     rows = parse_pdf_boq_with_schema(p, schema)
+    assert rows.open_questions == [] and rows.fact_ledger[0]["value"] == "['R']"
     items = [r for r in rows if r.row_kind == "MEASURED_ITEM"]
     assert len(items) == 1 and items[0].item_code == "1" and items[0].quantity == "250" and items[0].unit == "m3"
     assert "Trenches" in items[0].raw_description, "description typeset on the next line must attach to item 1"
@@ -256,9 +300,12 @@ def test_pdf_word_rows_on_column_ruled_pages(tmp_path: Path) -> None:
         "expected_cols": 6,
         "skip_col0_tokens": ["item"],
         "columns": {"code_idx": 0, "description_idx": 1, "unit_idx": 2, "qty_idx": 3, "rate_idx": 4, "amount_idx": 5},
-        "word_rows": {"bands_x": "vertical_rulings", "y_tolerance": 3},
-        "row_semantics": {"null_tokens": ["-"], "rate_only_tokens": ["rate only"], "decimal_comma_mode": "true",
-                          "provisional_unit_tokens": ["prov"]},
+        "word_rows": {"bands_x": "vertical_rulings", "y_tolerance": 3, "x_tolerance": 1.5, "blank_gap_factor": 1.8,
+                      "min_ruling_len": 20, "ruling_cluster_tol": 3},
+        "row_semantics": {"null_tokens": ["-"], "rate_only_tokens": ["rate only"],
+                          "decimal_comma_mode": {"value": "true", "source": {
+                              "type": "document", "file": "ruled_cols.pdf", "locator": "Page 1, item 43 '100 000,00'"}},
+                          "provisional_unit_tokens": ["prov"], "percentage_unit_tokens": ["%"]},
         "sections": [{"zone_name": "Bill A", "start_page": 1, "end_page": 1}],
     }
     rep = parse_pdf_boq_with_schema(p, schema, return_report=True)
@@ -279,6 +326,16 @@ def test_pdf_word_rows_on_column_ruled_pages(tmp_path: Path) -> None:
     plain = {k: v for k, v in schema.items() if k != "word_rows"}
     rep2 = parse_pdf_boq_with_schema(p, plain, return_report=True)
     assert rep2["no_actionable_rows"] is True and rep2["pricing_ready"] is False
+
+
+    # C08 (round 2): when the schema declares the description is typeset above the item number, the text printed on
+    # the unit's line travels down with the unit to its item instead of being glued to the previous item.
+    above = json.loads(json.dumps(schema))
+    above["row_semantics"]["description_position"] = "above"
+    rows3 = parse_pdf_boq_with_schema(p, above, return_report=True)["rows"]
+    item45 = next(r for r in rows3 if r["item_code"] == "45")
+    assert item45["raw_description"].startswith("Protection layer around stone"), item45["raw_description"]
+    assert item45["quantity"] == "2020" and item45["unit"] == "m²"
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -304,6 +361,20 @@ def test_rfq_hidden_measured_row_is_reported_or_requires_engineer(tmp_path: Path
     plan.write_text(json.dumps(base_plan))
     proc = subprocess.run([sys.executable, str(RFQ_GEN), "--boq", str(boq), "--schema-json", str(schema), "--plan-json", str(plan),
                            "--out-dir", str(tmp_path / "out")], capture_output=True, text=True)
+    # No default either way: a bill with a hidden priceable row asks ONE question, citing the hidden row.
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    env = json.loads(proc.stdout)
+    assert env["ask_now"]["field"] == "include_hidden_rows" and env["missing_count"] == 1
+    assert any(o.get("value") == "BOQ-BILL-R0003" and "row 3 (hidden)" in o["source"]["locator"] for o in env["ask_now"]["options"])
+
+    def fact(v):
+        return {"value": v, "source": {"type": "engineer", "question": "Are hidden rows scope?", "answer": str(v),
+                                       "confirmed_at": "2026-12-06T10:00:00Z"}}
+
+    base_plan["include_hidden_rows"] = fact(False)
+    plan.write_text(json.dumps(base_plan))
+    proc = subprocess.run([sys.executable, str(RFQ_GEN), "--boq", str(boq), "--schema-json", str(schema), "--plan-json", str(plan),
+                           "--out-dir", str(tmp_path / "out1")], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     res = json.loads(proc.stdout)
     assert res["excluded_hidden_items_count"] == 1 and res["excluded_hidden_items"][0]["master_boq_id"] == "BOQ-BILL-R0003"
@@ -314,7 +385,7 @@ def test_rfq_hidden_measured_row_is_reported_or_requires_engineer(tmp_path: Path
                            "--out-dir", str(tmp_path / "out2")], capture_output=True, text=True)
     assert proc.returncode == 3 and "HIDDEN client row" in proc.stderr
 
-    base_plan["include_hidden_rows"] = True
+    base_plan["include_hidden_rows"] = fact(True)
     plan.write_text(json.dumps(base_plan))
     proc = subprocess.run([sys.executable, str(RFQ_GEN), "--boq", str(boq), "--schema-json", str(schema), "--plan-json", str(plan),
                            "--out-dir", str(tmp_path / "out3")], capture_output=True, text=True)
