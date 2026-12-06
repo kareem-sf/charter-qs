@@ -20,11 +20,19 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from qs_excel_engine import ParsedBOQRow, to_decimal
+from qs_eitl import NeedsEngineer
+from qs_excel_engine import (
+    ParsedBOQRow,
+    _number_issue_questions,
+    _sheet_semantics_facts,
+    parse_number_text,
+    round_money,
+    to_decimal,
+)
 
 _LINE_BREAK_RE = re.compile(r"(?:\r\n|\r|\n|\u2028|\u2029|\x0b|\x0c)")
 
@@ -72,8 +80,16 @@ class PDFBOQParseResult(list):
         continuation_merged_count: int = 0,
         word_rows_pages: list[int] | None = None,
         word_rows_fallback_pages: list[int] | None = None,
+        open_questions: list[dict[str, Any]] | None = None,
+        fact_ledger: list[dict[str, Any]] | None = None,
+        number_anomalies: list[dict[str, Any]] | None = None,
     ) -> None:
         super().__init__(rows)
+        # Facts the extraction could not settle (undeclared currency token, ambiguous decimal mark, unsourced
+        # row_semantics fact): NEEDS_ENGINEER-shaped. While any is open the bill is never pricing-ready.
+        self.open_questions: list[dict[str, Any]] = list(open_questions or [])
+        self.fact_ledger: list[dict[str, Any]] = list(fact_ledger or [])
+        self.number_anomalies: list[dict[str, Any]] = list(number_anomalies or [])
         self.word_rows_pages: list[int] = list(word_rows_pages or [])
         self.word_rows_fallback_pages: list[int] = list(word_rows_fallback_pages or [])
         self.file_name: str = file_name
@@ -84,7 +100,9 @@ class PDFBOQParseResult(list):
         self.no_actionable_rows: bool = not any(
             r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY") for r in rows
         )
-        self.pricing_ready: bool = self.unverified_qty_rows_count == 0 and not self.no_actionable_rows
+        self.pricing_ready: bool = (
+            self.unverified_qty_rows_count == 0 and not self.no_actionable_rows and not self.open_questions
+        )
         self.multiline_split_rows_count: int = multiline_split_rows_count
         self.continuation_merged_count: int = continuation_merged_count
 
@@ -107,8 +125,16 @@ class PDFBOQParseResult(list):
             "continuation_merged_count": self.continuation_merged_count,
             "word_rows_pages": self.word_rows_pages,
             "word_rows_fallback_pages": self.word_rows_fallback_pages,
+            "open_questions": self.open_questions,
+            "fact_ledger": self.fact_ledger,
+            "number_anomalies": self.number_anomalies,
             "rows": [asdict(r) for r in self],
         }
+
+    def require_complete(self) -> None:
+        """Raise `NeedsEngineer` when any number in this extraction would otherwise rest on a guess."""
+        if self.open_questions:
+            raise NeedsEngineer(list(self.open_questions))
 
     def to_report(self) -> dict[str, Any]:
         return self.to_dict()
@@ -442,14 +468,21 @@ def verify_vision_quote_math(
     printed_subtotal: Any = None,
     printed_vat: Any = None,
     printed_grand_total: Any = None,
-    tolerance: str = "0.05",
+    tolerance: str | None = None,
     *,
     stated_subtotal: Any = None,
     stated_vat: Any = None,
     stated_grand_total: Any = None,
     stated_total: Any = None,
+    amount_rounding: tuple[int, str] | None = None,
+    currency_tokens: Any = None,
+    decimal_comma_mode: str = "auto",
 ) -> dict[str, Any]:
     """Deterministic fail-closed Decimal math verification for Vision-transcribed quotes.
+
+    Comparisons are EXACT. Nothing is rounded and no tolerance applies unless the caller passes them as sourced
+    Facts: `amount_rounding=(decimals, mode)` when the quote states how amounts are rounded, `tolerance` when the
+    Engineer confirmed an acceptance band. `currency_tokens` / `decimal_comma_mode` come from the quote document.
 
     Closes all false-OK holes:
     - Empty `items` returns `status="unverifiable"` (or `"verification_failed"` if stated totals conflict/unparseable).
@@ -458,12 +491,25 @@ def verify_vision_quote_math(
     - Any provided subtotal / VAT / grand total that is unparseable or mismatches computed totals
       (across every combination of subtotal, VAT, and grand total) returns `"verification_failed"`.
     """
-    try:
-        tol = Decimal(str(tolerance))
-    except InvalidOperation as exc:
-        raise ValueError(f"Invalid tolerance value: {tolerance!r}") from exc
-    if tol < Decimal("0"):
-        raise ValueError(f"Tolerance must be non-negative: {tolerance!r}")
+    tol: Decimal | None = None
+    if tolerance is not None:
+        try:
+            tol = Decimal(str(tolerance))
+        except InvalidOperation as exc:
+            raise ValueError(f"Invalid tolerance value: {tolerance!r}") from exc
+        if tol < Decimal("0"):
+            raise ValueError(f"Tolerance must be non-negative: {tolerance!r}")
+
+    def _num(v: Any) -> Decimal | None:
+        if isinstance(v, str) and len(_split_raw_lines(v)) > 1:
+            return None
+        return parse_number_text(v, None, decimal_comma_mode, currency_tokens)[0]
+
+    def _differs(a: Decimal, b: Decimal) -> bool:
+        return (a != b) if tol is None else (abs(a - b) > tol)
+
+    def _ext(q: Decimal, r: Decimal) -> Decimal:
+        return q * r if amount_rounding is None else round_money(q * r, amount_rounding[0], amount_rounding[1])
 
     eff_sub_raw = printed_subtotal if printed_subtotal is not None else stated_subtotal
     eff_vat_raw = printed_vat if printed_vat is not None else stated_vat
@@ -474,7 +520,7 @@ def verify_vision_quote_math(
     )
 
     items_list = list(items) if items else []
-    computed_sum = Decimal("0.00")
+    computed_sum = Decimal("0")
     line_errors: list[dict[str, Any]] = []
     unverifiable_lines: list[dict[str, Any]] = []
     verified_lines_count = 0
@@ -498,9 +544,9 @@ def verify_vision_quote_math(
         raw_rate = item.get("unit_rate") if "unit_rate" in item else item.get("rate")
         raw_amt = item.get("amount") if "amount" in item else item.get("total")
 
-        qty = _to_single_line_decimal(raw_qty)
-        rate = _to_single_line_decimal(raw_rate)
-        amt = _to_single_line_decimal(raw_amt)
+        qty = _num(raw_qty)
+        rate = _num(raw_rate)
+        amt = _num(raw_amt)
         label = str(item.get("item_code") or item.get("description") or f"Row {idx}")[:60]
 
         missing_fields: list[str] = []
@@ -527,14 +573,13 @@ def verify_vision_quote_math(
                 }
             )
             if amt is not None:
-                computed_sum += amt.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                computed_sum += amt
             elif qty is not None and rate is not None:
-                computed_sum += (qty * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                computed_sum += _ext(qty, rate)
             continue
 
-        expected = (qty * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        actual = amt.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if abs(expected - actual) > tol:
+        expected = _ext(qty, rate)
+        if _differs(expected, amt):
             line_errors.append(
                 {
                     "row_index": idx,
@@ -542,13 +587,13 @@ def verify_vision_quote_math(
                     "quantity_read": str(qty),
                     "rate_read": str(rate),
                     "expected_amount": str(expected),
-                    "printed_amount_read": str(actual),
-                    "delta": str(actual - expected),
+                    "printed_amount_read": str(amt),
+                    "delta": str(amt - expected),
                 }
             )
         else:
             verified_lines_count += 1
-        computed_sum += actual
+        computed_sum += amt
 
     summary_errors: list[str] = []
     sub_dec: Decimal | None = None
@@ -556,54 +601,41 @@ def verify_vision_quote_math(
     grand_dec: Decimal | None = None
 
     if eff_sub_raw is not None:
-        sub_dec = _to_single_line_decimal(eff_sub_raw)
+        sub_dec = _num(eff_sub_raw)
         if sub_dec is None:
             summary_errors.append(f"Provided printed subtotal ({eff_sub_raw!r}) is unparseable.")
     if eff_vat_raw is not None:
-        vat_dec = _to_single_line_decimal(eff_vat_raw)
+        vat_dec = _num(eff_vat_raw)
         if vat_dec is None:
             summary_errors.append(f"Provided printed VAT ({eff_vat_raw!r}) is unparseable.")
     if eff_grand_raw is not None:
-        grand_dec = _to_single_line_decimal(eff_grand_raw)
+        grand_dec = _num(eff_grand_raw)
         if grand_dec is None:
             summary_errors.append(f"Provided printed grand total ({eff_grand_raw!r}) is unparseable.")
 
-    if sub_dec is not None:
-        sub_q = sub_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if abs(computed_sum - sub_q) > tol:
-            summary_errors.append(
-                f"Sum of transcribed lines ({computed_sum}) != printed subtotal ({sub_dec})."
-            )
+    if sub_dec is not None and _differs(computed_sum, sub_dec):
+        summary_errors.append(f"Sum of transcribed lines ({computed_sum}) != printed subtotal ({sub_dec}).")
 
     if grand_dec is not None:
-        grand_q = grand_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if sub_dec is not None and vat_dec is not None:
-            expected_grand = (sub_dec + vat_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            if abs(expected_grand - grand_q) > tol:
+            if _differs(sub_dec + vat_dec, grand_dec):
                 summary_errors.append(
                     f"Printed subtotal ({sub_dec}) + VAT ({vat_dec}) != printed grand total ({grand_dec})."
                 )
         elif sub_dec is not None and vat_dec is None:
-            sub_q = sub_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            if abs(sub_q - grand_q) > tol:
+            if _differs(sub_dec, grand_dec):
                 summary_errors.append(
                     f"Printed subtotal ({sub_dec}) != printed grand total ({grand_dec}) with no VAT provided."
                 )
-            elif abs(computed_sum - grand_q) > tol:
-                summary_errors.append(
-                    f"Sum of transcribed lines ({computed_sum}) != printed grand total ({grand_dec})."
-                )
+            elif _differs(computed_sum, grand_dec):
+                summary_errors.append(f"Sum of transcribed lines ({computed_sum}) != printed grand total ({grand_dec}).")
         elif sub_dec is None and vat_dec is not None:
-            expected_grand = (computed_sum + vat_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            if abs(expected_grand - grand_q) > tol:
+            if _differs(computed_sum + vat_dec, grand_dec):
                 summary_errors.append(
                     f"Sum of transcribed lines ({computed_sum}) + VAT ({vat_dec}) != printed grand total ({grand_dec})."
                 )
-        else:
-            if abs(computed_sum - grand_q) > tol:
-                summary_errors.append(
-                    f"Sum of transcribed lines ({computed_sum}) != printed total ({grand_dec})."
-                )
+        elif _differs(computed_sum, grand_dec):
+            summary_errors.append(f"Sum of transcribed lines ({computed_sum}) != printed total ({grand_dec}).")
 
     if line_errors or summary_errors:
         status = "verification_failed"
@@ -618,6 +650,8 @@ def verify_vision_quote_math(
         "items_count": len(items_list),
         "verified_lines_count": verified_lines_count,
         "computed_lines_sum": str(computed_sum),
+        "comparison": "exact" if tol is None else f"engineer_tolerance_{tol}",
+        "amount_rounding": list(amount_rounding) if amount_rounding else None,
         "line_math_mismatches": line_errors,
         "unverifiable_lines": unverifiable_lines,
         "summary_mismatches": summary_errors,
@@ -659,7 +693,12 @@ def parse_pdf_boq_with_schema(
     cols = pdf_schema.get("columns") or {}
     code_i = cols.get("code_idx")
     ref_i = cols.get("ref_idx")
-    desc_i = int(cols.get("description_idx", 2))
+    if cols.get("description_idx") is None:
+        raise ValueError(
+            "[AGENT_SCHEMA_REQUIRED] PDF schema must state columns.description_idx (read from the probe); the "
+            "description column is never assumed."
+        )
+    desc_i = int(cols["description_idx"])
     unit_i = cols.get("unit_idx")
     qty_i = cols.get("qty_idx")
     rate_i = cols.get("rate_idx")
@@ -704,17 +743,41 @@ def parse_pdf_boq_with_schema(
         for x in (pdf_schema.get("subtotal_phrases") or sem.get("subtotal_phrases") or [])
         if str(x).strip()
     ]
-    dec_comma_mode = str(
-        pdf_schema.get("decimal_comma_mode") or sem.get("decimal_comma_mode") or "auto"
-    ).lower()
+    # Number-interpretation Facts (currency tokens, decimal mark) are read with their provenance; only declared
+    # tokens are stripped and an undeclared convention parses unambiguous text only.
+    fact_src = {
+        k: pdf_schema[k]
+        for k in ("decimal_comma_mode", "currency_tokens", "amount_rounding_decimals", "amount_rounding_mode")
+        if k in pdf_schema
+    }
+    fact_src.update(sem)
+    num_facts, num_fb = _sheet_semantics_facts(pdf_path.name, fact_src)
+    dec_comma_mode = num_facts["decimal_comma_mode"]
+    currency_tokens = num_facts["currency_tokens"]
+    number_issues: list[dict[str, Any]] = []
+    number_anomalies: list[dict[str, Any]] = []
     eff_null_tokens = null_tokens | ro_tokens
     # Units whose "quantity" is a money base and whose rate is a percentage (e.g. "Overheads, charges and profit on
-    # above  %  120.000,00"). Extending them as qty x rate overstates the line 100x, so they are always flagged.
+    # above  %  120.000,00"). Extending them as qty x rate overstates the line 100x, so they are flagged. The tokens
+    # are read from this document by the Agent; none is assumed.
     percent_unit_tokens = {
         str(x).strip().lower()
-        for x in (pdf_schema.get("percentage_unit_tokens") or sem.get("percentage_unit_tokens") or ["%"])
+        for x in (pdf_schema.get("percentage_unit_tokens") or sem.get("percentage_unit_tokens") or [])
         if str(x).strip()
     }
+    # Agent-declared layout fact: the description is typeset with the item number on the line ABOVE the unit/qty
+    # line (e.g. "10  Bases and stub columns ..." then "m3  2,5" on the next line). The qty line then owns that
+    # description and number instead of inheriting them as a parent clause.
+    description_above = str(sem.get("description_position") or pdf_schema.get("description_position") or "").lower() == "above"
+
+    def _pnum(text: str, nulls: set[str], where: str, money: bool) -> Decimal | None:
+        d, issue, tok = parse_number_text(text, nulls, dec_comma_mode, currency_tokens if money else ())
+        if issue == "UNDECLARED_CURRENCY_TOKEN" and not money:
+            issue = None
+        if issue:
+            number_issues.append({"issue": issue, "cell": where, "text": str(text)[:60], "token": tok})
+            number_anomalies.append({"type": issue, "cell": where, "text": str(text)[:60], "token": tok})
+        return d
     section_state: dict[str, bool] = {"client_priced_rows_are_provisional": False}
     # Same contract key as the Excel engine: units that mark a provisional sum (e.g. "Prov Sum", "PS").
     prov_unit_tokens = {
@@ -737,7 +800,9 @@ def parse_pdf_boq_with_schema(
         t_low = token.strip().lower()
         if not t_low or t_low in eff_null_tokens:
             return True
-        return to_decimal(token, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode) is not None
+        return to_decimal(
+            token, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode, currency_tokens=currency_tokens
+        ) is not None
 
     def _merge_continuation(target: ParsedBOQRow, extra_desc: str, extra_ref: str = "") -> None:
         nonlocal continuation_merged_count
@@ -800,7 +865,7 @@ def parse_pdf_boq_with_schema(
         if force_multiline_qty_unverified or is_explicit_ro or is_null_qty:
             qty_dec: Decimal | None = None
         else:
-            qty_dec = to_decimal(qty_raw, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode)
+            qty_dec = _pnum(qty_raw, eff_null_tokens, f"P{pno}:R{r_counter}:qty", money=False)
 
         is_unreadable_qty = (
             (not force_multiline_qty_unverified)
@@ -812,12 +877,12 @@ def parse_pdf_boq_with_schema(
         rate_dec = (
             None
             if force_rate_none
-            else to_decimal(rate_raw, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode)
+            else _pnum(rate_raw, eff_null_tokens, f"P{pno}:R{r_counter}:rate", money=True)
         )
         amt_dec = (
             None
             if force_amt_none
-            else to_decimal(amt_raw, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode)
+            else _pnum(amt_raw, eff_null_tokens, f"P{pno}:R{r_counter}:amount", money=True)
         )
 
         if (
@@ -930,13 +995,22 @@ def parse_pdf_boq_with_schema(
     word_rows_pages_used: list[int] = []
     word_rows_pages_fallback: list[int] = []
 
+    def _wr(key: str) -> Any:
+        # Row-reconstruction geometry decides which numbers belong to which item, so each value is measured by the
+        # Agent on this document's probe (glyph heights, ruling lengths) and stated; none is assumed.
+        if word_rows_cfg.get(key) is None:
+            raise ValueError(
+                f"[AGENT_SCHEMA_REQUIRED] word_rows.{key} must be stated in the PDF schema (measured on the probe)."
+            )
+        return word_rows_cfg[key]
+
     def _bands_for_page(page: Any, bands_spec: Any) -> list[float] | None:
         if isinstance(bands_spec, list) and len(bands_spec) >= 2:
             return sorted(float(x) for x in bands_spec)
         if str(bands_spec or "").lower() != "vertical_rulings":
             return None
-        min_len = float(word_rows_cfg.get("min_ruling_len", 20))
-        tol = float(word_rows_cfg.get("ruling_cluster_tol", 3))
+        min_len = float(_wr("min_ruling_len"))
+        tol = float(_wr("ruling_cluster_tol"))
         xs = sorted(
             float(e["x0"])
             for e in (page.edges or [])
@@ -954,10 +1028,10 @@ def parse_pdf_boq_with_schema(
         return bounds if len(bounds) >= 2 else None
 
     def _word_row_table(page: Any, bands: list[float]) -> list[list[str]]:
-        y_tol = float(word_rows_cfg.get("y_tolerance", 3))
-        gap_factor = float(word_rows_cfg.get("blank_gap_factor", 1.8))
+        y_tol = float(_wr("y_tolerance"))
+        gap_factor = float(_wr("blank_gap_factor"))
         y_range = word_rows_cfg.get("y_range") or []
-        words = page.extract_words(x_tolerance=1.5, y_tolerance=y_tol, keep_blank_chars=False)
+        words = page.extract_words(x_tolerance=float(_wr("x_tolerance")), y_tolerance=y_tol, keep_blank_chars=False)
         if len(y_range) == 2:
             y0, y1 = float(y_range[0]), float(y_range[1])
             words = [w for w in words if float(w["top"]) >= y0 and float(w["bottom"]) <= y1]
@@ -1013,7 +1087,7 @@ def parse_pdf_boq_with_schema(
 
     def _page_tables(page: Any, pno: int) -> list[list[list[Any]]]:
         if word_rows_cfg:
-            bands = _bands_for_page(page, word_rows_cfg.get("bands_x", "vertical_rulings"))
+            bands = _bands_for_page(page, _wr("bands_x"))
             if bands:
                 word_rows_pages_used.append(pno)
                 return [_word_row_table(page, bands)]
@@ -1028,13 +1102,14 @@ def parse_pdf_boq_with_schema(
             zone = str(sec.get("zone_name") or pdf_path.stem).strip()
             p_start = max(1, int(sec.get("start_page", 1)))
             p_end = min(total_p, int(sec.get("end_page", total_p)))
-            cur_disc = str(sec.get("default_discipline") or "General").strip()
+            cur_disc = str(sec.get("default_discipline") or "General").strip()  # a label, not a number
             section_state["client_priced_rows_are_provisional"] = bool(sec.get("client_priced_rows_are_provisional", False))
             disc_rules = sec.get("discipline_rules") or []
             cur_heading = zone
             active_parent_code = ""
             active_parent_desc = ""
             last_item_row: ParsedBOQRow | None = None
+            pending_above = False
 
             for pno in range(p_start, p_end + 1):
                 tables = _page_tables(pdf.pages[pno - 1], pno)
@@ -1079,6 +1154,9 @@ def parse_pdf_boq_with_schema(
                             continue
 
                         desc_lines = _lines(desc_i)
+                        # A declared "description above" line hands its text only to the very next non-blank line.
+                        was_pending_above = pending_above
+                        pending_above = False
                         unit_lines = _lines(unit_i)
                         qty_lines = _lines(qty_i)
                         rate_lines = _lines(rate_i)
@@ -1194,6 +1272,7 @@ def parse_pdf_boq_with_schema(
                             active_parent_code = c0
                             active_parent_desc = desc_v
                             last_item_row = None
+                            pending_above = description_above
                             continue
 
                         # Inspect multi-line numeric cells BEFORE collapsing whitespace!
@@ -1353,7 +1432,16 @@ def parse_pdf_boq_with_schema(
                             continue
 
                         # Normal single-line numeric row
-                        if c0:
+                        owns_above = (
+                            description_above and was_pending_above and not c0 and not desc_v and bool(active_parent_desc)
+                        )
+                        if owns_above:
+                            # Declared layout: the numbered description line above belongs to this unit/qty line.
+                            eff_code = active_parent_code
+                            inherited_code = ""
+                            desc_v = active_parent_desc
+                            active_parent_desc = ""
+                        elif c0:
                             eff_code = c0
                             inherited_code = ""
                             active_parent_code = c0
@@ -1387,8 +1475,12 @@ def parse_pdf_boq_with_schema(
             # Description never arrived from an adjacent line: keep the item (qty/unit are real) but flag it.
             row_obj.anomalies.append("EMPTY_PDF_DESCRIPTION")
 
+    open_questions = list(num_fb.missing) + _number_issue_questions(pdf_path.name, pdf_path.name, number_issues)
     result = PDFBOQParseResult(
         rows_out,
+        open_questions=open_questions,
+        fact_ledger=num_fb.ledger(),
+        number_anomalies=number_anomalies,
         file_name=pdf_path.name,
         unverified_qty_rows=unverified_qty_rows,
         multiline_split_rows_count=multiline_split_rows_count,

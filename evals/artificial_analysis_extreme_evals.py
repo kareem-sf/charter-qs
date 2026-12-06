@@ -175,6 +175,7 @@ def run_extreme_suite(web_linter_script: Path | None = None) -> dict[str, Any]:
 
         # =====================================================================
         # E2: MULTILINGUAL UNICODE, ARABIC-INDIC DIGITS & SEPARATOR CHAOS
+        # Document text read with decimal_comma_mode="auto": only text with ONE possible reading parses.
         # =====================================================================
         chaos_cases = [
             ("\u200f١٬٢٥٠٫٥٠\u00a0", Decimal("1250.50")),          # Eastern Arabic-Indic + RTL mark + NBSP
@@ -189,14 +190,14 @@ def run_extreme_suite(web_linter_script: Path | None = None) -> dict[str, Any]:
             (float("inf"), None),                                  # Infinity rejected cleanly
         ]
         chaos_ok = all(
-            to_decimal(raw, null_tokens={"pour mémoire"}) == exp for raw, exp in chaos_cases
+            to_decimal(raw, null_tokens={"pour mémoire"}, decimal_comma_mode="auto") == exp for raw, exp in chaos_cases
         )
         eb.record(
             "2_Unicode_&_Separators",
             "E2_ArabicIndic_BiDi_EU_Space_AccountingNegatives",
             "Parses Eastern Arabic (١٬٢٥٠٫٥٠), Persian, BiDi marks, space-thousands (165 315,00), EU (1.250.400,75), accounting negatives ((25,400.50)), and rejects NaN/Inf",
             chaos_ok,
-            f"passed={sum(1 for r, e in chaos_cases if to_decimal(r, null_tokens={'pour mémoire'}) == e)}/{len(chaos_cases)}",
+            f"passed={sum(1 for r, e in chaos_cases if to_decimal(r, null_tokens={'pour mémoire'}, decimal_comma_mode='auto') == e)}/{len(chaos_cases)}",
             f"{len(chaos_cases)}/{len(chaos_cases)} exact Decimal conversions",
         )
 

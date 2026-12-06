@@ -473,28 +473,30 @@ def run_pillar_2_excel_engine(runner: GauntletRunner, tmp: Path) -> None:
 
     # P2.04: to_decimal Currency / TrailingMinus / Percent / Scientific / Prose Rejection
     t0 = time.perf_counter()
-    accepted = {
-        "$1,250.50": Decimal("1250.50"),
-        "€3.450,25": Decimal("3450.25"),
-        "£999.99": Decimal("999.99"),
-        "US$ 4,200.00": Decimal("4200.00"),
-        "SAR 45,000.00": Decimal("45000.00"),
-        "12,500.75 EGP": Decimal("12500.75"),
-        "AED 8,750.50": Decimal("8750.50"),
-        "KWD 1,234.567": Decimal("1234.567"),
-        "ر.س 980.25": Decimal("980.25"),
-        "ج.م 15,000": Decimal("15000"),
-        "(1,250.50)": Decimal("-1250.50"),
-        "($2,500.00)": Decimal("-2500.00"),
-        "(SAR 3,000.00)": Decimal("-3000.00"),
-        "1250.50-": Decimal("-1250.50"),
-        "SAR 1,250.50-": Decimal("-1250.50"),
-        "1,250.50- EGP": Decimal("-1250.50"),
-        "15%": Decimal("15"),
-        "12.5%": Decimal("12.5"),
-        "1.5e6": Decimal("1500000"),
-        "-2.5E-2": Decimal("-0.025"),
-    }
+    # Each accepted case carries the currency token(s) and decimal mark the Agent read from that document (the
+    # engine keeps no built-in currency list). The same text with the token undeclared must be refused.
+    accepted = [
+        ("$1,250.50", ["$"], "auto", Decimal("1250.50")),
+        ("€3.450,25", ["€"], "auto", Decimal("3450.25")),
+        ("£999.99", ["£"], "auto", Decimal("999.99")),
+        ("US$ 4,200.00", ["US$"], "auto", Decimal("4200.00")),
+        ("SAR 45,000.00", ["SAR"], "auto", Decimal("45000.00")),
+        ("12,500.75 EGP", ["EGP"], "auto", Decimal("12500.75")),
+        ("AED 8,750.50", ["AED"], "auto", Decimal("8750.50")),
+        ("KWD 1,234.567", ["KWD"], "auto", Decimal("1234.567")),
+        ("ر.س 980.25", ["ر.س"], "auto", Decimal("980.25")),
+        ("ج.م 15,000", ["ج.م"], "false", Decimal("15000")),
+        ("(1,250.50)", [], "auto", Decimal("-1250.50")),
+        ("($2,500.00)", ["$"], "auto", Decimal("-2500.00")),
+        ("(SAR 3,000.00)", ["SAR"], "auto", Decimal("-3000.00")),
+        ("1250.50-", [], "auto", Decimal("-1250.50")),
+        ("SAR 1,250.50-", ["SAR"], "auto", Decimal("-1250.50")),
+        ("1,250.50- EGP", ["EGP"], "auto", Decimal("-1250.50")),
+        ("15%", [], "auto", Decimal("15")),
+        ("12.5%", [], "auto", Decimal("12.5")),
+        ("1.5e6", [], "auto", Decimal("1500000")),
+        ("-2.5E-2", [], "auto", Decimal("-0.025")),
+    ]
     rejected = [
         "Pour Mémoire",
         "100m2",
@@ -512,8 +514,18 @@ def run_pillar_2_excel_engine(runner: GauntletRunner, tmp: Path) -> None:
         "N/A",
         "TBD",
     ]
-    bad_acc = {k: str(to_decimal(k)) for k, v in accepted.items() if to_decimal(k) != v}
-    bad_rej = {k: str(to_decimal(k)) for k in rejected if to_decimal(k) is not None}
+    bad_acc = {}
+    for raw, toks, mode, want in accepted:
+        got = to_decimal(raw, decimal_comma_mode=mode, currency_tokens=toks)
+        if got != want:
+            bad_acc[raw] = str(got)
+        elif toks and to_decimal(raw, decimal_comma_mode=mode) is not None:
+            bad_acc[raw] = "undeclared token was stripped"
+    bad_rej = {
+        k: str(to_decimal(k, decimal_comma_mode="auto", currency_tokens=["SAR", "$"]))
+        for k in rejected
+        if to_decimal(k, decimal_comma_mode="auto", currency_tokens=["SAR", "$"]) is not None
+    }
     runner.record(
         pillar,
         "P2.04",

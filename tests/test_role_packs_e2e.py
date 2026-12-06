@@ -73,7 +73,7 @@ def test_award_gate_decisions_thresholds_and_fail_closed(tmp_path: Path) -> None
                                                                   if k != "performance_security_pct"}))], 3)
 
 
-def test_capex_drawdown_reconciles_to_the_cent_and_rejects_bad_percentages(tmp_path: Path) -> None:
+def test_capex_drawdown_reconciles_to_the_cent_and_rejects_bad_percentages(tmp_path: Path, recalc_status: str) -> None:
     cfg = {
         "construction_months": 7,
         "advance_payment_pct": "10",
@@ -89,7 +89,7 @@ def test_capex_drawdown_reconciles_to_the_cent_and_rejects_bad_percentages(tmp_p
     assert res["base_capex"] == "1250000.01"
     assert res["contingency_reserve"] == "62500.00"  # 62,500.0005 -> 62,500.00
     assert res["total_approved_capex"] == "1312500.01"
-    assert res["formula_verification"]["status"] == "ok"
+    assert res["formula_verification"]["status"] == recalc_status
 
     wb = openpyxl.load_workbook(out, data_only=False)
     assert Decimal(str(wb["Employer_CapEx_Summary"]["D2"].value)) == Decimal("1000000.01")
@@ -110,7 +110,7 @@ NRM = "consultant/skills/cost-plan-nrm/scripts/build_elemental_cost_plan.py"
 EVAL = "consultant/skills/tender-evaluation-report/scripts/evaluate_contractor_tenders.py"
 
 
-def test_nrm_cost_plan_cascading_markups(tmp_path: Path) -> None:
+def test_nrm_cost_plan_cascading_markups(tmp_path: Path, recalc_status: str) -> None:
     cfg = {
         "gifa_m2": "1000",
         "preliminaries_pct": "10",
@@ -127,7 +127,7 @@ def test_nrm_cost_plan_cascading_markups(tmp_path: Path) -> None:
     assert res["base_works_total"] == "170602.63"
     assert res["total_cost_limit"] == "202957.41"
     assert res["cost_per_m2_gifa"] == "202.96"
-    assert res["formula_verification"]["status"] == "ok"
+    assert res["formula_verification"]["status"] == recalc_status
     # Percentages are embedded in formulas as exact decimal text, not binary floats.
     formulas = [c.value for row in openpyxl.load_workbook(out).active.iter_rows() for c in row
                 if isinstance(c.value, str) and c.value.startswith("=")]
@@ -137,7 +137,7 @@ def test_nrm_cost_plan_cascading_markups(tmp_path: Path) -> None:
                "--out", str(tmp_path / "x.xlsx")], 3)
 
 
-def test_tender_evaluation_never_ranks_an_incomplete_bid_as_lowest(tmp_path: Path) -> None:
+def test_tender_evaluation_never_ranks_an_incomplete_bid_as_lowest(tmp_path: Path, recalc_status: str) -> None:
     cfg = {
         "provisional_sum_total": "2000",
         "pte_items": [
@@ -160,7 +160,7 @@ def test_tender_evaluation_never_ranks_an_incomplete_bid_as_lowest(tmp_path: Pat
     assert by_name["Gap_Co"]["priced_completeness"] == "INCOMPLETE_UNPRICED_ITEMS"
     assert by_name["Gap_Co"]["missing_unpriced_items"] == ["I2"]
     assert res["rankings"][0]["contractor"] == "Complete_Co"
-    assert res["formula_verification"]["status"] == "ok"
+    assert res["formula_verification"]["status"] == recalc_status
 
 
 # --------------------------------------------------------------------------------------------

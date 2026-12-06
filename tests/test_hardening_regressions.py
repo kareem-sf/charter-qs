@@ -388,23 +388,28 @@ def test_excel_zero_qty_sum_formula_unresolvable_rate_only_and_negative_audit(tm
 
 
 def test_to_decimal_hardening_valid_and_rejected_tokens() -> None:
-    valid_cases = {
-        "$1,250.50": Decimal("1250.50"),
-        "SAR 45,000.00": Decimal("45000.00"),
-        "12,500.75 EGP": Decimal("12500.75"),
-        "ر.س 980.25": Decimal("980.25"),
-        "(1,250.50)": Decimal("-1250.50"),
-        "($2,500.00)": Decimal("-2500.00"),
-        "1250.50-": Decimal("-1250.50"),
-        "SAR 1,250.50-": Decimal("-1250.50"),
-        "1,250.50- EGP": Decimal("-1250.50"),
-        "15%": Decimal("15"),
-        "1.5e6": Decimal("1500000"),
-        "€3.450,25": Decimal("3450.25"),
-    }
-    for raw, expected in valid_cases.items():
-        got = to_decimal(raw)
+    # Each case carries the currency token(s) and decimal mark the Agent read from that document; nothing is assumed.
+    valid_cases = [
+        ("$1,250.50", ["$"], "auto", Decimal("1250.50")),
+        ("SAR 45,000.00", ["SAR"], "auto", Decimal("45000.00")),
+        ("12,500.75 EGP", ["EGP"], "auto", Decimal("12500.75")),
+        ("ر.س 980.25", ["ر.س"], "auto", Decimal("980.25")),
+        ("(1,250.50)", [], "auto", Decimal("-1250.50")),
+        ("($2,500.00)", ["$"], "auto", Decimal("-2500.00")),
+        ("1250.50-", [], "auto", Decimal("-1250.50")),
+        ("SAR 1,250.50-", ["SAR"], "auto", Decimal("-1250.50")),
+        ("1,250.50- EGP", ["EGP"], "auto", Decimal("-1250.50")),
+        ("15%", [], "auto", Decimal("15")),
+        ("1.5e6", [], "auto", Decimal("1500000")),
+        ("€3.450,25", ["€"], "auto", Decimal("3450.25")),
+        ("ج.م 15,000", ["ج.م"], "false", Decimal("15000")),
+    ]
+    for raw, tokens, mode, expected in valid_cases:
+        got = to_decimal(raw, decimal_comma_mode=mode, currency_tokens=tokens)
         assert got == expected, f"to_decimal({raw!r}) -> {got!r}, expected {expected!r}"
+        if tokens:
+            # The same text with its token undeclared is refused, never stripped by a built-in list.
+            assert to_decimal(raw, decimal_comma_mode=mode) is None, raw
 
     rejected_cases = [
         "Pour Mémoire",
@@ -419,7 +424,8 @@ def test_to_decimal_hardening_valid_and_rejected_tokens() -> None:
         "Rate Only",
     ]
     for raw in rejected_cases:
-        assert to_decimal(raw) is None, f"to_decimal({raw!r}) should return None, got {to_decimal(raw)!r}"
+        got = to_decimal(raw, decimal_comma_mode="auto", currency_tokens=["SAR"])
+        assert got is None, f"to_decimal({raw!r}) should return None, got {got!r}"
 
 
 def test_probe_workbook_structure_truncated_scan_tail_accuracy(tmp_path: Path) -> None:
@@ -447,7 +453,7 @@ def test_probe_workbook_structure_truncated_scan_tail_accuracy(tmp_path: Path) -
 CLOSER = "contractor/skills/commercial-closer/scripts/close_tender_and_writeback.py"
 
 
-def test_commercial_closer_1200_fractional_items_zero_drift_and_lag_gt_duration(tmp_path: Path) -> None:
+def test_commercial_closer_1200_fractional_items_zero_drift_and_lag_gt_duration(tmp_path: Path, recalc_status: str) -> None:
     qtys = ["0.333", "7.777", "13.131", "19.995"]
     items = [
         {
@@ -484,7 +490,7 @@ def test_commercial_closer_1200_fractional_items_zero_drift_and_lag_gt_duration(
     )
     assert Decimal(res["rounding_variance"]) == Decimal("0.00")
     assert res["rounded_measured_selling_sum"] == res["target_measured_selling_sum"]
-    assert res["settlement_formula_verification"]["status"] == "ok"
+    assert res["settlement_formula_verification"]["status"] == recalc_status
 
     # Zero-markup & payment_lag_months (6) > duration_months (3)
     cfg_lag = {
@@ -513,7 +519,7 @@ def test_commercial_closer_1200_fractional_items_zero_drift_and_lag_gt_duration(
     )
     assert Decimal(res_lag["rounding_variance"]) == Decimal("0.00")
     assert Decimal(res_lag["net_financing_cost"]) > Decimal("0.00")
-    assert res_lag["settlement_formula_verification"]["status"] == "ok"
+    assert res_lag["settlement_formula_verification"]["status"] == recalc_status
 
 
 # ---------------------------------------------------------------------------

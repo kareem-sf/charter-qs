@@ -62,14 +62,33 @@ def _sheet_schema(sheet: str, start: int, cols: dict, sem: dict | None = None, e
 # Currency parsing
 # --------------------------------------------------------------------------------------------------------------
 def test_to_decimal_local_tender_currency_prefixes() -> None:
-    assert to_decimal("R180 000,00") == Decimal("180000.00")
-    assert to_decimal("R1 080 000,00") == Decimal("1080000.00")
-    assert to_decimal("R0,00") == Decimal("0.00")
-    assert to_decimal("Rs. 29,67,560.00") == Decimal("2967560.00")
-    assert to_decimal("KShs 1,250.00") == Decimal("1250.00")
-    assert to_decimal("JD 500") == Decimal("500")
+    # Currency tokens are document facts: only a token the contract declared (read from the bill) is stripped.
+    assert to_decimal("R180 000,00", decimal_comma_mode="auto", currency_tokens=["R"]) == Decimal("180000.00")
+    assert to_decimal("R1 080 000,00", decimal_comma_mode="auto", currency_tokens=["R"]) == Decimal("1080000.00")
+    assert to_decimal("R0,00", decimal_comma_mode="auto", currency_tokens=["R"]) == Decimal("0.00")
+    assert to_decimal("Rs. 29,67,560.00", decimal_comma_mode="auto", currency_tokens=["Rs."]) == Decimal("2967560.00")
+    assert to_decimal("KShs 1,250.00", decimal_comma_mode="auto", currency_tokens=["KShs"]) == Decimal("1250.00")
+    assert to_decimal("JD 500", decimal_comma_mode="auto", currency_tokens=["JD"]) == Decimal("500")
     for prose in ("Rate Only", "Item 10", "R", "Rs.", "Ref 12", "Rock", "N/A"):
-        assert to_decimal(prose) is None, prose
+        assert to_decimal(prose, decimal_comma_mode="auto", currency_tokens=["R", "Rs.", "JD"]) is None, prose
+
+
+def test_undeclared_currency_and_ambiguous_decimal_mark_are_refused_not_guessed() -> None:
+    from qs_excel_engine import parse_number_text
+
+    # No token list in the code: an undeclared token is refused and reported as a candidate, never stripped.
+    assert parse_number_text("R180 000,00", decimal_comma_mode="auto") == (None, "UNDECLARED_CURRENCY_TOKEN", "R")
+    assert parse_number_text("KShs 1,250.00", decimal_comma_mode="auto")[1:] == ("UNDECLARED_CURRENCY_TOKEN", "KShs")
+    # "1,250" / "1.250" read two ways (1250 or 1.25): refused until the decimal mark is a sourced fact.
+    assert parse_number_text("1,250", decimal_comma_mode="auto")[:2] == (None, "AMBIGUOUS_DECIMAL_SEPARATOR")
+    assert parse_number_text("1.250", decimal_comma_mode="auto")[:2] == (None, "AMBIGUOUS_DECIMAL_SEPARATOR")
+    assert to_decimal("1,250", decimal_comma_mode="true") == Decimal("1.250")
+    assert to_decimal("1.250", decimal_comma_mode="true") == Decimal("1250")
+    assert to_decimal("1,250", decimal_comma_mode="false") == Decimal("1250")
+    # Unambiguous text needs no declaration.
+    assert to_decimal("1,250.50", decimal_comma_mode="auto") == Decimal("1250.50")
+    assert to_decimal("1.250,50", decimal_comma_mode="auto") == Decimal("1250.50")
+    assert to_decimal("29,67,560.00", decimal_comma_mode="auto") == Decimal("2967560.00")
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -217,7 +236,17 @@ def test_pdf_next_line_description_currency_ps_and_dash_unit(tmp_path: Path) -> 
         "row_semantics": {"rate_only_tokens": ["sum", "item"], "provisional_phrases": ["provide the amount of"]},
         "sections": [{"zone_name": "Bill 1", "start_page": 1, "end_page": 1}],
     }
+    # The "R" on the PS amount is not declared yet: the amount is refused and ONE question asks which token it is.
+    blind = parse_pdf_boq_with_schema(p, schema)
+    assert blind.pricing_ready is False
+    q = blind.open_questions[0]["question"]
+    assert q["field"].endswith("currency_tokens") and q["options"][0]["value"] == ["R"]
+    assert q["options"][0]["source"]["type"] == "document" and "R180 000,00" in q["options"][0]["source"]["locator"]
+    # The Agent cites the bill and re-runs.
+    schema["row_semantics"]["currency_tokens"] = {
+        "value": ["R"], "source": {"type": "document", "file": "soq.pdf", "locator": "Page 1, item 2 amount 'R180 000,00'"}}
     rows = parse_pdf_boq_with_schema(p, schema)
+    assert rows.open_questions == [] and rows.fact_ledger[0]["value"] == "['R']"
     items = [r for r in rows if r.row_kind == "MEASURED_ITEM"]
     assert len(items) == 1 and items[0].item_code == "1" and items[0].quantity == "250" and items[0].unit == "m3"
     assert "Trenches" in items[0].raw_description, "description typeset on the next line must attach to item 1"
@@ -256,9 +285,12 @@ def test_pdf_word_rows_on_column_ruled_pages(tmp_path: Path) -> None:
         "expected_cols": 6,
         "skip_col0_tokens": ["item"],
         "columns": {"code_idx": 0, "description_idx": 1, "unit_idx": 2, "qty_idx": 3, "rate_idx": 4, "amount_idx": 5},
-        "word_rows": {"bands_x": "vertical_rulings", "y_tolerance": 3},
-        "row_semantics": {"null_tokens": ["-"], "rate_only_tokens": ["rate only"], "decimal_comma_mode": "true",
-                          "provisional_unit_tokens": ["prov"]},
+        "word_rows": {"bands_x": "vertical_rulings", "y_tolerance": 3, "x_tolerance": 1.5, "blank_gap_factor": 1.8,
+                      "min_ruling_len": 20, "ruling_cluster_tol": 3},
+        "row_semantics": {"null_tokens": ["-"], "rate_only_tokens": ["rate only"],
+                          "decimal_comma_mode": {"value": "true", "source": {
+                              "type": "document", "file": "ruled_cols.pdf", "locator": "Page 1, item 43 '100 000,00'"}},
+                          "provisional_unit_tokens": ["prov"], "percentage_unit_tokens": ["%"]},
         "sections": [{"zone_name": "Bill A", "start_page": 1, "end_page": 1}],
     }
     rep = parse_pdf_boq_with_schema(p, schema, return_report=True)

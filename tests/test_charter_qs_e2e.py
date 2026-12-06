@@ -324,7 +324,7 @@ def test_tender_brief_audit_and_zero_assumption_gonogo(
     assert rs["weighted_score_out_of_100"] == "80"
 
 
-def test_rfi_price_leak_guard_and_dual_logs(tmp_path: Path) -> None:
+def test_rfi_price_leak_guard_and_dual_logs(tmp_path: Path, recalc_status: str) -> None:
     rfi_script = SKILLS_DIR / "tender-rfi-hunter" / "scripts" / "export_rfi_logs.py"
 
     # 1. Must block Consultant RFI lacking agent_zero_leak_certified or leaking exposure number (exit 4)
@@ -382,11 +382,11 @@ def test_rfi_price_leak_guard_and_dual_logs(tmp_path: Path) -> None:
     rr = json.loads(pr.stdout)
     assert rr["consultant_rfi_count"] == 1
     assert rr["total_findings_tracked"] == 2
-    assert rr["formula_verification"]["status"] == "ok"
+    assert rr["formula_verification"]["status"] == recalc_status
 
 
 def test_boq_packager_leveler_and_dry_cost_end_to_end(
-    sample_tender_dir: Path, sample_schema_file: Path, tmp_path: Path
+    sample_tender_dir: Path, sample_schema_file: Path, tmp_path: Path, recalc_status: str
 ) -> None:
     boq_path = sample_tender_dir / "01_Client_BOQ.xlsx"
     parse_script = SKILLS_DIR / "boq-packager" / "scripts" / "parse_boq_hierarchy.py"
@@ -456,7 +456,7 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
     )
     r_pkg = json.loads(p_pkg.stdout)
     assert r_pkg["conservation_check"] == "100%_MEASURED_ITEMS_ACCOUNTED"
-    assert r_pkg["formula_verification"]["status"] == "ok"
+    assert r_pkg["formula_verification"]["status"] == recalc_status
 
     lvl_cfg = tmp_path / "leveling_wp23.json"
     lvl_cfg.write_text(
@@ -503,7 +503,7 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
     lvl_out = tmp_path / "Bid_Comparison_WP23.xlsx"
     p_lvl = run_cli(lvl_script, ["--input-json", str(lvl_cfg), "--out", str(lvl_out)])
     r_lvl = json.loads(p_lvl.stdout)
-    assert r_lvl["formula_verification"]["status"] == "ok"
+    assert r_lvl["formula_verification"]["status"] == recalc_status
     assert len(r_lvl["bidder_arithmetic_errors_caught"]) == 1
     assert r_lvl["leveled_ranking"][0]["bidder"] == "CoolAir_MEP"
 
@@ -596,7 +596,7 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
     dc_out = tmp_path / "Master_Dry_Cost_Workbook.xlsx"
     p_dc = run_cli(dc_script, ["--input-json", str(dc_cfg), "--out", str(dc_out)])
     r_dc = json.loads(p_dc.stdout)
-    assert r_dc["formula_verification"]["status"] == "ok"
+    assert r_dc["formula_verification"]["status"] == recalc_status
     assert r_dc["formula_verification"]["total_errors"] == 0
 
 
