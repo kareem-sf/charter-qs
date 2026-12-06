@@ -25,6 +25,9 @@ difference between the two is a convention, not an error. Choose `extension_roun
 - Front-loading compares the bidder's early-stage share of measured work with the PTE share, or with the median share of the
   other complete bidders when no PTE exists.
 - End-of-job items priced far below the reference (for example final clean-up) are the mirror image of front-loading.
+- Every limit above, and the list of early-stage items (`early_stage_item_ids`), is a Fact: cite the employer's evaluation
+  criteria or record the Engineer's figure. A test with no sourced limit is entered as `not_applied` and reported as not
+  tested; there is no customary ratio or percentage to fall back on.
 
 ## Real-data lessons (round-01)
 

@@ -282,12 +282,34 @@ metadata:
 
 # Employer Board Award Governance Gate (حوكمة الترسية واعتماد لجنة المناقصات)
 
-Audits the Consultant's recommended contract award against the Employer's approved CapEx budget, competition policy, bond coverage, and unbalanced-bid protections before issuing a Letter of Acceptance.
+Audits the Consultant's recommended contract award against the Employer's approved CapEx budget, competition policy, bond
+coverage, and unbalanced-bid protections before issuing a Letter of Acceptance.
+
+## Facts and the Engineer (EITL, strict)
+
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
+
+## Required Facts
+
+- `approved_package_budget`, `recommended_award_amount`, `compliant_bidders_count`, `performance_security_pct` (from the
+  Tender Evaluation Report and the bid security / Contract Data).
+- `min_compliant_bidders` and `min_performance_security_pct`: the Employer's own procurement policy, statute or board
+  resolution. There is no built-in policy; without them the gate stops and asks.
+- `front_loading_flagged` and `unbalanced_items_count` from the PQS evaluation; `lowest_compliant_bid_amount` (or
+  `not_applied`) so a recommendation above the lowest compliant corrected bid is flagged `NOT_LOWEST_COMPLIANT_BID`.
 
 ## Workflow
 
-1. Pass the confirmed package budget, recommended award sum, compliant bidder count, bond percentage, and PQS front-loading flags. Override the policy thresholds with `min_compliant_bidders` (default 3) and `min_performance_security_pct` (default 10) when the Employer's procurement rules differ; the thresholds used are echoed in `thresholds_applied`. Defaults are listed in `assumptions_flagged` until the Engineer cites the policy. Pass `lowest_compliant_bid_amount` from the tender evaluation report so a recommendation above the lowest compliant corrected bid is flagged `NOT_LOWEST_COMPLIANT_BID`.
-2. Run `scripts/verify_award_recommendation.py --config-json <award_gate.json>`.
+1. Read the evaluation report and the Employer's policy; build the Facts above.
+2. Run `scripts/verify_award_recommendation.py --config-json <award_gate.json>`; on exit `3` ask the `ask_now` question.
+3. Report `governance_decision`, `governance_conditions`, `budget_variance_amount`, `thresholds_applied` and `provenance`.
 
 === client/skills/capex-feasibility-cashflow/SKILL.md ===
 ---
@@ -303,25 +325,41 @@ metadata:
 
 # Employer CapEx Budget & Funding Drawdown Builder (ميزانية المالك وخطة التمويل والسحب الشهري)
 
-Models total Development CapEx and month-by-month Employer funding drawdowns across construction, advance recovery, retention holdback/release, and contingency reserves.
+Models total Development CapEx and month-by-month Employer funding drawdowns across construction, advance recovery,
+retention holdback/release, and contingency reserves.
 
-## Constitutional Gate (EITL)
+## Facts and the Engineer (EITL, strict)
 
-- Confirm `construction_months`, `advance_payment_pct`, `retention_pct`, `employer_contingency_pct` and `capex_packages`
-  from the contract or the Employer, citing `[File - Page/Row]`.
-- Prefer `monthly_progress_pct` (one percentage per month, summing to exactly 100) from the contractor's programme or
-  cash-flow forecast, with `progress_profile_source`. Without it a generic logistic curve is used and reported in
-  `assumptions_flagged`; never present that curve as the programme.
-- Optional contract facts: `retention_limit_pct` (of base CapEx) and `retention_release_schedule`
-  (for example 50% one month after completion and 50% after the defects period). Every default the engine applies is
-  listed in `assumptions_flagged` so it can be confirmed one A / B / C question at a time.
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
+
+## Required Facts
+
+- `rounding.minor_unit_decimals`, `rounding.mode`, `construction_months`, `capex_packages` (each cited).
+- `monthly_progress_pct`: one percentage per month, summing to exactly 100, from the contractor's programme or cash-flow
+  forecast. There is no built-in S-curve; without a sourced profile the engine stops and asks for one. When the
+  forecast is in money, give `monthly_progress_amounts` instead: each month's exact share of their total is used. A
+  printed percentage row that does not add to exactly 100 is refused, never adjusted.
+- `employer_contingency_pct` and `contingency_drawdown_basis` (`explicit_monthly_pct` with `contingency_monthly_pct`,
+  `pro_rata_to_progress`, or `not_drawn_in_forecast`), as the Employer decides.
+- `advance_payment_pct` and, when it is above 0, `advance_recovery.rate_pct` and
+  `advance_recovery.start_after_cumulative_progress_pct` from the contract.
+- `retention_pct` and, when it is above 0, `retention_limit_pct` (or `not_applied`) and `retention_release_schedule`
+  (`[{"month_after_completion", "pct"}]` summing to 100) from the contract.
 
 ## Workflow
 
-1. Gather the facts above; exit code `3` means a required fact is missing or invalid.
+1. Read the budget, programme and contract; build the Facts above.
 2. Run `scripts/build_employer_capex_cashflow.py --config-json <capex.json> --out Employer_CapEx_Drawdown.xlsx`.
-3. Check `total_approved_capex`, `monthly_drawdowns`, `retention_held_at_completion`, `assumptions_flagged` and
-   `formula_verification.status == "ok"`; the drawdowns always sum to the approved CapEx.
+3. Check `total_approved_capex`, `monthly_drawdowns`, `retention_held_at_completion`, `flags`
+   (`ADVANCE_NOT_FULLY_RECOVERED_BY_COMPLETION` is reported, never swept into a balancing month), `provenance` and
+   `formula_verification.status`.
 
 === client/skills/change-control-board/SKILL.md ===
 ---
@@ -340,13 +378,26 @@ metadata:
 Applies the employer's own change-order policy to the change register and shows who must approve each change, how much
 contingency remains and how close the contract is to its growth cap. Read `references/change-governance.md` first.
 
-## Constitutional Gate (EITL)
+## Facts and the Engineer (EITL, strict)
 
-- `delegated_authority` roles and limits, `escalation_rules`, `contingency` and `cumulative_growth_limit_pct` come from the
-  employer's cited policy, statute or board resolution. A "generally" figure must be confirmed for the project.
-- Each change request needs `status` (`APPROVED`, `PENDING`, `REJECTED`, `WITHDRAWN`) and a PQS-valued amount for approved or
-  pending items. Record `approved_by_role`, `scope_ref` and `time_impact_days` when the documents give them.
-- Missing or duplicated facts stop the run with exit `3`. Ask one A / B / C question at a time.
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
+
+## Required Facts
+
+- `rounding.*`, `contract.original_contract_sum`, `contingency.basis` (`amount`, `pct_of_original_contract_sum` or
+  `not_applied`) with `contingency.value`, and `cumulative_growth_limit_pct` (or `not_applied`), from the employer's cited
+  policy, statute or board resolution. A "generally" figure in a policy is not a project Fact until confirmed.
+- `delegated_authority` (each role cited, with `max_single_change` or `unlimited: true`) and `escalation_rules` (an empty
+  list is a valid, cited answer). The growth cap is tested on the unrounded percentage.
+- Each change request is cited and needs `status` (`APPROVED`, `PENDING`, `REJECTED`, `WITHDRAWN`), a PQS-valued amount for
+  approved or pending items, and `time_impact_days` when a `changes_completion_date` escalation rule exists.
 
 ## Workflow
 
@@ -386,6 +437,12 @@ Read `references/employer-governance.md` when starting:
 3. **Post-award change orders, delegated authority, contingency drawdown and growth caps** -> Follow `../change-control-board/SKILL.md`.
 4. **Certified vs paid ledger, retention held and released, lender or trustee draws** -> Follow `../drawdown-and-retention-ledger/SKILL.md`.
 
+## Engineer-in-the-Loop
+
+Every skill here takes its commercial parameters only as cited or Engineer-confirmed Facts and has no built-in policy,
+rounding, threshold or curve. When an engine exits `3`, ask the single `ask_now` question from its `NEEDS_ENGINEER`
+envelope in the Engineer's language, record the answer as an engineer Fact, and re-run.
+
 === client/skills/drawdown-and-retention-ledger/SKILL.md ===
 ---
 name: drawdown-and-retention-ledger
@@ -403,13 +460,25 @@ metadata:
 Rebuilds the employer's view of a payment chain from the certificates themselves (AIA G702 style lines or an IPC summary)
 and proves every link with live formulas reconciled in LibreOffice. Read `references/ledger-rules.md` first.
 
-## Constitutional Gate (EITL)
+## Facts and the Engineer (EITL, strict)
 
-- Each certificate needs `sequence`, `contract_sum_to_date`, `gross_to_date`, `retention_to_date`, `previous_certified` and
-  `amount_certified` cited `[File - Page/Line]`. Missing or duplicated facts stop the run with exit `3`.
-- The retention limit (`fixed_amount`, `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum` or `none`) comes from the
-  contract clause, never from habit. A rule inferred from certificates must be labelled as inferred and confirmed.
-- Payments and funding draws are only entered from bank, trustee or lender records. Ask one A / B / C question at a time.
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
+
+## Required Facts
+
+- `rounding.*`, `contract.original_contract_sum`, `retention_policy.limit.type` (`fixed_amount`,
+  `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum` or `none`) and `limit.value`, from the contract clause.
+  A rule inferred from certificates is a candidate to confirm, not a Fact.
+- Each certificate (cited) needs `sequence`, `contract_sum_to_date`, `gross_to_date`, `retention_to_date`,
+  `other_deductions_to_date` (stated, 0 only when the certificate shows none), `previous_certified` and `amount_certified`.
+- Payments and funding draws are entered only from cited bank, trustee or lender records.
 
 ## Workflow
 
@@ -449,6 +518,12 @@ Read `references/pqs-governance.md` when starting a PQS workflow:
 4. **Post-contract Interim Payment Certificate (valuation, retention, advance recovery)** -> Follow `../interim-valuation-certifier/SKILL.md`.
 5. **Variation valuation and Final Account settlement** -> Follow `../variation-and-final-account/SKILL.md`.
 
+## Engineer-in-the-Loop
+
+Every skill here takes its commercial parameters only as cited or Engineer-confirmed Facts and has no built-in policy,
+rounding, threshold or curve. When an engine exits `3`, ask the single `ask_now` question from its `NEEDS_ENGINEER`
+envelope in the Engineer's language, record the answer as an engineer Fact, and re-run.
+
 === consultant/skills/cost-plan-nrm/SKILL.md ===
 ---
 name: cost-plan-nrm
@@ -463,25 +538,34 @@ metadata:
 
 # RICS NRM1 Elemental Cost Plan Builder (خطة التكاليف العنصرية وتكلفة المتر المربع)
 
-Builds live-formula Elemental Cost Plans organized per `references/nrm1-elements.md` with exact `Cost / m2 GIFA` benchmarks,
+Builds live-formula Elemental Cost Plans organized per `references/nrm1-elements.md` with exact `Cost / m2 GIFA` figures,
 NRM1 group subtotals, and an add-on cascade that follows the cost plan's own sequence.
 
-## Constitutional Gate
+## Facts and the Engineer (EITL, strict)
 
-- Confirm `gifa_m2` (record any ft2 conversion), every element amount or quantity and rate, and every add-on percent with
-  its base, citing `[File - Page/Row]` or the Engineer's confirmation. Ask one A / B / C question at a time.
-- Never assume the add-on order. Use `markups` with explicit `base` lists (`WORKS` plus earlier add-on codes). The legacy
-  `preliminaries_pct`, `ohp_pct`, `risk_contingency_pct` trio is only a shorthand for prelims, then OH&P, then risk.
-- Map every element to an NRM1 group (code prefix or `nrm1_group`). Set `require_nrm1_group_codes: true` for benchmarking so
-  unmapped elements stop the run (exit `3`).
-- Set `markup_rounding_decimals` (0, 1 or 2) when the source plan rounds add-ons to whole currency units.
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
+
+## Required Facts
+
+- `rounding.*`, `gifa_m2` (record any ft2 conversion), `markup_rounding_decimals` (as the source plan rounds its add-ons).
+- `elements`, each cited, with an amount or quantity and rate, and an `nrm1_group`. If some elements carry no group, the
+  engine asks for `element_code_scheme` (`nrm1` codes or a `house` scheme) and then for each unmapped group.
+- `markups`, each cited, in the plan's own order with an explicit `base` list (`WORKS` plus earlier add-on codes). There is
+  no built-in preliminaries / OH&P / risk trio and no benchmark rate.
 
 ## Workflow
 
 1. Read the cost plan or design information; move consultant "abnormals" into their NRM1 groups per the reference notes.
 2. Run `scripts/build_elemental_cost_plan.py --config-json <nrm.json> --out Elemental_Cost_Plan.xlsx`.
-3. Check `nrm1_group_totals`, `unmapped_element_codes == []`, each `markups[].amount`, `total_cost_limit`,
-   `cost_per_m2_gifa`, and `formula_verification.status == "ok"`.
+3. Check `nrm1_group_totals`, each `markups[].amount`, `total_cost_limit`, `cost_per_m2_gifa` (exact, not display-rounded),
+   `provenance` and `formula_verification.status`.
 
 === consultant/skills/interim-valuation-certifier/SKILL.md ===
 ---
@@ -500,19 +584,29 @@ metadata:
 Values the Contractor's monthly application, applies the contract's own payment rules, and issues a penny-exact
 certificate workbook whose live formulas are recalculated in LibreOffice and reconciled to the Decimal engine.
 
-## Constitutional Gate (Zero Assumed Payment Rules)
+## Facts and the Engineer (EITL, strict)
 
-Read `references/ipc-rules-guide.md` first. Never assume a payment rule. Each of these must be cited
-`[File - Page/Clause]` from the Contract Data / Particular Conditions or confirmed by the Engineer, one question at a time:
-1. Retention `rate_pct`, `basis` (`incremental` on each certificate or `cumulative` on value to date), and `limit`
-   (`none`, `fixed_amount`, `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum`). Release events and percentages.
-2. Advance payment amount and recovery rule (`rate_on_excess_over_threshold` or `rate_on_each_certificate_after_threshold`,
-   threshold base and percent, amortisation rate, optional `full_recovery_by_pct`).
-3. Materials-on-site eligibility percent, other additions (dayworks, price adjustment) and deductions (delay damages, contra charges).
-4. Previous certificates total and previous retention held, taken from the last issued certificate, never re-derived from memory.
-5. `rounding.minor_unit_decimals` and `rounding.mode` of the contract currency.
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
 
-If a rule is missing the script exits with code `3` instead of guessing. Ask the Engineer one A / B / C question.
+## Required Facts (Contract Data / Particular Conditions, never assumed)
+
+Read `references/ipc-rules-guide.md` first.
+1. `rounding.minor_unit_decimals` and `rounding.mode` of the contract currency; `contract.original_contract_sum`.
+2. Retention `rate_pct`, `basis` (`incremental` or `cumulative`), `limit.type` (`none`, `fixed_amount`,
+   `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum`) and `limit.value`; `previous_retention_held` for the
+   incremental basis; `materials_rate_pct` and `previous_materials_value` when materials on site are valued; releases.
+3. `advance_payment`: `not_applied`, or the amount and recovery rule (`rate_on_excess_over_threshold` or
+   `rate_on_each_certificate_after_threshold`, threshold base and percent, rate, `full_recovery_by_pct` or `not_applied`).
+4. `vat`: `not_applied` or `rate_pct`. `overrun_alert_pct`: the Engineer's quantity-overrun alert level or `not_applied`.
+5. `previous_certificates_total`, taken from the last issued certificate. Other additions state `retainable` true/false;
+   materials on site state `eligible_pct`.
 
 ## Workflow
 
@@ -548,13 +642,35 @@ metadata:
 
 # Pre-Publication BOQ Hygiene & PTE Leak Auditor (تدقيق المقايسة قبل الطرح وكشف الشيتات المخفية)
 
-Audits unpriced tender BOQs before release to contractors and strips hidden legacy IPC/cost tabs and leaked Pre-Tender Estimate (`PTE`) rates.
+Audits unpriced tender BOQs before release to contractors: hidden and veryHidden sheets, hidden rows, leaked Pre-Tender
+Estimate (`PTE`) rates and amounts, confidential cell comments and defined names that point at removed sheets.
+
+## Facts and the Engineer (EITL, strict)
+
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
+
+## Decisions the Engineer owns
+
+- The audit itself needs no decision. Sanitizing does: every hidden sheet needs a recorded `hidden_sheet_decisions`
+  Fact (`{"<sheet>": "remove" | "keep"}`), a `strip_cell_comments` Fact when comments exist, and a
+  `clear_bound_rate_and_amount_values` Fact when the rate / amount columns hold values (percentage-rate BoQs publish the
+  estimate rates on purpose; never clear them by habit). Pass them with `--facts-json`. The auditor refuses to remove a sheet that a kept formula still reads.
 
 ## Workflow
 
 1. Probe the workbook structure and prepare the `WorkbookSchemaContract` JSON.
-2. Run `scripts/audit_unpriced_boq_and_pte.py --boq <Draft_BOQ.xlsx> --schema-json <schema.json> --export-clean-unpriced Sanitized_Unpriced_BOQ.xlsx`.
-3. Resolve any `duplicate_section_item_codes` or `EXCEL_FORMULA_ERROR` alerts prior to tender publication.
+2. Run `scripts/audit_unpriced_boq_and_pte.py --boq <Draft_BOQ.xlsx> --schema-json <schema.json>` and report the findings.
+3. To issue a clean copy, add `--export-clean-unpriced Sanitized_Unpriced_BOQ.xlsx --facts-json <decisions.json>`; on exit
+   `3` ask the `ask_now` question (one sheet decision list at a time).
+4. Re-audit the sanitized file: `publication_ready_as_is` must be `true`. Resolve `duplicate_section_item_codes`,
+   `formulas_reading_hidden_sheets` and `EXCEL_FORMULA_ERROR` alerts before publication.
 
 === consultant/skills/tender-evaluation-report/SKILL.md ===
 ---
@@ -570,33 +686,42 @@ metadata:
 
 # PQS Multi-Contractor Tender Evaluation & Front-Loading Detector (تقييم عطاءات المقاولين وكشف التحميل الأمامي)
 
-Evaluates competing Main Contractor bids against the Pre-Tender Estimate (`PTE`) or, when no PTE exists, against the median of
-the other bidders; corrects arithmetic item by item; recomputes dependent and fixed items; verifies conditional discounts
-excluding Provisional Sums; and flags front-loading, unbalanced and abnormally low rates. Read `references/evaluation-rules.md`.
+Evaluates competing Main Contractor bids against the Pre-Tender Estimate (`PTE`) or against the median of the bidders;
+corrects arithmetic item by item; recomputes dependent and fixed items; verifies conditional discounts; and flags
+front-loading, unbalanced and abnormally low rates. Read `references/evaluation-rules.md`.
 
-## Constitutional Gate (cite the Instructions to Bidders)
+## Facts and the Engineer (EITL, strict)
 
-- Give every bid line a unique `master_boq_id`. Published bid tabs repeat item codes; duplicates stop the run (exit `3`).
-- When bidders' stated extensions are entered as `submitted_amounts`, `arithmetic_correction_rule` (`unit_rate_governs` or
-  `amount_governs`) must be cited from the ITB. Each correction is logged in `item_corrections`.
-- Declare each line's `pricing_basis`: `measured` (qty x rate), `pct_of_measured_subtotal` (for example Mobilization = 10% of
-  Sub Total, with `pct`), or `fixed_amount` (owner-fixed contingency or allowance every bidder must carry, with `fixed_amount`).
-- `extension_rounding`: `line` (each extension rounded to cents) or `total_only` (the tender's spreadsheet rounds only the
-  totals). Use the convention the tender documents show.
-- `unbalanced_reference`: `pte` (default when every measured line has `pte_unit_rate`) or `median_of_bidders`.
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
+
+## Required Facts (cite the Instructions to Bidders or the Engineer)
+
+- `rounding.*`, `extension_rounding` (`line` or `total_only`, as the tender's own sheets show), `provisional_sum_total`.
+- `arithmetic_correction_rule` (`unit_rate_governs` or `amount_governs`) when stated extensions are entered as
+  `submitted_amounts`. Each correction is logged in `item_corrections`.
+- `unbalanced_reference` (`pte` or `median_of_bidders`); `unbalanced_rate_ratio_limit`, `unbalanced_low_ratio_limit`,
+  `frontload_share_delta_limit_pct` and `abnormally_low_pct_of_pte`, each a sourced number or `not_applied`. A test that
+  is `not_applied` is reported as not tested, never as passed. `early_stage_item_ids` when the front-loading test applies.
+- Every `pte_items` line: unique `master_boq_id`, `pricing_basis` (`measured`, `pct_of_measured_subtotal` with `pct`, or
+  `fixed_amount` with `fixed_amount`) and `source`. Every contractor: `discount_pct` (0 only when the form of bid offers
+  none), `discount_applies_to_provisional_sum` when a discount is offered, and `source`.
 
 ## Workflow
 
-1. Assemble `pte_items` (with `is_early_cashflow_stage` flags confirmed by the Engineer, optional `max_amount` caps) and the
-   `contractors` (rates, optional stated amounts, discounts, read-out totals).
+1. Assemble the Facts and records above from the bid tab / forms of tender.
 2. Run `scripts/evaluate_contractor_tenders.py --config-json <eval.json> --out PQS_Tender_Evaluation_Report.xlsx`.
 3. Review `rankings` (`rank`, `pct_over_lowest`, `arithmetic_correction_delta`, `unbalanced_items`, `abnormally_low_items`,
-   `exceeds_stated_maximum`, `front_loading_flagged`), `tie_for_lowest`, `item_corrections`, and
-   `formula_reconciliation.status == "ok"` (live workbook totals equal the Decimal engine).
-4. Recommend clarifications or performance-security uplift under FIDIC Sub-Clause 14.2 / ITB rules when front-loading or
-   unbalanced rates are found.
-5. Bids with unpriced items are `INCOMPLETE_UNPRICED_ITEMS`, listed in `incomplete_bidders_not_rankable`, and never returned as
-   `lowest_corrected_bidder`, because a missing rate silently lowers a total.
+   `front_loading_flagged`, `unbalanced_check_applied`), `tie_for_lowest`, `item_corrections`, `provenance` and
+   `formula_reconciliation.status`.
+4. Bids with unpriced items are `INCOMPLETE_UNPRICED_ITEMS`, listed in `incomplete_bidders_not_rankable`, and never returned
+   as `lowest_corrected_bidder`.
 
 === consultant/skills/variation-and-final-account/SKILL.md ===
 ---
@@ -615,17 +740,29 @@ metadata:
 Turns the final measurement, the change-order register and the provisional-sum expenditure into an agreed Final Account
 with live Excel formulas reconciled to a Decimal engine. Read `references/final-account-rules.md` before binding a schema.
 
-## Constitutional Gate (EITL)
+## Facts and the Engineer (EITL, strict)
 
-- Every fact carries a citation `[File - Page/Row]` or the Engineer's confirmation. Ask one A / B / C question at a time.
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
+
+## Required Facts
+
+- `rounding.*`, `contract.original_contract_sum`, and every record (`provisional_sums`, `remeasured_items`, `variations`,
+  `other_adjustments`, final-payment `deductions`) cited.
 - Each variation needs `valuation_method` from the contract's variation clause (`contract_rate`, `pro_rata`, `star_rate`,
   `dayworks`, `lump_sum`, `omission`) and a `status` (`AGREED`, `PENDING`, `DISPUTED`, `REJECTED`). Only `AGREED` items enter
   the Final Account Sum; `PENDING` and `DISPUTED` items enter the Anticipated Final Account.
-- `star_rate` requires a `rate_build_up`; `dayworks` requires prime costs with the contract's percentage additions and a
-  signed daywork sheet reference; `pro_rata` requires `base_rate` and `rate_adjustment_pct`.
-- Provisional sums need `expended_amount` (0 when unused). Missing or duplicated facts stop the run with exit `3`.
-- `final_amount_basis`: `qty_x_rate` (default) or `stated_amount_when_given`, only when the measurement record proves the
-  printed quantities are rounded (the engine shows the implied quantity in `FINAL_EXTENSION_DIFFERS`).
+- `star_rate` requires a `rate_build_up`; `dayworks` requires prime costs with the contract's percentage additions;
+  `pro_rata` requires `base_rate` and `rate_adjustment_pct`. Provisional sums need `expended_amount` (0 when unused).
+- `final_amount_basis`: `qty_x_rate` or `stated_amount_when_given` (only when the measurement record proves the printed
+  quantities are rounded). It governs both `FINAL_EXTENSION_DIFFERS` and `CONTRACT_EXTENSION_DIFFERS` lines. No default.
+- With `final_payment`: `previous_certificates_total` and `retention_still_held`.
 
 ## Workflow
 

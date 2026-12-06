@@ -3,6 +3,11 @@
 The certifier never carries a default payment rule. This guide explains what each input means so the agent can map the
 contract wording correctly and ask the right single question when the wording is unclear.
 
+Inputs that are easy to forget and are never filled in by the engine: the currency's rounding (`rounding.minor_unit_decimals`,
+`rounding.mode`), whether VAT applies (`vat`: `not_applied` or `rate_pct`), whether there is an advance payment
+(`advance_payment`: `not_applied` or the amount and recovery rule), and the quantity-overrun alert level (`overrun_alert_pct`,
+the Engineer's figure or `not_applied`). A rule that does not apply is still a sourced answer, never a blank.
+
 ## 1. Certificate lines
 
 | Line | Meaning |
@@ -25,7 +30,7 @@ contract wording correctly and ask the right single question when the wording is
   retention held, each increment rounded to the currency minor unit. This reproduces public-agency practice where retention is
   accumulated certificate by certificate.
 - `basis: cumulative` recomputes `rate_pct` of the retainable value to date on every certificate.
-- `limit` caps retention. Typical wordings and their mapping:
+- `limit` caps retention. Wordings seen in contracts and their mapping (the percentages are those clauses' own, quoted as examples):
   - "not to exceed 5% of the Contract Price" -> `pct_of_contract_sum_to_date` or `pct_of_original_contract_sum`; ask which price
     the clause means when change orders exist.
   - FIDIC "Limit of Retention" stated as a percentage of the Accepted Contract Amount -> `pct_of_original_contract_sum`.

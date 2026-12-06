@@ -665,6 +665,12 @@ def test_boq_packager_atomic_rollback_leaves_zero_files_on_failure(tmp_path: Pat
 
 PQS_AUDIT = "consultant/skills/pte-and-boq-auditor/scripts/audit_unpriced_boq_and_pte.py"
 TER_EVAL = "consultant/skills/tender-evaluation-report/scripts/evaluate_contractor_tenders.py"
+_DOC = {"type": "document", "file": "Tender_Docs.pdf", "locator": "Form of Tender"}
+_ENG = {"type": "engineer", "question": "Remove the hidden sheets before issue?", "answer": "Yes, remove them", "confirmed_at": "2026-12-06T10:00:00Z"}
+
+
+def _fact(value: Any, source: dict[str, Any] = _DOC) -> dict[str, Any]:
+    return {"value": value, "source": source}
 
 
 def test_pqs_auditor_strips_veryhidden_and_hardcoded_pte_amounts_preserving_formulas_and_ps(tmp_path: Path) -> None:
@@ -698,10 +704,16 @@ def test_pqs_auditor_strips_veryhidden_and_hardcoded_pte_amounts_preserving_form
         ],
     }
     clean_out = tmp_path / "sanitized_boq.xlsx"
+    sc = str(_write_json(tmp_path / "sc.json", schema))
+    # Removing a hidden sheet is the Engineer's decision, never automatic: without it the auditor stops and asks.
+    env = json.loads(_cli(PQS_AUDIT, ["--boq", str(boq_path), "--schema-json", sc, "--export-clean-unpriced", str(clean_out)], expect_code=3).stdout)
+    assert env["ask_now"]["field"] == "hidden_sheet_decisions" and not clean_out.exists()
+    facts = _write_json(tmp_path / "facts.json", {"hidden_sheet_decisions": _fact({"Secret_IPC_Backup": "remove"}, _ENG),
+                                                  "clear_bound_rate_and_amount_values": _fact(True, _ENG)})
     res = json.loads(
         _cli(
             PQS_AUDIT,
-            ["--boq", str(boq_path), "--schema-json", str(_write_json(tmp_path / "sc.json", schema)), "--export-clean-unpriced", str(clean_out)],
+            ["--boq", str(boq_path), "--schema-json", sc, "--export-clean-unpriced", str(clean_out), "--facts-json", str(facts)],
         ).stdout
     )
     assert res["publication_ready_as_is"] is False
@@ -720,15 +732,24 @@ def test_pqs_auditor_strips_veryhidden_and_hardcoded_pte_amounts_preserving_form
 
 
 def test_tender_evaluation_rejects_bad_discount_and_marks_incomplete_unranked(tmp_path: Path) -> None:
+    na = _fact("not_applied", _ENG)
     base_cfg = {
-        "provisional_sum_total": "1000",
+        "rounding": {"minor_unit_decimals": _fact(2), "mode": _fact("half_up")},
+        "extension_rounding": _fact("line"),
+        "provisional_sum_total": _fact("1000"),
+        "unbalanced_reference": _fact("pte"),
+        "unbalanced_rate_ratio_limit": na,
+        "unbalanced_low_ratio_limit": na,
+        "frontload_share_delta_limit_pct": na,
+        "abnormally_low_pct_of_pte": na,
         "pte_items": [
-            {"master_boq_id": "I1", "quantity": "100", "pte_unit_rate": "50"},
-            {"master_boq_id": "I2", "quantity": "10", "pte_unit_rate": "1000"},
+            {"master_boq_id": "I1", "pricing_basis": "measured", "quantity": "100", "pte_unit_rate": "50", "source": _DOC},
+            {"master_boq_id": "I2", "pricing_basis": "measured", "quantity": "10", "pte_unit_rate": "1000", "source": _DOC},
         ],
         "contractors": [
-            {"name": "Complete_A", "discount_pct": "5", "submitted_rates": {"I1": "52", "I2": "990"}},
-            {"name": "Cheaper_Incomplete", "discount_pct": "0", "submitted_rates": {"I1": "35"}},
+            {"name": "Complete_A", "discount_pct": "5", "discount_applies_to_provisional_sum": False,
+             "submitted_rates": {"I1": "52", "I2": "990"}, "source": _DOC},
+            {"name": "Cheaper_Incomplete", "discount_pct": "0", "submitted_rates": {"I1": "35"}, "source": _DOC},
         ],
     }
 
@@ -1155,8 +1176,14 @@ def test_pqs_auditor_strips_confidential_comments_and_dangling_defined_names(tmp
     }
     sc_path = _write_json(tmp_path / "sc_comments.json", schema)
     clean_out = tmp_path / "sanitized_comments.xlsx"
+    env = json.loads(_cli(PQS_AUDIT, ["--boq", str(boq_path), "--schema-json", str(sc_path), "--export-clean-unpriced", str(clean_out)], expect_code=3).stdout)
+    assert {m["field"] for m in env["missing"]} == {"hidden_sheet_decisions", "strip_cell_comments", "clear_bound_rate_and_amount_values"}
+    facts = _write_json(tmp_path / "facts_c.json", {"hidden_sheet_decisions": _fact({"PTE_Board_VeryHidden": "remove"}, _ENG),
+                                                    "strip_cell_comments": _fact(True, _ENG),
+                                                    "clear_bound_rate_and_amount_values": _fact(True, _ENG)})
     res = json.loads(
-        _cli(PQS_AUDIT, ["--boq", str(boq_path), "--schema-json", str(sc_path), "--export-clean-unpriced", str(clean_out)]).stdout
+        _cli(PQS_AUDIT, ["--boq", str(boq_path), "--schema-json", str(sc_path), "--export-clean-unpriced", str(clean_out),
+                         "--facts-json", str(facts)]).stdout
     )
     assert res["publication_ready_as_is"] is False
     assert res["leaked_comments_detected"] == 2

@@ -977,12 +977,21 @@ def run_pillar_6_pqs_and_ter(runner: GauntletRunner, tmp: Path) -> None:
         ]
     }
     clean_out = tmp / "p6_sanitized.xlsx"
-    p = _cli(pqs, ["--boq", str(boq), "--schema-json", str(_write_json(tmp / "p6_sc.json", sc)), "--export-clean-unpriced", str(clean_out)])
+    sc_path = str(_write_json(tmp / "p6_sc.json", sc))
+    # EITL: removing a hidden sheet is the Engineer's decision. Without it the auditor must stop (exit 3) and write nothing.
+    p_ask = _cli(pqs, ["--boq", str(boq), "--schema-json", sc_path, "--export-clean-unpriced", str(clean_out)])
+    asked = p_ask.returncode == 3 and json.loads(p_ask.stdout).get("ask_now", {}).get("field") == "hidden_sheet_decisions" and not clean_out.exists()
+    eng = {"type": "engineer", "question": "Remove hidden sheet VeryHidden_PTE_Cost before issue?", "answer": "remove",
+           "confirmed_at": "2026-12-06T10:00:00Z"}
+    facts = _write_json(tmp / "p6_facts.json", {"hidden_sheet_decisions": {"value": {"VeryHidden_PTE_Cost": "remove"}, "source": eng},
+                                                 "clear_bound_rate_and_amount_values": {"value": True, "source": eng}})
+    p = _cli(pqs, ["--boq", str(boq), "--schema-json", sc_path, "--export-clean-unpriced", str(clean_out), "--facts-json", str(facts)])
     r = json.loads(p.stdout) if p.returncode == 0 else {}
     wb_c = openpyxl.load_workbook(clean_out, data_only=False)
     wsc = wb_c["Bill_1"]
     ok_1 = (
-        p.returncode == 0
+        asked
+        and p.returncode == 0
         and r.get("publication_ready_as_is") is False
         and r.get("removed_hidden_sheets_count") == 1
         and r.get("leaked_pte_amounts_detected") == 2
@@ -997,7 +1006,7 @@ def run_pillar_6_pqs_and_ter(runner: GauntletRunner, tmp: Path) -> None:
     runner.record(
         pillar,
         "P6.01",
-        "PQS Auditor strips veryHidden sheet + hardcoded leaked PTE amounts while preserving formulas & PS",
+        "PQS Auditor asks before removing a veryHidden sheet, then strips it + hardcoded leaked PTE amounts while preserving formulas & PS",
         ok_1,
         {"sheets_after": wb_c.sheetnames, "leaked_amounts": r.get("leaked_pte_amounts_detected"), "F3": wsc["F3"].value, "F4": wsc["F4"].value, "F5": wsc["F5"].value},
         {"sheets_after": ["Bill_1"], "leaked_amounts": 2, "F3": None, "F4": "=ROUND(D4*E4,2)", "F5": 50000},
@@ -1006,15 +1015,27 @@ def run_pillar_6_pqs_and_ter(runner: GauntletRunner, tmp: Path) -> None:
 
     # P6.02: Tender Evaluation rejects 110%, 100%, negative discount_pct -> exit 3
     t0 = time.perf_counter()
+    # Every commercial parameter is a sourced Fact (strict EITL rule): no built-in rounding, thresholds or reference.
+    doc = {"type": "document", "file": "Tender_Docs.pdf", "locator": "Form of Tender"}
+    na = {"value": "not_applied", "source": {"type": "engineer", "question": "Apply an unbalanced-rate / front-loading test?",
+                                             "answer": "Not for this package", "confirmed_at": "2026-12-06T10:00:00Z"}}
     base_ter = {
-        "provisional_sum_total": "1000",
+        "rounding": {"minor_unit_decimals": {"value": 2, "source": doc}, "mode": {"value": "half_up", "source": doc}},
+        "extension_rounding": {"value": "line", "source": doc},
+        "provisional_sum_total": {"value": "1000", "source": doc},
+        "unbalanced_reference": {"value": "pte", "source": doc},
+        "unbalanced_rate_ratio_limit": na,
+        "unbalanced_low_ratio_limit": na,
+        "frontload_share_delta_limit_pct": na,
+        "abnormally_low_pct_of_pte": na,
         "pte_items": [
-            {"master_boq_id": "I1", "quantity": "100", "pte_unit_rate": "50"},
-            {"master_boq_id": "I2", "quantity": "10", "pte_unit_rate": "1000"},
+            {"master_boq_id": "I1", "pricing_basis": "measured", "quantity": "100", "pte_unit_rate": "50", "source": doc},
+            {"master_boq_id": "I2", "pricing_basis": "measured", "quantity": "10", "pte_unit_rate": "1000", "source": doc},
         ],
         "contractors": [
-            {"name": "Complete_A", "discount_pct": "5", "submitted_rates": {"I1": "52", "I2": "990"}},
-            {"name": "Incomplete_Cheap", "discount_pct": "0", "submitted_rates": {"I1": "30"}},
+            {"name": "Complete_A", "discount_pct": "5", "discount_applies_to_provisional_sum": False,
+             "submitted_rates": {"I1": "52", "I2": "990"}, "source": doc},
+            {"name": "Incomplete_Cheap", "discount_pct": "0", "submitted_rates": {"I1": "30"}, "source": doc},
         ],
     }
     drcs = {}

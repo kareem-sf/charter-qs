@@ -23,7 +23,9 @@ groups approved changes by `scope_ref` and approver and flags groups that togeth
 
 ## Real-data lessons (round-01)
 
-- A published municipal policy: up to 10,000 by the construction engineer, up to 20,000 by the city engineer, above that
-  or beyond the award contingency (generally 8%) by the board, and a 15% statutory cumulative cap.
+- One published municipal policy: up to 10,000 by the construction engineer, up to 20,000 by the city engineer, above that
+  or beyond the award contingency by the board (the policy text says the contingency is "generally 8%", so the figure for
+  each contract was confirmed from its award resolution), and a 15% statutory cumulative cap. These are that city's
+  figures, quoted to show the structure; they are never a value to adopt for another employer.
 - One real contract carried a single change order of 14.89% of the original price: board approval required, the
-  generic 8% contingency exceeded, and only 1,534.87 of headroom left under the 15% cap.
+  contract's cited contingency exceeded, and only 1,534.87 of headroom left under that statute's 15% cap.

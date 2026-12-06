@@ -10,13 +10,14 @@ contract's own retention rule (rate, incremental or cumulative basis, limit, rel
 deductions and previous certificates; and emits a penny-exact certificate workbook whose live Excel formulas are
 re-calculated in LibreOffice and reconciled against the Decimal engine.
 
-Every commercial rule is an input taken from the contract (cited) or confirmed by the Engineer. Nothing is defaulted.
+Strict EITL: every commercial rule is a Fact (cited from the contract or confirmed by the Engineer) read through
+qs_eitl.FactBook, and every valued line carries its own citation. Nothing is defaulted; a missing Fact exits 3 with the
+NEEDS_ENGINEER envelope. The output carries a provenance ledger and a `Provenance` sheet.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -27,40 +28,170 @@ import openpyxl
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from qs_contract_ledger import Money, ZeroAssumptionError, cite, dec, fail_closed, money_from_cfg, pct, reconcile_formulas  # noqa: E402
+from qs_contract_ledger import (  # noqa: E402
+    NOT_APPLIED, FactBook, Money, add_provenance_sheet, ask, check_source, dec, gap, load_config, money_from_facts, pct,
+    reconcile_formulas, rule_or_not_applied, run_engine, source_text,
+)
 from qs_excel_engine import FILL_ALERT, FILL_NAVY, FILL_SECTION, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx  # noqa: E402
 
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
-RETENTION_LIMIT_TYPES = {"none", "fixed_amount", "pct_of_contract_sum_to_date", "pct_of_original_contract_sum"}
-ADVANCE_MODES = {"rate_on_excess_over_threshold", "rate_on_each_certificate_after_threshold"}
+RETENTION_LIMIT_TYPES = ["fixed_amount", "none", "pct_of_contract_sum_to_date", "pct_of_original_contract_sum"]
+ADVANCE_MODES = ["rate_on_each_certificate_after_threshold", "rate_on_excess_over_threshold"]
+RECORD_LISTS = ("measured_items", "variation_items", "change_orders", "materials_on_site", "other_additions", "deductions")
+CO_STATUSES = {"APPROVED", "PENDING", "REJECTED", "WITHDRAWN"}
+
+
+def section(fb: FactBook, path: str, en: str, ar: str) -> str | None:
+    """A contract feature that either applies (its own Facts follow) or is a sourced decision that it does not apply."""
+    raw = fb.cfg.get(path)
+    if isinstance(raw, dict) and "value" not in raw:
+        return "applies"
+    return fb.get(path, ask(path, en, ar, "the contract either provides it (cite it) or it does not apply"), kind="enum", choices=[NOT_APPLIED])
+
+
+def _missing(fb: FactBook, field: str, reason: str, en: str, ar: str) -> None:
+    fb.missing.append(gap(field, reason, en, ar).missing[0])
 
 
 def _measured_value(it: dict[str, Any], key_prefix: str, m: Money) -> tuple[Decimal | None, Decimal | None, str]:
     """Return (quantity, amount, basis) for the cumulative ('cumulative') or previous ('previous') measurement."""
-    rate = dec(it.get("unit_rate"), f"{it.get('id')}.unit_rate", required=False)
-    qty = dec(it.get(f"{key_prefix}_qty"), f"{it.get('id')}.{key_prefix}_qty", required=False)
-    pct_done = pct(it.get(f"{key_prefix}_pct"), f"{it.get('id')}.{key_prefix}_pct", required=False)
-    amt = dec(it.get(f"{key_prefix}_amount"), f"{it.get('id')}.{key_prefix}_amount", required=False)
+    iid = it.get("id")
+    rate = dec(it.get("unit_rate"), f"{iid}.unit_rate", required=False)
+    qty = dec(it.get(f"{key_prefix}_qty"), f"{iid}.{key_prefix}_qty", required=False)
+    pct_done = pct(it.get(f"{key_prefix}_pct"), f"{iid}.{key_prefix}_pct", required=False)
+    amt = dec(it.get(f"{key_prefix}_amount"), f"{iid}.{key_prefix}_amount", required=False)
     if qty is not None:
         if rate is None:
-            raise ZeroAssumptionError(f"item {it.get('id')} has {key_prefix}_qty but no unit_rate.")
+            raise gap(f"{iid}.unit_rate", "is missing although a quantity is measured",
+                      f"Item {iid} has a {key_prefix} quantity but no unit rate. What is its contract rate and where is it written?",
+                      f"البند {iid} له كمية ({key_prefix}) بدون سعر وحدة. ما سعره التعاقدي وأين ورد؟")
         return qty, m.q(qty * rate), "qty_x_rate"
     if pct_done is not None:
-        cq = dec(it.get("contract_qty"), f"{it.get('id')}.contract_qty")
+        cq = dec(it.get("contract_qty"), f"{iid}.contract_qty")
         if rate is None:
-            raise ZeroAssumptionError(f"item {it.get('id')} has {key_prefix}_pct but no unit_rate.")
+            raise gap(f"{iid}.unit_rate", "is missing although a percentage complete is given",
+                      f"Item {iid} has a percentage complete but no unit rate. What is its contract rate?",
+                      f"البند {iid} له نسبة إنجاز بدون سعر وحدة. ما سعره التعاقدي؟")
         return None, m.q(cq * rate * pct_done / HUNDRED), "pct_of_item"
     if amt is not None:
         return None, m.q(amt), "stated_amount"
     return None, None, "none"
 
 
+def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
+    """Read every commercial Fact and validate every record's citation first, so all questions are known at once."""
+    fb = FactBook(cfg)
+    ret_cfg = cfg.get("retention") or {}
+    f: dict[str, Any] = {"money": money_from_facts(fb)}
+    f["original"] = fb.get("contract.original_contract_sum", ask(
+        "contract.original_contract_sum", "What is the Original Contract Sum / Accepted Contract Amount, and where is it stated?",
+        "ما قيمة العقد الأصلية / المبلغ المقبول للعقد، وأين وردت؟", "line A of the certificate"), minimum=ZERO)
+    f["previous_certified"] = fb.get("previous_certificates_total", ask(
+        "previous_certificates_total", "What total was certified on previous certificates (the 'less previous certificates' line)?",
+        "ما إجمالي المعتمد في الشهادات السابقة (سطر خصم الشهادات السابقة)؟", "line H of the certificate"))
+    f["overrun_pct"] = rule_or_not_applied(fb, "overrun_alert_pct", ask(
+        "overrun_alert_pct", "Above what percentage over the contract quantity must an item be flagged as an overrun, or is no overrun check required?",
+        "ما نسبة الزيادة عن الكمية التعاقدية التي يجب عندها التنبيه بتجاوز الكمية، أم لا يلزم هذا الفحص؟",
+        "the overrun threshold decides which items are flagged"), minimum=ZERO)
+    # ---- Retention
+    f["ret_rate"] = fb.get("retention.rate_pct", ask(
+        "retention.rate_pct", "What retention percentage does the contract deduct from interim payments (cite the clause; 0 if none)?",
+        "ما نسبة المحتجزات (ضمان الأعمال) التي يخصمها العقد من الدفعات المرحلية (اذكر البند؛ 0 إن لم توجد)؟", "retention line E"), kind="percent")
+    f["ret_basis"] = fb.get("retention.basis", ask(
+        "retention.basis", "Is retention deducted on each certificate's own increase in value (incremental) or recomputed on the value to date (cumulative)?",
+        "هل تخصم المحتجزات من زيادة قيمة كل شهادة على حدة (incremental) أم يعاد حسابها على القيمة حتى تاريخه (cumulative)؟", "retention method"),
+        kind="enum", choices=["cumulative", "incremental"])
+    f["lim_type"] = fb.get("retention.limit.type", ask(
+        "retention.limit.type", "What limit of retention does the contract set: a percentage of the contract sum to date, of the original contract sum, a fixed amount, or none?",
+        "ما الحد الأقصى للمحتجزات في العقد: نسبة من قيمة العقد حتى تاريخه، أم من قيمة العقد الأصلية، أم مبلغ ثابت، أم لا يوجد حد؟",
+        "the limit caps retention held"), kind="enum", choices=RETENTION_LIMIT_TYPES)
+    if f["lim_type"] in ("pct_of_contract_sum_to_date", "pct_of_original_contract_sum"):
+        f["lim_val"] = fb.get("retention.limit.value", ask(
+            "retention.limit.value", "What percentage is the limit of retention?", "ما نسبة الحد الأقصى للمحتجزات؟", "limit of retention"), kind="percent")
+    elif f["lim_type"] == "fixed_amount":
+        f["lim_val"] = fb.get("retention.limit.value", ask(
+            "retention.limit.value", "What fixed amount is the limit of retention?", "ما المبلغ الثابت للحد الأقصى للمحتجزات؟", "limit of retention"), minimum=ZERO)
+    f["prev_retainable"] = None
+    if f["ret_basis"] == "incremental":
+        f["prev_ret"] = fb.get("retention.previous_retention_held", ask(
+            "retention.previous_retention_held", "What retention was held on the last issued certificate?",
+            "ما قيمة المحتجزات في آخر شهادة صادرة؟", "incremental retention adds to the previous retention held"), minimum=ZERO)
+        if ret_cfg.get("previous_retainable_value") is not None:
+            f["prev_retainable"] = fb.get("retention.previous_retainable_value", ask(
+                "retention.previous_retainable_value", "What retainable value was certified on the last certificate?",
+                "ما القيمة الخاضعة للمحتجزات في آخر شهادة؟", "base of the previous retention"), minimum=ZERO)
+    f["mos_rate"] = None
+    f["prev_mos"] = ZERO
+    if cfg.get("materials_on_site"):
+        f["mos_rate"] = fb.get("retention.materials_rate_pct", ask(
+            "retention.materials_rate_pct", "What retention percentage applies to materials on site (it may differ from the rate on work)?",
+            "ما نسبة المحتجزات على المواد الموردة للموقع (قد تختلف عن نسبة الأعمال)؟", "retention on stored materials"), kind="percent")
+        if f["ret_basis"] == "incremental":
+            f["prev_mos"] = fb.get("retention.previous_materials_value", ask(
+                "retention.previous_materials_value", "What value of materials on site was on the last certificate?",
+                "ما قيمة المواد بالموقع في آخر شهادة؟", "incremental retention on materials"), minimum=ZERO)
+    # ---- Advance payment and VAT: each either applies with its Facts or is a sourced 'not_applied'
+    f["adv"] = section(fb, "advance_payment", "Does the contract provide an advance payment? If yes, give the amount and its recovery clause; if not, confirm it does not apply.",
+                       "هل ينص العقد على دفعة مقدمة؟ إن نعم فاذكر قيمتها وبند استردادها، وإن لا فأكد عدم انطباقها.")
+    if f["adv"] == "applies":
+        f["adv_amount"] = fb.get("advance_payment.amount", ask("advance_payment.amount", "What is the advance payment amount?", "ما قيمة الدفعة المقدمة؟"), minimum=ZERO)
+        f["adv_mode"] = fb.get("advance_payment.recovery_rule.mode", ask(
+            "advance_payment.recovery_rule.mode", "How is the advance recovered: a rate on the value above a threshold, or a rate on each certificate once a threshold is passed?",
+            "كيف تسترد الدفعة المقدمة: نسبة من القيمة الزائدة عن حد معين، أم نسبة من كل شهادة بعد تجاوز الحد؟"), kind="enum", choices=ADVANCE_MODES)
+        f["thr_base"] = fb.get("advance_payment.recovery_rule.threshold_base_amount", ask(
+            "advance_payment.recovery_rule.threshold_base_amount", "On what base amount is the recovery threshold measured (for FIDIC, the Accepted Contract Amount less Provisional Sums)?",
+            "ما المبلغ الأساسي الذي يقاس عليه حد بدء الاسترداد (في فيديك: المبلغ المقبول للعقد ناقص المبالغ الاحتياطية)؟"), minimum=ZERO)
+        f["thr_pct"] = fb.get("advance_payment.recovery_rule.threshold_pct", ask(
+            "advance_payment.recovery_rule.threshold_pct", "At what percentage of that base does recovery start?", "عند أي نسبة من هذا الأساس يبدأ الاسترداد؟"), kind="percent")
+        f["adv_rate"] = fb.get("advance_payment.recovery_rule.rate_pct", ask(
+            "advance_payment.recovery_rule.rate_pct", "What amortisation rate recovers the advance?", "ما نسبة الاستهلاك التي تسترد بها الدفعة المقدمة؟"), kind="percent")
+        f["full_by"] = rule_or_not_applied(fb, "advance_payment.recovery_rule.full_recovery_by_pct", ask(
+            "advance_payment.recovery_rule.full_recovery_by_pct", "Must the advance be fully recovered by a stated percentage of the base, or is there no such rule?",
+            "هل يجب استرداد الدفعة المقدمة بالكامل عند نسبة محددة من الأساس، أم لا توجد هذه القاعدة؟"), kind="percent")
+        if f["adv_mode"] == "rate_on_each_certificate_after_threshold":
+            f["prev_rec"] = fb.get("advance_payment.previously_recovered", ask(
+                "advance_payment.previously_recovered", "How much of the advance was recovered up to the last certificate?", "ما المسترد من الدفعة المقدمة حتى آخر شهادة؟"), minimum=ZERO)
+            f["prev_adds"] = fb.get("advance_payment.previous_additions_value", ask(
+                "advance_payment.previous_additions_value", "What value of other additions was on the last certificate?", "ما قيمة الإضافات الأخرى في آخر شهادة؟"), minimum=ZERO)
+    f["vat"] = section(fb, "vat", "Is VAT added to the amount due under this contract? If yes, at what rate (cite it); if not, confirm it does not apply.",
+                       "هل تضاف ضريبة القيمة المضافة على المبلغ المستحق؟ إن نعم فبأي نسبة (اذكر المرجع)، وإن لا فأكد عدم انطباقها.")
+    if f["vat"] == "applies":
+        f["vat_rate"] = fb.get("vat.rate_pct", ask("vat.rate_pct", "What VAT rate applies?", "ما نسبة ضريبة القيمة المضافة؟"), kind="percent")
+    # ---- Every line record carries its own citation
+    for key in RECORD_LISTS:
+        for i, rec in enumerate(cfg.get(key) or []):
+            rid = rec.get("id", i)
+            check_source(fb, f"{key}[{rid}].source", rec.get("source"), f"Where is {key} line {rid} written (file and page / sheet / row)?",
+                         f"أين ورد السطر {rid} من {key} (الملف والصفحة / الورقة / السطر)؟")
+    for i, co in enumerate(cfg.get("change_orders") or []):
+        if str(co.get("status", "")).upper() not in CO_STATUSES:
+            _missing(fb, f"change_orders[{co.get('id', i)}].status", f"must be one of {sorted(CO_STATUSES)} ({co.get('status')!r})",
+                     f"What is the status of change order {co.get('id', i)} in the change-order log?", f"ما حالة الأمر التغييري {co.get('id', i)} في سجل الأوامر التغييرية؟")
+    for i, rel in enumerate(ret_cfg.get("releases") or []):
+        check_source(fb, f"retention.releases[{i}].source", rel.get("source"), "Which clause or certificate triggers this retention release?",
+                     "ما البند أو الشهادة التي يستحق بها هذا الإفراج عن المحتجزات؟")
+    if cfg.get("contractor_application"):
+        check_source(fb, "contractor_application.source", cfg["contractor_application"].get("source"),
+                     "Which application (file and page) holds the Contractor's applied figures?", "ما طلب الدفع (الملف والصفحة) الذي يحوي أرقام المقاول؟")
+    for i, a in enumerate(cfg.get("other_additions") or []):
+        if not isinstance(a.get("retainable"), bool):
+            _missing(fb, f"other_additions[{a.get('id', i)}].retainable", "must be stated as true or false",
+                     f"Is retention deducted from addition {a.get('id', i)} under the contract?", f"هل تخصم المحتجزات من الإضافة {a.get('id', i)} وفق العقد؟")
+    for i, mo in enumerate(cfg.get("materials_on_site") or []):
+        if mo.get("eligible_pct") is None:
+            _missing(fb, f"materials_on_site[{mo.get('id', i)}].eligible_pct", "is not stated",
+                     f"What percentage of material {mo.get('id', i)} is eligible for payment under the contract?",
+                     f"ما النسبة المستحقة الدفع من المادة {mo.get('id', i)} وفق العقد؟")
+    return fb, f
+
+
 def certify(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
-    m = money_from_cfg(cfg)
+    fb, f = read_facts(cfg)
+    fb.require_complete()
+    m: Money = f["money"]
     cert = cfg.get("certificate") or {}
-    contract = cfg.get("contract") or {}
-    original = m.q(dec(contract.get("original_contract_sum"), "contract.original_contract_sum"))
+    original = m.q(f["original"])
     change_orders = cfg.get("change_orders") or []
     approved_cos = [co for co in change_orders if str(co.get("status", "")).upper() == "APPROVED"]
     unapproved_cos = [co for co in change_orders if str(co.get("status", "")).upper() != "APPROVED"]
@@ -70,24 +201,33 @@ def certify(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     items: list[dict[str, Any]] = cfg.get("measured_items") or []
     var_items: list[dict[str, Any]] = cfg.get("variation_items") or []
     if not items and not var_items:
-        raise ZeroAssumptionError("measured_items (or variation_items) are required.")
-    overrun_pct = pct(cfg.get("overrun_alert_pct"), "overrun_alert_pct", required=False)
+        raise gap("measured_items", "is empty", "Which measured or variation items does this application value (from the continuation sheet)?",
+                  "ما البنود المقاسة أو التغييرية التي يقيّمها هذا المستخلص (من جدول التفاصيل)؟")
+    overrun_pct = None if f["overrun_pct"] == NOT_APPLIED else f["overrun_pct"]
 
     rows: list[dict[str, Any]] = []
     flags: list[dict[str, Any]] = []
     item_discrepancies: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    co_ids_all = {str(c.get("id")) for c in change_orders}
+    co_ids_ok = {str(c.get("id")) for c in approved_cos}
     for kind, src in (("MEASURED", items), ("VARIATION", var_items)):
         for it in src:
             iid = str(it.get("id") or "").strip()
             if not iid:
-                raise ZeroAssumptionError(f"every {kind.lower()} item needs an id.")
+                raise gap(f"{kind.lower()}_items.id", "is missing on a line", "Every valued line needs its item number from the continuation sheet. Which item is this?",
+                          "كل سطر مقيّم يحتاج رقم البند من جدول التفاصيل. ما رقم هذا البند؟")
+            if iid in seen_ids:
+                raise gap(f"{iid}.id", "is duplicated", f"Item id {iid} appears twice. Give each line a unique id (for example code plus line number).",
+                          f"رقم البند {iid} مكرر. أعط كل سطر رقما فريدا (مثلا الكود مع رقم السطر).")
+            seen_ids.add(iid)
             cum_q, cum_a, basis = _measured_value(it, "cumulative", m)
             if cum_a is None:
-                raise ZeroAssumptionError(f"item {iid} has no cumulative_qty / cumulative_pct / cumulative_amount.")
+                raise gap(f"{iid}.cumulative_qty", "has no cumulative quantity, percentage or amount",
+                          f"What cumulative quantity (or percentage / amount) is certified for item {iid}?",
+                          f"ما الكمية التراكمية (أو النسبة / المبلغ) المعتمدة للبند {iid}؟")
             prev_q, prev_a, _ = _measured_value(it, "previous", m)
             if kind == "VARIATION" and it.get("change_order_id"):
-                co_ids_all = {str(c.get("id")) for c in change_orders}
-                co_ids_ok = {str(c.get("id")) for c in approved_cos}
                 if str(it["change_order_id"]) not in co_ids_all:
                     flags.append({"type": "VARIATION_WITHOUT_CHANGE_ORDER", "item": iid, "detail": f"change_order_id {it['change_order_id']} not in change_orders"})
                 elif str(it["change_order_id"]) not in co_ids_ok:
@@ -112,7 +252,7 @@ def certify(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
                 "unit": str(it.get("unit") or ""), "contract_qty": cq, "unit_rate": rate, "basis": basis,
                 "cum_qty": cum_q, "cum_amount": cum_a, "prev_qty": prev_q, "prev_amount": prev_a,
                 "cum_pct": pct(it.get("cumulative_pct"), f"{iid}.cumulative_pct", required=False),
-                "source": cite(it),
+                "source": source_text(it.get("source")),
             })
 
     measured_to_date = sum((r["cum_amount"] for r in rows if r["kind"] == "MEASURED"), ZERO)
@@ -124,52 +264,48 @@ def certify(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     for mo in cfg.get("materials_on_site") or []:
         val = dec(mo.get("value"), f"materials_on_site {mo.get('id')}.value", allow_negative=False)
         elig = pct(mo.get("eligible_pct"), f"materials_on_site {mo.get('id')}.eligible_pct")
-        mos_rows.append({"id": str(mo.get("id")), "description": str(mo.get("description") or ""), "value": m.q(val), "eligible_pct": elig, "certified": m.q(val * elig / HUNDRED), "source": cite(mo)})
+        mos_rows.append({"id": str(mo.get("id")), "description": str(mo.get("description") or ""), "value": m.q(val), "eligible_pct": elig,
+                         "certified": m.q(val * elig / HUNDRED), "source": source_text(mo.get("source"))})
     mos_to_date = sum((x["certified"] for x in mos_rows), ZERO)
-    adds = [{"id": str(a.get("id")), "description": str(a.get("description") or ""), "amount": m.q(dec(a.get("amount"), f"other_additions {a.get('id')}.amount")), "retainable": bool(a.get("retainable", True)), "source": cite(a)} for a in (cfg.get("other_additions") or [])]
+    adds = [{"id": str(a.get("id")), "description": str(a.get("description") or ""), "amount": m.q(dec(a.get("amount"), f"other_additions {a.get('id')}.amount")),
+             "retainable": a["retainable"], "source": source_text(a.get("source"))} for a in (cfg.get("other_additions") or [])]
     adds_to_date = sum((a["amount"] for a in adds), ZERO)
 
     gross_to_date = measured_to_date + variations_to_date + mos_to_date + adds_to_date
 
-    # ---------------- Retention (contract rule is an input) ----------------
-    ret = cfg.get("retention")
-    if ret is None:
-        raise ZeroAssumptionError("retention rule is required (use rate_pct 0 if the contract has none).")
-    ret_rate = pct(ret.get("rate_pct"), "retention.rate_pct")
-    ret_basis = str(ret.get("basis") or "")
-    if ret_basis not in ("incremental", "cumulative"):
-        raise ZeroAssumptionError("retention.basis must be 'incremental' (each certificate's own value) or 'cumulative' (recomputed on value to date).")
-    mos_ret_rate = pct(ret.get("materials_rate_pct", ret.get("rate_pct")), "retention.materials_rate_pct")
-    limit = ret.get("limit") or {}
-    lim_type = str(limit.get("type") or "")
-    if lim_type not in RETENTION_LIMIT_TYPES:
-        raise ZeroAssumptionError(f"retention.limit.type must be one of {sorted(RETENTION_LIMIT_TYPES)}.")
+    # ---------------- Retention (contract rule is a Fact) ----------------
+    ret_cfg = cfg.get("retention") or {}
+    ret_rate: Decimal = f["ret_rate"]
+    ret_basis: str = f["ret_basis"]
+    mos_ret_rate: Decimal = f["mos_rate"] if f["mos_rate"] is not None else ZERO  # only used when materials_on_site is non-empty
+    lim_type: str = f["lim_type"]
     if lim_type == "none":
         lim_amount = None
     elif lim_type == "fixed_amount":
-        lim_amount = m.q(dec(limit.get("value"), "retention.limit.value", allow_negative=False))
+        lim_amount = m.q(f["lim_val"])
     else:
         base = contract_to_date if lim_type == "pct_of_contract_sum_to_date" else original
-        lim_amount = m.q(base * pct(limit.get("value"), "retention.limit.value") / HUNDRED)
+        lim_amount = m.q(base * f["lim_val"] / HUNDRED)
     retainable_work = measured_to_date + variations_to_date + sum((a["amount"] for a in adds if a["retainable"]), ZERO)
+    prev_mos = f["prev_mos"]
     if ret_basis == "cumulative":
         ret_raw = m.q(retainable_work * ret_rate / HUNDRED) + m.q(mos_to_date * mos_ret_rate / HUNDRED)
         prev_ret = None
         prev_retainable = ZERO
-        prev_mos = ZERO
     else:
-        prev_ret = m.q(dec(ret.get("previous_retention_held"), "retention.previous_retention_held", allow_negative=False))
-        prev_retainable = dec(ret.get("previous_retainable_value"), "retention.previous_retainable_value", required=False)
+        prev_ret = m.q(f["prev_ret"])
+        prev_retainable = f["prev_retainable"]
         if prev_retainable is None:
             if work_prev is None:
-                raise ZeroAssumptionError("incremental retention needs previous quantities/amounts on every item or retention.previous_retainable_value.")
+                raise gap("retention.previous_retainable_value", "cannot be derived because some items have no previous quantity or amount",
+                          "What retainable value was certified on the last certificate (needed because not every item shows its previous quantity)?",
+                          "ما القيمة الخاضعة للمحتجزات في آخر شهادة (لأن بعض البنود لا تظهر كميتها السابقة)؟")
             prev_retainable = work_prev
-        prev_mos = dec(ret.get("previous_materials_value"), "retention.previous_materials_value", required=False) or ZERO
         ret_raw = prev_ret + m.q((retainable_work - prev_retainable) * ret_rate / HUNDRED) + m.q((mos_to_date - prev_mos) * mos_ret_rate / HUNDRED)
     ret_capped = ret_raw if lim_amount is None else min(ret_raw, lim_amount)
     ret_capped = max(ret_capped, ZERO)
     released = ZERO
-    for rel in ret.get("releases") or []:
+    for rel in ret_cfg.get("releases") or []:
         if "pct_of_retention" in rel:
             released += m.q(ret_capped * pct(rel.get("pct_of_retention"), "retention.releases.pct_of_retention") / HUNDRED)
         else:
@@ -180,46 +316,42 @@ def certify(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         flags.append({"type": "RETENTION_LIMIT_REACHED", "item": "retention", "detail": f"raw {ret_raw} capped at limit {lim_amount}"})
 
     # ---------------- Advance payment recovery ----------------
-    adv = cfg.get("advance_payment")
     adv_amount = ZERO
     adv_recovered = ZERO
-    adv_detail: dict[str, Any] = {}
-    if adv:
-        adv_amount = m.q(dec(adv.get("amount"), "advance_payment.amount", allow_negative=False))
-        rule = adv.get("recovery_rule") or {}
-        mode = str(rule.get("mode") or "")
-        if mode not in ADVANCE_MODES:
-            raise ZeroAssumptionError(f"advance_payment.recovery_rule.mode must be one of {sorted(ADVANCE_MODES)}.")
-        thr_base = m.q(dec(rule.get("threshold_base_amount"), "advance_payment.recovery_rule.threshold_base_amount", allow_negative=False))
-        thr_pct = pct(rule.get("threshold_pct"), "advance_payment.recovery_rule.threshold_pct")
-        rate = pct(rule.get("rate_pct"), "advance_payment.recovery_rule.rate_pct")
-        threshold = m.q(thr_base * thr_pct / HUNDRED)
-        prev_rec = m.q(dec(adv.get("previously_recovered", "0"), "advance_payment.previously_recovered", allow_negative=False))
+    adv_detail: dict[str, Any] = {"applies": False}
+    if f["adv"] == "applies":
+        adv_amount = m.q(f["adv_amount"])
+        mode = f["adv_mode"]
+        thr_base = m.q(f["thr_base"])
+        threshold = m.q(thr_base * f["thr_pct"] / HUNDRED)
+        rate = f["adv_rate"]
         basis_val = measured_to_date + variations_to_date + adds_to_date  # advance itself, retention and MOS are excluded
         if mode == "rate_on_excess_over_threshold":
             adv_recovered = m.q(max(ZERO, basis_val - threshold) * rate / HUNDRED)
         else:
             if work_prev is None:
-                raise ZeroAssumptionError("rate_on_each_certificate_after_threshold needs previous quantities/amounts on every item.")
-            prev_adds = dec(adv.get("previous_additions_value", "0"), "advance_payment.previous_additions_value")
-            this_period = (measured_to_date + variations_to_date - work_prev) + (adds_to_date - prev_adds)
-            adv_recovered = prev_rec + (m.q(this_period * rate / HUNDRED) if basis_val > threshold else ZERO)
-        full_by = pct(rule.get("full_recovery_by_pct"), "advance_payment.recovery_rule.full_recovery_by_pct", required=False)
+                raise gap("measured_items.previous_qty", "is missing on some items although the advance is recovered on each certificate's own value",
+                          "The advance is recovered on each certificate's own value. What previous quantity or amount applies to every item?",
+                          "تسترد الدفعة المقدمة من قيمة كل شهادة. ما الكمية أو القيمة السابقة لكل بند؟")
+            this_period = (measured_to_date + variations_to_date - work_prev) + (adds_to_date - f["prev_adds"])
+            adv_recovered = m.q(f["prev_rec"]) + (m.q(this_period * rate / HUNDRED) if basis_val > threshold else ZERO)
+        full_by = None if f["full_by"] == NOT_APPLIED else f["full_by"]
         if full_by is not None and thr_base > 0 and basis_val >= m.q(thr_base * full_by / HUNDRED):
             adv_recovered = adv_amount
         adv_recovered = min(max(adv_recovered, ZERO), adv_amount)
-        adv_detail = {"amount": str(adv_amount), "threshold": str(threshold), "recovered_to_date": str(adv_recovered), "outstanding": str(adv_amount - adv_recovered), "mode": mode, "source": cite(adv)}
+        adv_detail = {"applies": True, "amount": str(adv_amount), "threshold": str(threshold), "recovered_to_date": str(adv_recovered),
+                      "outstanding": str(adv_amount - adv_recovered), "mode": mode}
 
-    deductions = [{"id": str(d.get("id")), "description": str(d.get("description") or ""), "amount": m.q(dec(d.get("amount"), f"deductions {d.get('id')}.amount", allow_negative=False)), "source": cite(d)} for d in (cfg.get("deductions") or [])]
+    deductions = [{"id": str(d.get("id")), "description": str(d.get("description") or ""), "amount": m.q(dec(d.get("amount"), f"deductions {d.get('id')}.amount", allow_negative=False)),
+                   "source": source_text(d.get("source"))} for d in (cfg.get("deductions") or [])]
     deductions_to_date = sum((d["amount"] for d in deductions), ZERO)
 
-    previous_certified = m.q(dec(cfg.get("previous_certificates_total"), "previous_certificates_total"))
+    previous_certified = m.q(f["previous_certified"])
     earned_less_ret = gross_to_date - retention_held
     net_to_date = earned_less_ret - adv_recovered - deductions_to_date
     due = net_to_date - previous_certified
     balance_to_finish = contract_to_date - earned_less_ret
-    vat_cfg = cfg.get("vat")
-    vat_rate = pct(vat_cfg.get("rate_pct"), "vat.rate_pct") if vat_cfg else None
+    vat_rate = f["vat_rate"] if f["vat"] == "applies" else None
     vat_amt = m.q(due * vat_rate / HUNDRED) if vat_rate is not None else ZERO
     if due < 0:
         flags.append({"type": "NEGATIVE_CERTIFICATE", "item": "amount_due", "detail": f"amount due {due}: Employer recovers from the Contractor (FIDIC 14.6 allows a negative or nil IPC)."})
@@ -322,26 +454,25 @@ def certify(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     for c in range(1, 5):
         wsu.cell(1, c).font = FONT_HEADER
         wsu.cell(1, c).fill = FILL_NAVY
-    adds_total_cell = float(adds_to_date)
-    ded_total_cell = float(deductions_to_date)
     lim_txt = "no limit" if lim_amount is None else f"limit {lim_type} = {lim_amount}"
+    src_of = {row["field"]: source_text(row["source"]) for row in fb.ledger()}
     summary: list[tuple[str, str, Any, str]] = [
-        ("A", "Original Contract Sum", float(original), cite(contract)),
+        ("A", "Original Contract Sum", float(original), src_of.get("contract.original_contract_sum", "")),
         ("B", "Net Change by Approved Change Orders", float(co_net), "; ".join(f"{c.get('id')}" for c in approved_cos)),
         ("C", "Contract Sum to Date (A+B)", "=C2+C3", ""),
         ("D1", "Measured Work to Date", f"=SUMIF(Valuation_Items!A2:A{max(last, 2)},\"MEASURED\",Valuation_Items!K2:K{max(last, 2)})", "Valuation_Items"),
         ("D2", "Variation / Change-Order Work to Date", f"=SUMIF(Valuation_Items!A2:A{max(last, 2)},\"VARIATION\",Valuation_Items!K2:K{max(last, 2)})", "Valuation_Items"),
         ("D3", "Materials on Site (eligible)", f"=SUM(Materials_On_Site!E2:E{max(mos_last, 2)})", "Materials_On_Site"),
-        ("D4", "Other Certified Additions", adds_total_cell, "; ".join(a["id"] for a in adds)),
+        ("D4", "Other Certified Additions", float(adds_to_date), "; ".join(a["id"] for a in adds)),
         ("D", "Gross Valuation to Date (D1..D4)", "=SUM(C5:C8)", ""),
-        ("E", "Retention Held", "=Retention_Workings!B13", f"{ret_rate}% {ret_basis}; {lim_txt}; released {released}; {cite(ret)}"),
+        ("E", "Retention Held", "=Retention_Workings!B13", f"{ret_rate}% {ret_basis}; {lim_txt}; released {released}; {src_of.get('retention.rate_pct', '')}"),
         ("F", "Total Earned Less Retention (D-E)", "=C9-C10", ""),
-        ("G1", "Advance Payment Recovered to Date", float(adv_recovered), adv_detail.get("mode", "no advance")),
-        ("G2", "Other Deductions to Date", ded_total_cell, "; ".join(d["id"] for d in deductions)),
+        ("G1", "Advance Payment Recovered to Date", float(adv_recovered), adv_detail.get("mode", "no advance (sourced)")),
+        ("G2", "Other Deductions to Date", float(deductions_to_date), "; ".join(d["id"] for d in deductions)),
         ("G3", "Net Cumulative Certified (F-G1-G2)", "=C11-C12-C13", ""),
-        ("H", "Less Previous Certificates", float(previous_certified), cite(cfg.get("previous_certificates") or {})),
+        ("H", "Less Previous Certificates", float(previous_certified), src_of.get("previous_certificates_total", "")),
         ("I", "AMOUNT DUE THIS CERTIFICATE (G3-H)", "=C14-C15", "negative = recoverable from Contractor"),
-        ("J", "VAT on Amount Due", "=" + m.excel_round(f"C16*{vat_rate}/100") if vat_rate is not None else 0, "" if vat_rate is None else f"{vat_rate}%"),
+        ("J", "VAT on Amount Due", "=" + m.excel_round(f"C16*{vat_rate}/100") if vat_rate is not None else 0, "VAT not applied (sourced)" if vat_rate is None else f"{vat_rate}%"),
         ("K", "Amount Due incl. VAT", "=C16+C17", ""),
         ("L", "Balance to Finish incl. Retention (C-F)", "=C4-C11", ""),
     ]
@@ -361,13 +492,14 @@ def certify(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     for c in range(1, 4):
         wr.cell(1, c).font = FONT_HEADER
         wr.cell(1, c).fill = FILL_NAVY
-    for f in flags:
-        wr.append([f["type"], f["item"], f["detail"]])
+    for fl in flags:
+        wr.append([fl["type"], fl["item"], fl["detail"]])
     for d in item_discrepancies:
         wr.append(["ITEM_APPLIED_VS_CERTIFIED", d["item"], f"applied {d['applied']} certified {d['certified']} difference {d['difference']} {d['detail']}"])
     for d in discrepancies:
         wr.append(["APPLIED_VS_CERTIFIED", d["line"], f"applied {d['applied']} certified {d['certified']} difference {d['difference']}"])
     auto_fit_columns(wr)
+    add_provenance_sheet(wb, fb.ledger())
 
     out_xlsx.parent.mkdir(parents=True, exist_ok=True)
     wb.save(str(out_xlsx))
@@ -413,22 +545,18 @@ def certify(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         "flags": flags,
         "application_discrepancies": discrepancies,
         "item_discrepancies": item_discrepancies,
+        "provenance": fb.ledger(),
         "formula_verification": recalc,
         "formula_reconciliation": recon,
     }
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Certify an Interim Payment Certificate from a contract valuation contract JSON.")
+    ap = argparse.ArgumentParser(description="Certify an Interim Payment Certificate from a sourced valuation contract JSON.")
     ap.add_argument("--config-json", required=True)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
-    cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig"))
-    try:
-        res = certify(cfg, Path(args.out))
-    except ZeroAssumptionError as exc:
-        fail_closed(str(exc))
-    print(json.dumps(res, ensure_ascii=False, indent=2))
+    run_engine(certify, load_config(args.config_json), Path(args.out))
 
 
 if __name__ == "__main__":

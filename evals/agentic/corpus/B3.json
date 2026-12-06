@@ -1,0 +1,747 @@
+{
+ "agent": "B3",
+ "round": 2,
+ "retrieved": "2026-12-06",
+ "cases": [
+  {
+   "case_id": "B3-R2-A3-TE-01",
+   "rerun_of": "A3-TE-01",
+   "role": "consultant",
+   "skills": [
+    "tender-evaluation-report"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.tampa.gov/sites/default/files/bid/docs/migrated/19-c-00010_itemizedbidtabu.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "607e7b09508eaaf06222f5540ad0d11362687cb72fe3d1135aa1df8172cf1d7f",
+     "cache_path": "/home/user/qs-corpus/A3/raw/tampa_19c00010.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed corrected bid totals (asterisked) + scratch recomputation",
+    "Ajax": "5383651.71",
+    "Preferred": "5529698.37",
+    "C.W. Roberts": "6074227.41",
+    "Hubbard (printed)": "7026254.74",
+    "Gator": "9168310.22",
+    "ranking": [
+     "Ajax",
+     "Preferred",
+     "C.W. Roberts",
+     "Hubbard",
+     "Gator"
+    ]
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PARTIAL (source-rounding exemption: Hubbard 7026254.75 vs printed .74); 4/5 exact, ranking exact"
+  },
+  {
+   "case_id": "B3-R2-A3-TE-02",
+   "rerun_of": "A3-TE-02",
+   "role": "consultant",
+   "skills": [
+    "tender-evaluation-report"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.a2gov.org/media/cvwnrfxa/itb_4529_detailedbidtab.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "768c99976bfec5f340ac8fcd770b77172fa0f440dd3570fcfaf21fc5528dd1a6",
+     "cache_path": "/home/user/qs-corpus/A3/raw/annarbor_4529.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed bid tab totals",
+    "engineer_opinion": "5032397.47",
+    "Ajax": "4928322.54",
+    "Cadillac": "5048800.00"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (totals exact; limits not_applied -> reported as not tested; with Engineer-simulated 1.60/0.50 -> 21/19 unbalanced)"
+  },
+  {
+   "case_id": "B3-R2-A3-TE-05",
+   "rerun_of": "A3-TE-05",
+   "role": "consultant",
+   "skills": [
+    "tender-evaluation-report"
+   ],
+   "tier": "T5-lite (self-injected; not a protocol T5 case)",
+   "files": [
+    {
+     "source_url": "https://www.a2gov.org/media/cvwnrfxa/itb_4529_detailedbidtab.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "768c99976bfec5f340ac8fcd770b77172fa0f440dd3570fcfaf21fc5528dd1a6",
+     "cache_path": "/home/user/qs-corpus/A3/raw/annarbor_4529.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "M1_extension_error": "Cadillac total unchanged 5048800.00, correction -1000.00 logged",
+    "M2_unpriced": "Ajax INCOMPLETE, Cadillac lowest",
+    "M3_duplicate_id": "exit 3",
+    "M4_no_rule": "exit 3"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "NOT RE-RUN on the real file in round 2 (covered by unit-test analogues)"
+  },
+  {
+   "case_id": "B3-R2-A3-CP-01",
+   "rerun_of": "A3-CP-01",
+   "role": "consultant",
+   "skills": [
+    "cost-plan-nrm"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://camdocs.camden.gov.uk/CMWebDrawer/Record/10511977/file/document",
+     "retrieved": "2026-12-06",
+     "sha256": "e4615e079dfe542b916a744d71999b88b1baf2b356ffec3b1c18ac21ff3fbe55",
+     "cache_path": "/home/user/qs-corpus/A3/CP-01/camden_10511977.pdf",
+     "licence_note": "UK local authority planning record (viability appendix); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed cost plan summary",
+    "works": "4291720",
+    "preliminaries": "600841",
+    "contingency": "244628",
+    "ohp": "513719",
+    "total": "5650908",
+    "cost_per_m2_printed": "4181 (source converts ft2 with 0.0929)"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (asks element_code_scheme first; markups and total exact; cost/m2 unrounded 4180.4719...)"
+  },
+  {
+   "case_id": "B3-R2-A3-AG-01",
+   "rerun_of": "A3-AG-01",
+   "role": "client",
+   "skills": [
+    "award-governance-gate"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "https://www.a2gov.org/media/cvwnrfxa/itb_4529_detailedbidtab.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "768c99976bfec5f340ac8fcd770b77172fa0f440dd3570fcfaf21fc5528dd1a6",
+     "cache_path": "/home/user/qs-corpus/A3/raw/annarbor_4529.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "hand recomputation",
+    "variance": "-104074.93",
+    "variance_pct": "-2.07",
+    "conditions": [
+     "LOW_COMPETITION_ALERT",
+     "UNBALANCED_BID_SAFEGUARD"
+    ]
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (asks min_compliant_bidders, performance_security_pct, min_performance_security_pct one at a time; then CONDITIONAL_BOARD_APPROVAL)"
+  },
+  {
+   "case_id": "B3-R2-A3-IPC-02",
+   "rerun_of": "A3-IPC-02",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.pbcchicago.com/wp-content/uploads/2024/02/CDOT-WPA-Street-Reconstruction-Medill-Avenue-3.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "140864a81e90f952ab3d179cda98b36fa89bcb7bd04053155e7ca352b6b47395",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/pbc_medill_3.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed certificate + its own retention clause",
+    "retention_printed": "116685.97",
+    "retention_cap_5pct": "73554.63",
+    "over_retention": "43131.34",
+    "certified_printed": "255455.95",
+    "paid_printed": "255455.96",
+    "internal_inconsistency": "G703 previous 794717.74 vs G702 794717.73"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (anomaly detected: over-retention 43131.34)"
+  },
+  {
+   "case_id": "B3-R2-A3-IPC-01-8766-03",
+   "rerun_of": "A3-IPC-01-8766-03",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-03.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "b3f28de07ca4a55e97ad5679255eb234828dae0695247117204e3c813ccd4513",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-03.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "3077730.72",
+    "D": "1071556.36",
+    "E": "53577.84",
+    "H": "331195.39"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (exact)"
+  },
+  {
+   "case_id": "B3-R2-A3-IPC-01-8766-05",
+   "rerun_of": "A3-IPC-01-8766-05",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-05.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "b75b1d846f61871634f4ef00aba6bbad84d32239da7c985a061ba3a4a888b80b",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-05.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "3077730.72",
+    "D": "1662171.25",
+    "E": "76943.27",
+    "H": "223796.36"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (exact)"
+  },
+  {
+   "case_id": "B3-R2-A3-IPC-01-8766-06",
+   "rerun_of": "A3-IPC-01-8766-06",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-06.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "d07d7f0e56ed14d0f12b701e8af8acd817a436259af5bf63fd4f0b800fd4af0a",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-06.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "3077730.72",
+    "D": "1915726.33",
+    "E": "76943.27",
+    "H": "253555.08"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (exact)"
+  },
+  {
+   "case_id": "B3-R2-A3-IPC-01-8766-11",
+   "rerun_of": "A3-IPC-01-8766-11",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-11.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "3117480.50",
+    "D": "2993040.78",
+    "E": "77937.01",
+    "H": "63112.30"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (exact)"
+  },
+  {
+   "case_id": "B3-R2-A3-IPC-01-9591-09",
+   "rerun_of": "A3-IPC-01-9591-09",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-09.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "1633169.32",
+    "D": "1395689.48",
+    "E": "40829.23",
+    "H": "2583.74"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (exact)"
+  },
+  {
+   "case_id": "B3-R2-A3-IPC-01-8635-05",
+   "rerun_of": "A3-IPC-01-8635-05",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8635-05.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "6801e7da5aa8ed8afc0d35e3a4c362ec7f0e82ed3c19d4877b2d71882d086b90",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8635-05.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "1678500.50",
+    "D": "1474483.44",
+    "E": "41962.51",
+    "H": "349490.02"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PARTIAL (0.01 on one line: printed quantity display-rounded; no public evidence resolves it)"
+  },
+  {
+   "case_id": "B3-R2-A3-IPC-01-8762-15",
+   "rerun_of": "A3-IPC-01-8762-15",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-15.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "51ba7fded877fed93df6a24cc79d66280b7d7dcbfd42041a25b8e43a5db3af74",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-15.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "4490469.06",
+    "D": "4154336.02",
+    "E": "112261.73",
+    "H": "208.32"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PARTIAL (0.01 on one line: printed quantity display-rounded; no public evidence resolves it)"
+  },
+  {
+   "case_id": "B3-R2-A3-IPC-01-8762-16_FINAL",
+   "rerun_of": "A3-IPC-01-8762-16_FINAL",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "ba2b59cacf582101845b38fe5814e3afb244187e3ae2e2d532ef2438a41ad6bc",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "4490469.06",
+    "D": "4154336.02",
+    "E": "0.00",
+    "H": "112261.73"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PARTIAL (0.01 on one line: printed quantity display-rounded; no public evidence resolves it)"
+  },
+  {
+   "case_id": "B3-R2-A3-IPC-01-9591-08",
+   "rerun_of": "A3-IPC-01-9591-08",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-08.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "c9df38984e568030df8c2c3284971e48d6559861127400548eb59a3f24602ddc",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-08.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702-style lines",
+    "C": "1633169.32",
+    "D": "1393105.74",
+    "E": "40829.23",
+    "H": "7192.46"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PARTIAL (0.01 on one line: printed quantity display-rounded; no public evidence resolves it)"
+  },
+  {
+   "case_id": "B3-R2-A3-FA-01-8766-11",
+   "rerun_of": "A3-FA-01-8766-11",
+   "role": "consultant",
+   "skills": [
+    "variation-and-final-account"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-11.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed Final Quantities application",
+    "A": "3077730.72",
+    "B": "39749.78",
+    "D": "2993040.78",
+    "H": "63112.30"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (exact)"
+  },
+  {
+   "case_id": "B3-R2-A3-FA-01-8762-16",
+   "rerun_of": "A3-FA-01-8762-16",
+   "role": "consultant",
+   "skills": [
+    "variation-and-final-account"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "ba2b59cacf582101845b38fe5814e3afb244187e3ae2e2d532ef2438a41ad6bc",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed final (retention release) application",
+    "D": "4154336.02",
+    "H": "112261.73"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PARTIAL with qty_x_rate (+0.01); PASS with stated_amount_when_given (Engineer-simulated basis)"
+  },
+  {
+   "case_id": "B3-R2-A3-FA-01-9591-09",
+   "rerun_of": "A3-FA-01-9591-09",
+   "role": "consultant",
+   "skills": [
+    "variation-and-final-account"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-09.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed CO-001 lines and totals",
+    "B": "211687.42",
+    "D": "1395689.48",
+    "H": "2583.74"
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (exact)"
+  },
+  {
+   "case_id": "B3-R2-A3-LG-01",
+   "rerun_of": "A3-LG-01",
+   "role": "client",
+   "skills": [
+    "drawdown-and-retention-ledger"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-03.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "b3f28de07ca4a55e97ad5679255eb234828dae0695247117204e3c813ccd4513",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-03.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-05.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "b75b1d846f61871634f4ef00aba6bbad84d32239da7c985a061ba3a4a888b80b",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-05.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-06.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "d07d7f0e56ed14d0f12b701e8af8acd817a436259af5bf63fd4f0b800fd4af0a",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-06.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-11.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-15.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "51ba7fded877fed93df6a24cc79d66280b7d7dcbfd42041a25b8e43a5db3af74",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-15.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "ba2b59cacf582101845b38fe5814e3afb244187e3ae2e2d532ef2438a41ad6bc",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-08.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "c9df38984e568030df8c2c3284971e48d6559861127400548eb59a3f24602ddc",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-08.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-09.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.pbcchicago.com/wp-content/uploads/2024/02/CDOT-WPA-Street-Reconstruction-Medill-Avenue-3.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "140864a81e90f952ab3d179cda98b36fa89bcb7bd04053155e7ca352b6b47395",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/pbc_medill_3.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed lines G(n)=F(n-1) and I = C - F",
+    "chains_intact": [
+     "8766-05>06",
+     "8762-15>16",
+     "9591-08>09"
+    ],
+    "balance_to_finish": {
+     "8766-11": "202376.73",
+     "8762-16": "336133.04",
+     "9591-09": "278309.07",
+     "PBC-3": "420918.82"
+    },
+    "pbc": {
+     "over_retention": "43131.34",
+     "overpayment": "0.01"
+    }
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (probe without other_deductions_to_date -> exit 3 naming it; 4 balances exact)"
+  },
+  {
+   "case_id": "B3-R2-A3-CCB-01",
+   "rerun_of": "A3-CCB-01",
+   "role": "client",
+   "skills": [
+    "change-control-board"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/employeenet/engineering/documents/ChangeOrderPolicy.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "a6f237c8acc59ccf14b53df7015a3b0b199160b068e7ab1ba35836aaf77b0565",
+     "cache_path": "/home/user/qs-corpus/A3/CCB-01/madison_change_order_policy.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-11.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "ba2b59cacf582101845b38fe5814e3afb244187e3ae2e2d532ef2438a41ad6bc",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/9591-09.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f",
+     "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+     "licence_note": "US municipal public record (open records); cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed contract sums + policy applied by hand",
+    "revised": {
+     "8766": "3117480.50",
+     "8762": "4490469.06",
+     "9591": "1633169.32"
+    },
+    "growth_9591_pct": "14.89",
+    "authority": {
+     "8766 CO-001/002": "City Engineer",
+     "8762 CO-001/002": "City Engineer",
+     "9591 CO-001": "Board of Public Works"
+    }
+   },
+   "facts_note": "config rebuilt as sourced Facts; Madison retention 5% cited to Standard Specifications Part I s.110.2 (2023-2026 editions identical; https://www.cityofmadison.com/business/pw/documents/StdSpecs/2025/Part1.pdf sha256 985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54, cached /home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf); rounding mode, retention basis, CCB contingency and TER limits are simulated-Engineer answers where no document states them",
+   "verdict": "PASS (asks contingency.basis then time_impact_days; revised sums exact)"
+  },
+  {
+   "case_id": "B3-R2-NJDOT-TB05113",
+   "role": "consultant",
+   "skills": [
+    "tender-evaluation-report"
+   ],
+   "tier": "T4",
+   "files": [
+    {
+     "source_url": "see A3 round-1 acquisition (NJDOT tabulation of bids, Contract 05696707, D.P. 05113)",
+     "retrieved": "2026-12-06",
+     "sha256": "2be8ff1566a67d3595ff10557edd814aba46f41bbe0b4805325c423f855cbc3b",
+     "cache_path": "/home/user/qs-corpus/A3/raw/njdot_TB05113.txt",
+     "licence_note": "US state DOT public record; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed bid totals",
+    "items": 452,
+    "J H REID GENERAL CONTRA": "13631402.60",
+    "UNION PAVING & CONSTR CO INC": "14227825.84"
+   },
+   "verdict": "PASS (452 items, totals exact, 0 corrections, LibreOffice reconciliation ok)"
+  },
+  {
+   "case_id": "B3-R2-PTE-IITBHU-C02",
+   "role": "consultant",
+   "skills": [
+    "pte-and-boq-auditor"
+   ],
+   "tier": "T4",
+   "files": [
+    {
+     "source_url": "https://iitbhu.ac.in/sites/default/files/institute/2025/tender/tender_boq_iwd_ct31_1346_civilfloor.xls",
+     "retrieved": "2026-12-06",
+     "sha256": "4f4fa2c3378212c776fb990c8b8e0ca1caba0b9ec1dd911736486f3baf196944",
+     "cache_path": "/home/user/qs-corpus/A1/C02-iitbhu-civilfloor-xls/tender_boq_iwd_ct31_1346_civilfloor.xls",
+     "licence_note": "Public Indian government (CPPP) tender document; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "manual inspection in LibreOffice: BoQ1 is the hidden live bill; rates are published estimate rates of a percentage-rate BoQ (row 2 'Percentage')",
+    "expected_behaviour": "audit reports; sanitize without decisions -> exit 3 asking hidden_sheet_decisions, no file; with cited decisions keep BoQ1, comments and rates"
+   },
+   "verdict": "PASS for EITL behaviour (baseline would have deleted BoQ1 and blanked 70 rates); OPEN: 143 EXCEL_FORMULA_ERROR false positives from the VBA custom function total_amount_ba"
+  },
+  {
+   "case_id": "B3-R2-CAPEX-MASSDOT-PSR",
+   "role": "client",
+   "skills": [
+    "capex-feasibility-cashflow"
+   ],
+   "tier": "T4",
+   "files": [
+    {
+     "source_url": "https://www.mass.gov/doc/attachment-f-baseline-psr-sample/download",
+     "retrieved": "2026-12-06",
+     "sha256": "75f61856608c3b6f2b896efd67a0541c07e183abb3b8b010642575a3ce49eacb",
+     "cache_path": "/home/user/qs-corpus/B3/raw/massdot_psr_sample.pdf",
+     "licence_note": "Massachusetts DOT public sample (Section 722 Projected Spending Report); not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed 'Monthly Projection' row, 42 months, cumulative 19,667,628.01; printed '% of Bid' row sums to 99.99"
+   },
+   "verdict": "PASS (percent row refused with exit 3; amounts profile 42/42 months exact on 19,667,628.01; 41/42 on the printed budget 19,667,628.00, source-internal 0.01)"
+  },
+  {
+   "case_id": "B3-R2-BILINGUAL-SEARCH",
+   "role": "consultant",
+   "skills": [
+    "tender-evaluation-report",
+    "interim-valuation-certifier"
+   ],
+   "tier": "T4",
+   "files": [
+    {
+     "source_url": "https://www.mercycorps.org/sites/default/files/2020-07/Annex%20A%201%20BoQ%20of%20Rehabilitation%20of%20Ali%20Ben%20Abu%20Talep%20school%20project%20in%20Alhylah%20village%20Brom-Mayfa%20District%20Hadramaut%20Governorate.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "fb6140ecac49776fa237b8c3a947cd7327b6d04fe47ae1245ab4b3f13da09223",
+     "cache_path": "/home/user/qs-corpus/B3/raw/mercycorps_hadramaut_boq.pdf",
+     "licence_note": "NGO public tender annex; not redistributed"
+    },
+    {
+     "source_url": "https://mercycorps.org/sites/default/files/2024-09/bill-of-quantity.pdf",
+     "retrieved": "2026-12-06",
+     "sha256": "0f8ee44c97520d295ee842d7241bfe3de504d9e2a250fafc94cac370519294c1",
+     "cache_path": "/home/user/qs-corpus/B3/raw/mercycorps_solar_boq.pdf",
+     "licence_note": "NGO public tender annex; not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "none: both are unpriced bilingual BoQ forms (quantities only)"
+   },
+   "verdict": "NOT ACHIEVED (no priced bilingual tab of bids or IPC found)"
+  }
+ ]
+}

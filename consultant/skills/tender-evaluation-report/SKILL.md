@@ -11,30 +11,39 @@ metadata:
 
 # PQS Multi-Contractor Tender Evaluation & Front-Loading Detector (تقييم عطاءات المقاولين وكشف التحميل الأمامي)
 
-Evaluates competing Main Contractor bids against the Pre-Tender Estimate (`PTE`) or, when no PTE exists, against the median of
-the other bidders; corrects arithmetic item by item; recomputes dependent and fixed items; verifies conditional discounts
-excluding Provisional Sums; and flags front-loading, unbalanced and abnormally low rates. Read `references/evaluation-rules.md`.
+Evaluates competing Main Contractor bids against the Pre-Tender Estimate (`PTE`) or against the median of the bidders;
+corrects arithmetic item by item; recomputes dependent and fixed items; verifies conditional discounts; and flags
+front-loading, unbalanced and abnormally low rates. Read `references/evaluation-rules.md`.
 
-## Constitutional Gate (cite the Instructions to Bidders)
+## Facts and the Engineer (EITL, strict)
 
-- Give every bid line a unique `master_boq_id`. Published bid tabs repeat item codes; duplicates stop the run (exit `3`).
-- When bidders' stated extensions are entered as `submitted_amounts`, `arithmetic_correction_rule` (`unit_rate_governs` or
-  `amount_governs`) must be cited from the ITB. Each correction is logged in `item_corrections`.
-- Declare each line's `pricing_basis`: `measured` (qty x rate), `pct_of_measured_subtotal` (for example Mobilization = 10% of
-  Sub Total, with `pct`), or `fixed_amount` (owner-fixed contingency or allowance every bidder must carry, with `fixed_amount`).
-- `extension_rounding`: `line` (each extension rounded to cents) or `total_only` (the tender's spreadsheet rounds only the
-  totals). Use the convention the tender documents show.
-- `unbalanced_reference`: `pte` (default when every measured line has `pte_unit_rate`) or `median_of_bidders`.
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
+
+## Required Facts (cite the Instructions to Bidders or the Engineer)
+
+- `rounding.*`, `extension_rounding` (`line` or `total_only`, as the tender's own sheets show), `provisional_sum_total`.
+- `arithmetic_correction_rule` (`unit_rate_governs` or `amount_governs`) when stated extensions are entered as
+  `submitted_amounts`. Each correction is logged in `item_corrections`.
+- `unbalanced_reference` (`pte` or `median_of_bidders`); `unbalanced_rate_ratio_limit`, `unbalanced_low_ratio_limit`,
+  `frontload_share_delta_limit_pct` and `abnormally_low_pct_of_pte`, each a sourced number or `not_applied`. A test that
+  is `not_applied` is reported as not tested, never as passed. `early_stage_item_ids` when the front-loading test applies.
+- Every `pte_items` line: unique `master_boq_id`, `pricing_basis` (`measured`, `pct_of_measured_subtotal` with `pct`, or
+  `fixed_amount` with `fixed_amount`) and `source`. Every contractor: `discount_pct` (0 only when the form of bid offers
+  none), `discount_applies_to_provisional_sum` when a discount is offered, and `source`.
 
 ## Workflow
 
-1. Assemble `pte_items` (with `is_early_cashflow_stage` flags confirmed by the Engineer, optional `max_amount` caps) and the
-   `contractors` (rates, optional stated amounts, discounts, read-out totals).
+1. Assemble the Facts and records above from the bid tab / forms of tender.
 2. Run `scripts/evaluate_contractor_tenders.py --config-json <eval.json> --out PQS_Tender_Evaluation_Report.xlsx`.
 3. Review `rankings` (`rank`, `pct_over_lowest`, `arithmetic_correction_delta`, `unbalanced_items`, `abnormally_low_items`,
-   `exceeds_stated_maximum`, `front_loading_flagged`), `tie_for_lowest`, `item_corrections`, and
-   `formula_reconciliation.status == "ok"` (live workbook totals equal the Decimal engine).
-4. Recommend clarifications or performance-security uplift under FIDIC Sub-Clause 14.2 / ITB rules when front-loading or
-   unbalanced rates are found.
-5. Bids with unpriced items are `INCOMPLETE_UNPRICED_ITEMS`, listed in `incomplete_bidders_not_rankable`, and never returned as
-   `lowest_corrected_bidder`, because a missing rate silently lowers a total.
+   `front_loading_flagged`, `unbalanced_check_applied`), `tie_for_lowest`, `item_corrections`, `provenance` and
+   `formula_reconciliation.status`.
+4. Bids with unpriced items are `INCOMPLETE_UNPRICED_ITEMS`, listed in `incomplete_bidders_not_rankable`, and never returned
+   as `lowest_corrected_bidder`.

@@ -3,21 +3,27 @@
 # requires-python = ">=3.11"
 # dependencies = ["openpyxl>=3.1.2"]
 # ///
-"""Shared Decimal money, zero-assumption input gates and LibreOffice value reconciliation for post-contract ledgers.
+"""Commercial fact gate, Decimal money and LibreOffice value reconciliation for the Consultant and Client packs.
 
-Canonical copy lives in consultant/skills/interim-valuation-certifier/scripts/ and is vendored byte-for-byte
-into the other post-contract skills by scripts/sync_skills.py (COMPANION_CLI_VENDORS).
+Canonical copy lives in consultant/skills/interim-valuation-certifier/scripts/ and is vendored byte-for-byte into the
+other Consultant / Client skills by scripts/sync_skills.py (COMPANION_CLI_VENDORS).
+
+Strict EITL rule: every value that can change a number or a decision is a Fact read through `qs_eitl.FactBook`
+(cited from the documents or confirmed by the Engineer). Line records (BOQ items, certificates, change orders) carry
+their own `source`. Nothing here has a default: rounding decimals and mode, percentages and thresholds are all Facts.
+A missing Fact or an unreadable record stops the engine with exit 3 and the shared NEEDS_ENGINEER envelope.
 """
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
 import tempfile
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_UP, Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterable
 
 import openpyxl
 
@@ -25,6 +31,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from qs_eitl import EXIT_NEEDS_ENGINEER, FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
 from qs_excel_engine import find_soffice, to_decimal  # noqa: E402
 
 ROUNDING_MODES = {
@@ -33,45 +40,100 @@ ROUNDING_MODES = {
     "down": ROUND_DOWN,
     "up": ROUND_UP,
 }
-EXIT_ZERO_ASSUMPTION = 3
+NOT_APPLIED = "not_applied"
+EXIT_ZERO_ASSUMPTION = EXIT_NEEDS_ENGINEER  # kept for callers written before the shared envelope existed
+
+__all__ = [
+    "EXIT_NEEDS_ENGINEER", "FactBook", "Money", "NOT_APPLIED", "NeedsEngineer", "Question", "ROUNDING_MODES",
+    "add_provenance_sheet", "ask", "check_source", "dec", "gap", "money_from_facts", "pct", "reconcile_formulas",
+    "rule_or_not_applied", "run_engine", "source_text", "stop",
+]
 
 
-class ZeroAssumptionError(ValueError):
-    """Raised when a contractual fact is missing; callers exit with code 3 instead of guessing."""
+# --------------------------------------------------------------------------------------------- questions and gaps
+def ask(field: str, en: str, ar: str, why: str = "", options: Iterable[dict[str, Any]] | None = None) -> Question:
+    """A bilingual EITL question. Options may only carry values found in the documents, each with its citation."""
+    return Question(field, why or "needed to compute the result", en, ar, list(options or []))
 
 
-def fail_closed(msg: str) -> None:
-    print(f"[FAIL] Zero-Assumption Gate: {msg}", file=sys.stderr)
-    sys.exit(EXIT_ZERO_ASSUMPTION)
+def gap(field: str, reason: str, en: str, ar: str, *, why: str = "", options: Iterable[dict[str, Any]] | None = None) -> NeedsEngineer:
+    """A single missing or unreadable Fact found while reading line records (raise it; the CLI prints the envelope)."""
+    q = ask(field, en, ar, why, options)
+    return NeedsEngineer([{"field": field, "reason": f"'{field}' {reason}", "question": q.as_dict()}])
 
 
-def dec(value: Any, field: str, *, allow_negative: bool = True, required: bool = True) -> Decimal | None:
-    """Parse a contractual number exactly; a missing or non-numeric required value is a hard stop."""
+def stop(fb: FactBook, err: NeedsEngineer) -> NeedsEngineer:
+    """Merge Facts already missing in the FactBook with a record-level gap, so every question is listed at once."""
+    return NeedsEngineer(list(fb.missing) + [m for m in err.missing if m["field"] not in {x["field"] for x in fb.missing}])
+
+
+def dec(value: Any, field: str, *, allow_negative: bool = True, required: bool = True, en: str | None = None, ar: str | None = None) -> Decimal | None:
+    """Parse a number written in a cited record exactly; a missing or non-numeric required value is a NEEDS_ENGINEER stop."""
     d = to_decimal(value)
     if d is None:
         if required:
-            raise ZeroAssumptionError(f"'{field}' is missing or not numeric ({value!r}).")
+            raise gap(field, f"is missing or not numeric ({value!r})",
+                      en or f"The value '{field}' is missing or unreadable in the documents. What is it, and where is it written?",
+                      ar or f"القيمة '{field}' غير موجودة أو غير مقروءة في المستندات. ما هي قيمتها وأين وردت؟")
         return None
     if not allow_negative and d < 0:
-        raise ZeroAssumptionError(f"'{field}' must not be negative ({d}).")
+        raise gap(field, f"must not be negative ({d})",
+                  f"'{field}' reads as negative ({d}). Please confirm the correct figure from the documents.",
+                  f"القيمة '{field}' سالبة ({d}). يرجى تأكيد الرقم الصحيح من المستندات.")
     return d
 
 
 def pct(value: Any, field: str, *, required: bool = True) -> Decimal | None:
     d = dec(value, field, allow_negative=False, required=required)
     if d is not None and d > Decimal("100"):
-        raise ZeroAssumptionError(f"'{field}' is a percentage and must be within 0..100 ({d}).")
+        raise gap(field, f"is a percentage and must be within 0..100 ({d})",
+                  f"'{field}' reads as {d}%, outside 0..100. What is the correct percentage in the documents?",
+                  f"النسبة '{field}' تساوي {d}% خارج المدى 0..100. ما النسبة الصحيحة في المستندات؟")
     return d
 
 
-class Money:
-    """Currency quantiser bound to the contract's minor unit and rounding rule (both are inputs, never assumed)."""
+def check_source(fb: FactBook, field: str, source: Any, en: str, ar: str) -> bool:
+    """Validate a record's citation with the same rule as a Fact (document file+locator, or Engineer Q+A)."""
+    sub = FactBook({"_r": {"value": "cited", "source": source}})
+    ok = sub.get("_r", ask(field, en, ar, "every line record must be cited"), kind="text") is not None
+    for m in sub.missing:
+        m = dict(m)
+        m["reason"] = m["reason"].replace("'_r'", f"'{field}'")
+        fb.missing.append(m)
+    return ok
 
-    def __init__(self, decimals: int = 2, rounding: str = "half_up") -> None:
+
+def rule_or_not_applied(fb: FactBook, path: str, q: Question, **kw: Any) -> Any:
+    """A threshold or optional contract rule: either a sourced value or a sourced decision that it does not apply."""
+    raw = fb.cfg
+    for part in path.split("."):
+        raw = raw.get(part) if isinstance(raw, dict) else None
+    if isinstance(raw, dict) and raw.get("value") == NOT_APPLIED:
+        return fb.get(path, q, kind="enum", choices=[NOT_APPLIED])
+    return fb.get(path, q, **kw)
+
+
+def source_text(src: Any) -> str:
+    """Human-readable citation for a workbook Source column."""
+    if isinstance(src, dict):
+        if src.get("type") == "document":
+            return f"[{src.get('file')} - {src.get('locator')}]"
+        if src.get("type") == "engineer":
+            return f"[Engineer: {src.get('answer')} ({src.get('confirmed_at') or 'confirmed in chat'})]"
+    return "" if src is None else str(src)
+
+
+# --------------------------------------------------------------------------------------------- money
+class Money:
+    """Currency quantiser bound to the contract's minor unit and rounding rule. Both are Facts; there is no default."""
+
+    def __init__(self, decimals: int, rounding: str) -> None:
         if rounding not in ROUNDING_MODES:
-            raise ZeroAssumptionError(f"rounding '{rounding}' must be one of {sorted(ROUNDING_MODES)}.")
+            raise gap("rounding.mode", f"must be one of {sorted(ROUNDING_MODES)} ({rounding!r})",
+                      "Which rounding rule does the contract / tender use for money?", "ما قاعدة تقريب المبالغ في العقد / المناقصة؟")
         if not 0 <= int(decimals) <= 4:
-            raise ZeroAssumptionError(f"minor_unit_decimals must be 0..4 ({decimals}).")
+            raise gap("rounding.minor_unit_decimals", f"must be 0..4 ({decimals})",
+                      "How many decimals does the contract currency use?", "كم عدد الكسور العشرية لعملة العقد؟")
         self.decimals = int(decimals)
         self.rounding = rounding
         self.quantum = Decimal(1).scaleb(-self.decimals)
@@ -92,11 +154,52 @@ class Money:
         return "#,##0" if self.decimals == 0 else "#,##0." + "0" * self.decimals
 
 
-def money_from_cfg(cfg: dict[str, Any]) -> Money:
-    rnd = cfg.get("rounding") or {}
-    return Money(int(rnd.get("minor_unit_decimals", 2)), str(rnd.get("mode", "half_up")))
+def money_from_facts(fb: FactBook, prefix: str = "rounding") -> Money | None:
+    """Read the currency minor unit and rounding mode as Facts (no default). Returns None when either is missing."""
+    d = fb.get(f"{prefix}.minor_unit_decimals", ask(
+        f"{prefix}.minor_unit_decimals",
+        "How many decimal places does the contract currency use for money (for example 2 for cents, 0 for whole units, 3 for fils)?",
+        "كم عدد الخانات العشرية للمبالغ بعملة العقد (مثلا 2 للسنتات، 0 للوحدات الصحيحة، 3 للفلس)؟",
+        "every money figure is rounded to the contract's minor unit"), kind="int", minimum=Decimal("0"), maximum=Decimal("4"))
+    mode = fb.get(f"{prefix}.mode", ask(
+        f"{prefix}.mode",
+        "Which rounding rule applies to money: half_up (0.005 -> 0.01), half_even (banker's), down or up?",
+        "ما قاعدة التقريب للمبالغ: half_up (0.005 تقرب لأعلى)، half_even (تقريب بنكي)، down أو up؟",
+        "rounding changes every extended amount"), kind="enum", choices=sorted(ROUNDING_MODES))
+    if d is None or mode is None:
+        return None
+    return Money(int(d), str(mode))
 
 
+# --------------------------------------------------------------------------------------------- provenance
+def add_provenance_sheet(wb: Any, ledger: list[dict[str, Any]], title: str = "Provenance") -> None:
+    """Write every Fact the result depends on, with its source, into the output workbook."""
+    ws = wb.create_sheet(title)
+    ws.append(["Fact", "Value", "Source type", "File / Question", "Locator / Answer", "Confirmed at"])
+    for row in ledger:
+        src = row.get("source") or {}
+        if src.get("type") == "document":
+            ws.append([row["field"], row["value"], "document", src.get("file"), src.get("locator"), None])
+        else:
+            ws.append([row["field"], row["value"], src.get("type"), src.get("question"), src.get("answer"), src.get("confirmed_at")])
+
+
+def run_engine(fn: Callable[..., dict[str, Any]], cfg: dict[str, Any], *args: Any) -> None:
+    """Run an engine; a NEEDS_ENGINEER stop prints the shared envelope and exits 3, otherwise print the JSON result."""
+    try:
+        res = fn(cfg, *args)
+    except NeedsEngineer as err:
+        lang = cfg.get("engineer_language") if isinstance(cfg, dict) else None
+        emit_needs_engineer(err, language=lang if lang in ("ar", "en") else None)
+        return
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+
+
+def load_config(path: str) -> dict[str, Any]:
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+# --------------------------------------------------------------------------------------------- LibreOffice reconciliation
 def recalc_cell_values(xlsx_path: Path, cells: dict[str, tuple[str, str]], timeout_sec: int = 120) -> dict[str, Any]:
     """Recalculate the workbook in headless LibreOffice and read back the named cells' computed values."""
     soffice_bin = find_soffice()
@@ -142,8 +245,3 @@ def reconcile_formulas(xlsx_path: Path, expected: dict[str, Decimal], cells: dic
         "checked": len(expected),
         "mismatches": mismatches,
     }
-
-
-def cite(obj: dict[str, Any]) -> str:
-    """Return the citation string carried with an input fact (empty when the Engineer confirmed it in chat)."""
-    return str(obj.get("source") or obj.get("citation") or "")

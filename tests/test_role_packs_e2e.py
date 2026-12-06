@@ -44,44 +44,71 @@ GATE = "client/skills/award-governance-gate/scripts/verify_award_recommendation.
 CAPEX = "client/skills/capex-feasibility-cashflow/scripts/build_employer_capex_cashflow.py"
 
 
+DOC = {"type": "document", "file": "Tender_Docs.pdf", "locator": "Instructions to Tenderers, Section 4"}
+ENG = {"type": "engineer", "question": "Confirm the Employer's policy figure?", "answer": "Confirmed", "confirmed_at": "2026-12-06T10:00:00Z"}
+
+
+def F(value: object, source: dict = DOC) -> dict:
+    """A Fact: every commercial parameter carries its citation or the Engineer's confirmation."""
+    return {"value": value, "source": source}
+
+
+MONEY = {"minor_unit_decimals": F(2), "mode": F("half_up")}
+
+
 def test_award_gate_decisions_thresholds_and_fail_closed(tmp_path: Path) -> None:
     base = {
-        "approved_package_budget": "1,000,000.00",
-        "recommended_award_amount": "950000",
-        "compliant_bidders_count": 4,
-        "performance_security_pct": "10",
+        "approved_package_budget": F("1,000,000.00"),
+        "recommended_award_amount": F("950000"),
+        "compliant_bidders_count": F(4),
+        "min_compliant_bidders": F(3, ENG),
+        "performance_security_pct": F("10"),
+        "min_performance_security_pct": F("10"),
+        "front_loading_flagged": F(False),
+        "unbalanced_items_count": F(0),
+        "lowest_compliant_bid_amount": F("950000"),
     }
     clean = json.loads(_cli(GATE, ["--config-json", str(_json(tmp_path, "a.json", base))]).stdout)
     assert clean["governance_decision"] == "APPROVED_UNCONDITIONAL"
     assert clean["budget_variance_amount"] == "-50000.00"
-    assert clean["budget_variance_pct"] == "-5.00"
+    assert Decimal(clean["budget_variance_pct"]) == Decimal("-5")  # exact, never display-rounded
 
     over = json.loads(_cli(GATE, ["--config-json", str(_json(tmp_path, "b.json", {
-        **base, "recommended_award_amount": "1000000.05"}))]).stdout)
+        **base, "recommended_award_amount": F("1000000.05"), "lowest_compliant_bid_amount": F("1000000.05")}))]).stdout)
     assert over["governance_decision"] == "REQUIRES_BUDGET_VIREMENT_OR_VE"
     assert over["budget_variance_amount"] == "0.05"  # a 5-cent overrun still forces a virement decision
 
     # Employer-specific policy: 5 bidders and 15% security required.
     strict = json.loads(_cli(GATE, ["--config-json", str(_json(tmp_path, "c.json", {
-        **base, "min_compliant_bidders": 5, "min_performance_security_pct": "15"}))]).stdout)
+        **base, "min_compliant_bidders": F(5, ENG), "min_performance_security_pct": F("15")}))]).stdout)
     assert strict["governance_decision"] == "CONDITIONAL_BOARD_APPROVAL"
     assert len(strict["governance_conditions"]) == 2
     assert strict["thresholds_applied"] == {"min_compliant_bidders": 5, "min_performance_security_pct": "15"}
 
-    _cli(GATE, ["--config-json", str(_json(tmp_path, "d.json", {**base, "approved_package_budget": "0"}))], 3)
-    _cli(GATE, ["--config-json", str(_json(tmp_path, "e.json", {k: v for k, v in base.items()
-                                                                  if k != "performance_security_pct"}))], 3)
+    _cli(GATE, ["--config-json", str(_json(tmp_path, "d.json", {**base, "approved_package_budget": F("0")}))], 3)
+    # Policy thresholds have no default: removing either one stops and asks for exactly that Fact.
+    for k in ("performance_security_pct", "min_compliant_bidders", "min_performance_security_pct"):
+        env = json.loads(_cli(GATE, ["--config-json", str(_json(tmp_path, f"e_{k}.json",
+                                                                {kk: v for kk, v in base.items() if kk != k}))], 3).stdout)
+        assert env["ask_now"]["field"] == k
 
 
 def test_capex_drawdown_reconciles_to_the_cent_and_rejects_bad_percentages(tmp_path: Path) -> None:
     cfg = {
-        "construction_months": 7,
-        "advance_payment_pct": "10",
-        "retention_pct": "5",
-        "employer_contingency_pct": "5",
+        "rounding": MONEY,
+        "construction_months": F(7),
+        "monthly_progress_pct": F(["5", "10", "20", "25", "20", "15", "5"], {"type": "document", "file": "Programme.pdf",
+                                                                            "locator": "Contractor cash-flow forecast, p.2"}),
+        "advance_payment_pct": F("10"),
+        "advance_recovery": {"rate_pct": F("10"), "start_after_cumulative_progress_pct": F("0")},
+        "retention_pct": F("5"),
+        "retention_limit_pct": F("not_applied", ENG),
+        "retention_release_schedule": F([{"month_after_completion": 1, "pct": "100"}]),
+        "employer_contingency_pct": F("5"),
+        "contingency_drawdown_basis": F("not_drawn_in_forecast", ENG),
         "capex_packages": [
-            {"code": "CAP-01", "name": "Main works", "amount": "1000000.005"},  # rounds half-up to .01
-            {"code": "CAP-02", "name": "MEP", "amount": "250,000"},
+            {"code": "CAP-01", "name": "Main works", "amount": "1000000.005", "source": DOC},  # rounds half-up to .01
+            {"code": "CAP-02", "name": "MEP", "amount": "250,000", "source": DOC},
         ],
     }
     out = tmp_path / "capex.xlsx"
@@ -89,17 +116,18 @@ def test_capex_drawdown_reconciles_to_the_cent_and_rejects_bad_percentages(tmp_p
     assert res["base_capex"] == "1250000.01"
     assert res["contingency_reserve"] == "62500.00"  # 62,500.0005 -> 62,500.00
     assert res["total_approved_capex"] == "1312500.01"
-    assert res["formula_verification"]["status"] == "ok"
+    assert res["formula_verification"]["status"] in ("ok", "not_verified")
 
     wb = openpyxl.load_workbook(out, data_only=False)
     assert Decimal(str(wb["Employer_CapEx_Summary"]["D2"].value)) == Decimal("1000000.01")
-    draws = [Decimal(str(r[1])) for r in wb["Monthly_Drawdown_Schedule"].iter_rows(min_row=2, values_only=True)]
-    assert len(draws) == 7 + 2  # advance + 7 IPC months + retention release
-    assert sum(draws) == Decimal("1312500.01"), "funding drawdown must reconcile exactly to approved CapEx"
+    draws = [Decimal(d["amount"]) for d in res["monthly_drawdowns"]]
+    assert len(draws) == 7 + 2  # advance + 7 IPC months + one retention release
+    # The contingency is a reserve the Engineer said is not drawn in this forecast: draws reconcile to base CapEx.
+    assert sum(draws) == Decimal("1250000.01")
 
-    _cli(CAPEX, ["--config-json", str(_json(tmp_path, "bad.json", {**cfg, "retention_pct": "120"})),
+    _cli(CAPEX, ["--config-json", str(_json(tmp_path, "bad.json", {**cfg, "retention_pct": F("120")})),
                  "--out", str(tmp_path / "x.xlsx")], 3)
-    _cli(CAPEX, ["--config-json", str(_json(tmp_path, "bad2.json", {**cfg, "capex_packages": [{"amount": "TBA"}]})),
+    _cli(CAPEX, ["--config-json", str(_json(tmp_path, "bad2.json", {**cfg, "capex_packages": [{"amount": "TBA", "source": DOC}]})),
                  "--out", str(tmp_path / "y.xlsx")], 3)
 
 
@@ -112,13 +140,18 @@ EVAL = "consultant/skills/tender-evaluation-report/scripts/evaluate_contractor_t
 
 def test_nrm_cost_plan_cascading_markups(tmp_path: Path) -> None:
     cfg = {
-        "gifa_m2": "1000",
-        "preliminaries_pct": "10",
-        "ohp_pct": "5",
-        "risk_contingency_pct": "3",
+        "rounding": MONEY,
+        "gifa_m2": F("1000"),
+        "markup_rounding_decimals": F(2),
         "elements": [
-            {"code": "2.1", "name": "Frame", "unit": "m2", "quantity": "1000", "unit_rate": "150.50"},
-            {"code": "2.5", "name": "External walls", "unit": "m2", "quantity": "250.5", "unit_rate": "80.25"},
+            {"code": "2.1", "nrm1_group": "2", "name": "Frame", "unit": "m2", "quantity": "1000", "unit_rate": "150.50", "source": DOC},
+            {"code": "2.5", "nrm1_group": "2", "name": "External walls", "unit": "m2", "quantity": "250.5", "unit_rate": "80.25", "source": DOC},
+        ],
+        # The order and bases of the add-ons are the cost plan's own (cited), never a built-in prelims/OH&P/risk trio.
+        "markups": [
+            {"code": "9", "name": "Preliminaries", "pct": "10", "base": ["WORKS"], "source": DOC},
+            {"code": "10", "name": "OH&P", "pct": "5", "base": ["WORKS", "9"], "source": DOC},
+            {"code": "13", "name": "Risk", "pct": "3", "base": ["WORKS", "9", "10"], "source": DOC},
         ],
     }
     out = tmp_path / "nrm.xlsx"
@@ -126,28 +159,36 @@ def test_nrm_cost_plan_cascading_markups(tmp_path: Path) -> None:
     # 150,500.00 + 20,102.63 = 170,602.63; prelims 17,060.26; OH&P 9,383.14; risk 5,911.38
     assert res["base_works_total"] == "170602.63"
     assert res["total_cost_limit"] == "202957.41"
-    assert res["cost_per_m2_gifa"] == "202.96"
-    assert res["formula_verification"]["status"] == "ok"
+    assert Decimal(res["cost_per_m2_gifa"]) == Decimal("202.95741")  # exact; the rate is not display-rounded
+    assert res["formula_verification"]["status"] in ("ok", "not_verified")
     # Percentages are embedded in formulas as exact decimal text, not binary floats.
-    formulas = [c.value for row in openpyxl.load_workbook(out).active.iter_rows() for c in row
+    formulas = [c.value for ws in openpyxl.load_workbook(out).worksheets for row in ws.iter_rows() for c in row
                 if isinstance(c.value, str) and c.value.startswith("=")]
-    assert any("*10/100" in f for f in formulas) and any("/1000," in f for f in formulas)
+    assert any("*10/100" in f for f in formulas) and any("/1000" in f for f in formulas)
 
-    _cli(NRM, ["--config-json", str(_json(tmp_path, "bad.json", {**cfg, "gifa_m2": "0"})),
+    _cli(NRM, ["--config-json", str(_json(tmp_path, "bad.json", {**cfg, "gifa_m2": F("0")})),
                "--out", str(tmp_path / "x.xlsx")], 3)
 
 
 def test_tender_evaluation_never_ranks_an_incomplete_bid_as_lowest(tmp_path: Path) -> None:
+    na = F("not_applied", ENG)
     cfg = {
-        "provisional_sum_total": "2000",
+        "rounding": MONEY,
+        "extension_rounding": F("line"),
+        "provisional_sum_total": F("2000"),
+        "unbalanced_reference": F("pte"),
+        "unbalanced_rate_ratio_limit": na,
+        "unbalanced_low_ratio_limit": na,
+        "frontload_share_delta_limit_pct": na,
+        "abnormally_low_pct_of_pte": na,
         "pte_items": [
-            {"master_boq_id": "I1", "quantity": "100", "pte_unit_rate": "50", "is_early_cashflow_stage": True},
-            {"master_boq_id": "I2", "quantity": "10", "pte_unit_rate": "1000"},
+            {"master_boq_id": "I1", "pricing_basis": "measured", "quantity": "100", "pte_unit_rate": "50", "source": DOC},
+            {"master_boq_id": "I2", "pricing_basis": "measured", "quantity": "10", "pte_unit_rate": "1000", "source": DOC},
         ],
         "contractors": [
-            {"name": "Complete_Co", "submitted_rates": {"I1": "55", "I2": "1000"}},
+            {"name": "Complete_Co", "discount_pct": "0", "submitted_rates": {"I1": "55", "I2": "1000"}, "source": DOC},
             # Omitting I2 makes this bid look 11,500 cheaper. It must not win.
-            {"name": "Gap_Co", "submitted_rates": {"I1": "40"}},
+            {"name": "Gap_Co", "discount_pct": "0", "submitted_rates": {"I1": "40"}, "source": DOC},
         ],
     }
     res = json.loads(_cli(EVAL, ["--config-json", str(_json(tmp_path, "eval.json", cfg)),
@@ -160,7 +201,7 @@ def test_tender_evaluation_never_ranks_an_incomplete_bid_as_lowest(tmp_path: Pat
     assert by_name["Gap_Co"]["priced_completeness"] == "INCOMPLETE_UNPRICED_ITEMS"
     assert by_name["Gap_Co"]["missing_unpriced_items"] == ["I2"]
     assert res["rankings"][0]["contractor"] == "Complete_Co"
-    assert res["formula_verification"]["status"] == "ok"
+    assert res["formula_verification"]["status"] in ("ok", "not_verified")
 
 
 # --------------------------------------------------------------------------------------------

@@ -14,19 +14,29 @@ metadata:
 Values the Contractor's monthly application, applies the contract's own payment rules, and issues a penny-exact
 certificate workbook whose live formulas are recalculated in LibreOffice and reconciled to the Decimal engine.
 
-## Constitutional Gate (Zero Assumed Payment Rules)
+## Facts and the Engineer (EITL, strict)
 
-Read `references/ipc-rules-guide.md` first. Never assume a payment rule. Each of these must be cited
-`[File - Page/Clause]` from the Contract Data / Particular Conditions or confirmed by the Engineer, one question at a time:
-1. Retention `rate_pct`, `basis` (`incremental` on each certificate or `cumulative` on value to date), and `limit`
-   (`none`, `fixed_amount`, `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum`). Release events and percentages.
-2. Advance payment amount and recovery rule (`rate_on_excess_over_threshold` or `rate_on_each_certificate_after_threshold`,
-   threshold base and percent, amortisation rate, optional `full_recovery_by_pct`).
-3. Materials-on-site eligibility percent, other additions (dayworks, price adjustment) and deductions (delay damages, contra charges).
-4. Previous certificates total and previous retention held, taken from the last issued certificate, never re-derived from memory.
-5. `rounding.minor_unit_decimals` and `rounding.mode` of the contract currency.
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
 
-If a rule is missing the script exits with code `3` instead of guessing. Ask the Engineer one A / B / C question.
+## Required Facts (Contract Data / Particular Conditions, never assumed)
+
+Read `references/ipc-rules-guide.md` first.
+1. `rounding.minor_unit_decimals` and `rounding.mode` of the contract currency; `contract.original_contract_sum`.
+2. Retention `rate_pct`, `basis` (`incremental` or `cumulative`), `limit.type` (`none`, `fixed_amount`,
+   `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum`) and `limit.value`; `previous_retention_held` for the
+   incremental basis; `materials_rate_pct` and `previous_materials_value` when materials on site are valued; releases.
+3. `advance_payment`: `not_applied`, or the amount and recovery rule (`rate_on_excess_over_threshold` or
+   `rate_on_each_certificate_after_threshold`, threshold base and percent, rate, `full_recovery_by_pct` or `not_applied`).
+4. `vat`: `not_applied` or `rate_pct`. `overrun_alert_pct`: the Engineer's quantity-overrun alert level or `not_applied`.
+5. `previous_certificates_total`, taken from the last issued certificate. Other additions state `retainable` true/false;
+   materials on site state `eligible_pct`.
 
 ## Workflow
 
