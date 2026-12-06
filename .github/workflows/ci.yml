@@ -117,4 +117,6 @@ jobs:
           $dest = Join-Path $env:RUNNER_TEMP "skills"
           python scripts/install_local.py --dest $dest
           python scripts/install_local.py --dest $dest
-          if ((Get-ChildItem $dest -Directory).Count -ne 24) { throw "expected 24 installed skills" }
+          $expected = [int](python -c "import pathlib; print(len(list(pathlib.Path('.').glob('*/skills/*/SKILL.md'))))")
+          $installed = (Get-ChildItem $dest -Directory).Count
+          if ($expected -lt 24 -or $installed -ne $expected) { throw "expected $expected installed skills, got $installed" }
