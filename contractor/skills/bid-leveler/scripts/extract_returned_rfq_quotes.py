@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -177,7 +178,8 @@ def extract_quotes(
         wb_m.close()
         wb_mf.close()
 
-    dup_keys = sorted({ln["key"] for ln in base["lines"] if sum(1 for x in base["lines"] if x["key"] == ln["key"]) > 1})
+    key_count = Counter(ln["key"] for ln in base["lines"])
+    dup_keys = sorted(k for k, n in key_count.items() if n > 1)
     if dup_keys:
         # Lines are paired by their key; a key that repeats (item numbers restarting per bill) cannot pair them.
         q = _layout_question(master_rfq_xlsx, "issued RFQ", openpyxl.load_workbook(str(master_rfq_xlsx), read_only=False))
