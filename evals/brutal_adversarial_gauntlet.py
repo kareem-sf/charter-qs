@@ -979,7 +979,7 @@ def run_pillar_5_boq_packager(runner: GauntletRunner, tmp: Path) -> None:
             {"package_code": "WP-01", "package_name": "Earth", "procurement_mode": "SUBCONTRACT_SUPPLY_APPLY", "master_boq_ids": [id1]},
             {"package_code": "WP-02", "package_name": "Conc", "procurement_mode": "SUBCONTRACT_SUPPLY_APPLY", "master_boq_ids": [id1, id2]},
         ]),
-        ("P5.03", "Incomplete coverage conservation failure atomic rollback (0 files leaked)", 4, [
+        ("P5.03", "Incomplete coverage conservation failure: exit 3 Make-vs-Buy question, atomic rollback (0 files leaked)", 3, [
             {"package_code": "WP-01", "package_name": "Earth", "procurement_mode": "SUBCONTRACT_SUPPLY_APPLY", "master_boq_ids": [id1]},
         ]),
     ]

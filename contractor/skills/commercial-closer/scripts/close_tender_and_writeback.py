@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import defaultdict
 from decimal import Decimal
@@ -36,6 +37,7 @@ from qs_excel_engine import (  # noqa: E402
     FONT_HEADER,
     ROUNDING_MODE_CHOICES,
     auto_fit_columns,
+    parse_boq_with_schema,
     recalculate_and_verify_xlsx,
     round_money,
     to_decimal,
@@ -72,8 +74,60 @@ MODEL_DEFINITION = [
 ]
 
 
+# Impact of each fact on the tender sum (qs_eitl orders ask_now by it): the markup and contingency percentages and
+# their bases decide the price; cash-flow terms and durations change a figure; rounding is presentation.
+_IMPACT = {
+    "ohp_markup_pct": "DECISIVE", "ohp_base": "DECISIVE", "risk_contingency_pct": "DECISIVE", "risk_base": "DECISIVE",
+    "dry_cost_items": "DECISIVE", "percentage_extension_rule": "DECISIVE",
+    "rate_rounding_decimals": "PRESENTATION", "rate_rounding_mode": "PRESENTATION",
+    "amount_rounding_mode": "PRESENTATION", "amount_rounding_decimals": "PRESENTATION",
+    "rounding_drift_policy": "PRESENTATION",
+}
+
+
 def _q(field: str, why: str, en: str, ar: str, options: list[dict[str, Any]] | None = None) -> Question:
-    return Question(field, why, en, ar, list(options or []))
+    return Question(field, why, en, ar, list(options or []), _IMPACT.get(field, "MATERIAL"))
+
+
+_PCT_TEXT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
+
+
+def bill_percentage_lines(client_boq: Path | None, schema_json: Path | None,
+                          items: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Lines of the client bill (and of the dry-cost table) that are percentages: a percentage unit, a percentage-of-
+    base line, or a description that states a %. Shown, with their cells, beside the markup and contingency questions
+    so the Engineer sees where the bill itself carries them. Candidates only: never applied by the engine."""
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    if client_boq and schema_json and client_boq.exists() and schema_json.exists():
+        try:
+            raw = json.loads(schema_json.read_text(encoding="utf-8-sig"))
+            sc = (raw.get("excel_schemas") or {}).get(client_boq.name) or raw
+            rep = parse_boq_with_schema(client_boq, sc)
+        except Exception:  # noqa: BLE001 - candidates are optional; the write-back reports a bad schema itself
+            rep = None
+        for r in (rep.rows if rep else []):
+            if r.row_kind not in ("MEASURED_ITEM", "RATE_ONLY", "PROVISIONAL_SUM"):
+                continue
+            m = _PCT_TEXT_RE.search(r.raw_description or "")
+            qty = to_decimal(r.quantity)
+            # A % written in a measured item's description is a specification (98% compaction), not a markup line:
+            # only provisional sums and single-unit / unquantified lines that state a % are candidates.
+            single = r.row_kind == "PROVISIONAL_SUM" or qty is None or qty == 1
+            if "PERCENTAGE_OF_BASE_ITEM" in r.anomalies or str(r.unit).strip() == "%" or (m and single):
+                seen.add(r.master_boq_id)
+                out.append({"value": None, "percentage_line": r.master_boq_id,
+                            "stated_pct": m.group(1) if (m and single) else None,
+                            "label": f"{r.raw_description[:90]} [{r.unit}]",
+                            "source": {"type": "document", "file": client_boq.name,
+                                       "locator": f"{r.sheet_name}!R{r.row_number}"}})
+    for it in items or []:
+        if not isinstance(it, dict) or str(it.get("master_boq_id")) in seen:
+            continue
+        if it.get("percentage_of_base") is True or "PERCENTAGE_OF_BASE_ITEM" in (it.get("anomalies") or []):
+            out.append({"value": None, "percentage_line": str(it.get("master_boq_id")), "stated_pct": None,
+                        "label": f"{str(it.get('description') or '')[:90]} (dry-cost table)"})
+    return out
 
 
 def _opts(values: tuple[str, ...] | list[str]) -> list[dict[str, Any]]:
@@ -122,11 +176,35 @@ def _sheet_round(expr: str, decimals: int, mode: str) -> str | None:
     return f"={func}({expr},{decimals})" if func else None
 
 
-def _read_facts(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
-    """Read every Fact in a fixed order so `ask_now` is always the next question the Engineer should answer."""
+def _read_facts(cfg: dict[str, Any], pct_lines: list[dict[str, Any]] | None = None) -> tuple[dict[str, Any], FactBook]:
+    """Read every Fact; `ask_now` is the decisive one first (markup and contingency and their bases), with the bill's
+    own percentage lines listed as cited candidates beside them."""
     fb = FactBook(cfg)
     f: dict[str, Any] = {}
     cf = "cashflow_terms"
+    pct_opts = list(pct_lines or [])
+    pct_note = (" The bill has percentage lines: " + "; ".join(
+        f"{o['label']} ({(o.get('source') or {}).get('locator', o['percentage_line'])})" for o in pct_opts[:6]) + "."
+        if pct_opts else "")
+
+    f["risk_pct"] = fb.get("risk_contingency_pct", _q(
+        "risk_contingency_pct", "Risk allowance added to cost.",
+        "What risk / escalation contingency % applies?" + pct_note, "ما نسبة احتياطي المخاطر / التصعيد؟", pct_opts),
+        kind="percent")
+    if f["risk_pct"] is not None and f["risk_pct"] > 0:
+        f["risk_base"] = fb.get("risk_base", _q(
+            "risk_base", "The same % on a different base gives a different sum.",
+            "On which base is the risk contingency calculated?", "على أي أساس تُحسب نسبة احتياطي المخاطر؟",
+            _opts(RISK_BASES)), kind="enum", choices=RISK_BASES)
+    f["ohp_pct"] = fb.get("ohp_markup_pct", _q(
+        "ohp_markup_pct", "Head-office overhead and profit added to cost.",
+        "What head-office overhead and profit % applies?" + pct_note, "ما نسبة المصاريف الإدارية والربح؟", pct_opts),
+        kind="percent")
+    if f["ohp_pct"] is not None and f["ohp_pct"] > 0:
+        f["ohp_base"] = fb.get("ohp_base", _q(
+            "ohp_base", "OH&P on cost with or without financing and risk gives different sums.",
+            "On which cost base is OH&P calculated?", "على أي أساس تكلفة تُحسب المصاريف الإدارية والربح؟",
+            _opts(OHP_BASES)), kind="enum", choices=OHP_BASES)
 
     items = _table_fact(fb, "dry_cost_items", _q(
         "dry_cost_items",
@@ -145,27 +223,12 @@ def _read_facts(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
         "ما هي بنود المصاريف العمومية للموقع المعتمدة (القائمة الفارغة تحتاج تأكيداً أيضاً)؟"))
     f["prelims"] = prelims
 
-    f["risk_pct"] = fb.get("risk_contingency_pct", _q(
-        "risk_contingency_pct", "Risk allowance added to cost.",
-        "What risk / escalation contingency % applies?", "ما نسبة احتياطي المخاطر / التصعيد؟"), kind="percent")
     if f["risk_pct"] is not None and f["risk_pct"] > 0:
-        f["risk_base"] = fb.get("risk_base", _q(
-            "risk_base", "The same % on a different base gives a different sum.",
-            "On which base is the risk contingency calculated?", "على أي أساس تُحسب نسبة احتياطي المخاطر؟",
-            _opts(RISK_BASES)), kind="enum", choices=RISK_BASES)
         f["risk_spent"] = fb.get(f"{cf}.risk_contingency_in_cost_outflow", _q(
             f"{cf}.risk_contingency_in_cost_outflow", "Changes the cash out and so the financing cost.",
             "Is the risk contingency modelled as cost actually spent in the cash flow?",
             "هل يُعامل احتياطي المخاطر كتكلفة مصروفة فعلاً في التدفق النقدي؟",
             [{"value": True}, {"value": False}]), kind="bool")
-    f["ohp_pct"] = fb.get("ohp_markup_pct", _q(
-        "ohp_markup_pct", "Head-office overhead and profit added to cost.",
-        "What head-office overhead and profit % applies?", "ما نسبة المصاريف الإدارية والربح؟"), kind="percent")
-    if f["ohp_pct"] is not None and f["ohp_pct"] > 0:
-        f["ohp_base"] = fb.get("ohp_base", _q(
-            "ohp_base", "OH&P on cost with or without financing and risk gives different sums.",
-            "On which cost base is OH&P calculated?", "على أي أساس تكلفة تُحسب المصاريف الإدارية والربح؟",
-            _opts(OHP_BASES)), kind="enum", choices=OHP_BASES)
     f["spread"] = fb.get("markup_spread_method", _q(
         "markup_spread_method", "Decides how indirects and markup are spread over the bill rates.",
         "How should indirects and markup be spread over the bill rates?",
@@ -482,7 +545,9 @@ def close_commercial_bid(
     db_path: Path | None = None,
 ) -> dict[str, Any]:
     cfg = json.loads(config_path.read_text(encoding="utf-8-sig"))
-    f, fb = _read_facts(cfg)
+    raw_items = ((cfg.get("dry_cost_items") or {}).get("value") if isinstance(cfg.get("dry_cost_items"), dict) else None)
+    f, fb = _read_facts(cfg, bill_percentage_lines(client_boq_orig, schema_json_path,
+                                                   raw_items if isinstance(raw_items, list) else None))
     if f["items"] and f["spread"] is not None:
         _validate_items(f, fb)
     fb.require_complete()
@@ -502,7 +567,13 @@ def close_commercial_bid(
         elif kind == "MEASURED_ITEM":
             measured_dry += _ext(f, str(it["master_boq_id"]), _num(it["quantity"]), _num(it["dry_unit_rate"]))
     if measured_dry <= 0:
-        raise ValueError("[DATA] Total measured dry cost must be > 0 to spread indirects and markup.")
+        # Not a crash: the markup has no measured cost to sit on, which is the Engineer's decision to resolve.
+        fb._miss(_q("dry_cost_items", "Indirects and markup are spread over the measured dry cost, which is zero.",  # noqa: SLF001
+                    f"The dry-cost table has no measured cost (measured total {measured_dry}); which measured items "
+                    "and dry rates should be closed?",
+                    f"جدول التكلفة المباشرة لا يحتوي تكلفة بنود مقاسة (المجموع {measured_dry})؛ ما البنود المقاسة "
+                    "وأسعارها المباشرة؟"), "has no measured dry cost to carry the markup", None)
+        fb.require_complete()
     prelims_total = sum((_num(p["quantity"]) * _num(p["unit_rate"]) for p in prelims), Decimal("0"))
     c0 = measured_dry + prelims_total
     risk_base = c0 if f.get("risk_base") == "dry_plus_preliminaries" else measured_dry
@@ -599,9 +670,20 @@ def close_commercial_bid(
         raw_sc = json.loads(schema_json_path.read_text(encoding="utf-8-sig"))
         wb_sc = (raw_sc.get("excel_schemas") or {}).get(client_boq_orig.name) or raw_sc
         amount_rounding = None if f["amt_mode"] == "NONE" else (int(f["amt_dec"]), f["amt_mode"])
-        writeback_report = writeback_rates_to_client_boq(
-            client_boq_orig, client_boq_out, wb_sc, rates_for_writeback, amount_rounding=amount_rounding
-        )
+        try:
+            writeback_report = writeback_rates_to_client_boq(
+                client_boq_orig, client_boq_out, wb_sc, rates_for_writeback, amount_rounding=amount_rounding
+            )
+        except ValueError as err:
+            if "ZERO_BLANK_WRITEBACK_GATE" not in str(err):
+                raise
+            # Measured bill rows with no closed rate: which rows to add is the Engineer's decision, never a 0 rate.
+            fb._miss(_q("dry_cost_items", "Every measured bill row needs a selling rate before the bill is returned.",  # noqa: SLF001
+                        f"The client bill has measured rows with no dry-cost line ({str(err)[-300:]}). Add them to the "
+                        "dry-cost build-up (cite the rate source) or confirm how each is priced.",
+                        "توجد بنود مقاسة في مقايسة المالك بدون سطر تكلفة مباشرة. أضفها إلى جدول التكلفة (مع المصدر) أو "
+                        "أكّد طريقة تسعير كل منها."), "misses measured rows of the client bill", None)
+            fb.require_complete()
 
     if db_path and db_path.exists():
         amounts = {str(s["master_boq_id"]): s["selling_amount"] for s in schedule if s.get("selling_amount") is not None}

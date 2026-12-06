@@ -31,7 +31,7 @@ Read `references/qs-spreadsheet-standards.md` before writing custom `openpyxl` c
    uv run --no-project scripts/recalc_and_validate_xlsx.py --xlsx "<workbook.xlsx>" --boq-audit
    ```
 
-   Inspect the JSON output and fix any `#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, unbalanced parentheses, or `MATH_MISMATCH` errors before delivering the file to the user. Without LibreOffice the recalculation reports `NOT_VERIFIED` (never a silent pass): say so to the Engineer. `MATH_MISMATCH` is an exact comparison; a rounding rule for extensions is used only when the BOQ states it.
+   Inspect the JSON output and fix any `#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, unbalanced parentheses, or `MATH_MISMATCH` errors before delivering the file to the user. Without LibreOffice the recalculation reports `NOT_VERIFIED` (never a silent pass): say so to the Engineer. `MATH_MISMATCH` is an exact comparison; a rounding rule for extensions is used only when the BOQ states it. The audit also asks the bill's own contradictions (exit `3`, audit attached to the envelope): an amount stated in words or figures in a description that differs from the amount column, a description that states two amounts, and items of one description family in different units; and it flags duplicates, every leaked row of a hidden sheet (with the rule that matched it), hidden bill columns holding numbers, and amounts printed on lines read as narrative. Declare a quantity token the bill uses for a lump-sum line in `row_semantics.lump_sum_qty_tokens` (for example "Item"), so its amount reconciles instead of showing a false delta. Record answers in the schema's `engineer_rulings`.
 
 ## Gotchas
 

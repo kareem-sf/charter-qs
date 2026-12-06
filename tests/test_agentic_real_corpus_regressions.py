@@ -383,7 +383,9 @@ def test_rfq_hidden_measured_row_is_reported_or_requires_engineer(tmp_path: Path
     plan.write_text(json.dumps(base_plan))
     proc = subprocess.run([sys.executable, str(RFQ_GEN), "--boq", str(boq), "--schema-json", str(schema), "--plan-json", str(plan),
                            "--out-dir", str(tmp_path / "out2")], capture_output=True, text=True, encoding="utf-8")
-    assert proc.returncode == 3 and "HIDDEN client row" in proc.stderr
+    env = json.loads(proc.stdout)
+    assert proc.returncode == 3 and env["ask_now"]["field"] == "packages[SP].master_boq_ids[BOQ-BILL-R0003]"
+    assert "HIDDEN client row" in env["missing"][0]["reason"]
 
     base_plan["include_hidden_rows"] = fact(True)
     plan.write_text(json.dumps(base_plan))

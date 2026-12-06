@@ -30,7 +30,9 @@ Builds a complete, formula-linked Main Contractor `Master_Dry_Cost_Workbook.xlsx
    - `material_net` and `wastage_pct` (covering cutting, laps/chairs, or bulking).
    - Labour: `labor_unit_rate`, or `gang_daily_cost` and `gang_daily_output` (output above zero).
    - `plant_unit_rate` and `specific_other_rate` (a confirmed `0` where there is none).
-   `SUBCONTRACT`, `PROVISIONAL_SUM` and `BUDGETARY_PLUG` lines need a sourced `unit_rate`. A blank component is never read as zero: the script stops with exit `3` and asks for that one component.
+   `SUBCONTRACT`, `PROVISIONAL_SUM` and `BUDGETARY_PLUG` lines need a sourced `unit_rate`; a provisional sum the bill states only as an amount carries a sourced `amount` instead (no quantity needed). A blank component is never read as zero: the script stops with exit `3` and asks for that one component.
+
+   Seeding from the graph: `scripts/export_dry_cost_seed.py --db .tender/tender_graph.db --out seed.json` carries only values that sit in a cell it can cite: bill quantities, rates and provisional-sum amounts cite their bill cell; a leveled subcontract rate cites the `Commercial_Leveling` cell the leveler wrote it to, and that cell is re-read and compared before the rate is carried. Anything else is left open with `rfi_flag: NOT_CARRIED: <reason>` and listed in `values_not_carried_untraceable` (for example a provisional sum stated as an amount for several units with no rate in the bill).
 
 3. **EITL Gate 2 - Zero-Blank Gate for Unquoted Items:**
    If any BOQ line still lacks a confirmed rate or card, present the exact list to the Engineer to assign an explicit `BUDGETARY_PLUG` rate (tagged visibly in red for commercial review) and confirm the pricing assumption text for open RFIs.

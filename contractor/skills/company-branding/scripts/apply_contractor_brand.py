@@ -40,8 +40,14 @@ def apply_brand_to_xlsx(profile_path: Path, xlsx_path: Path) -> dict[str, object
     company = str(prof.get("company_name_en") or "").strip()
     if not company:
         # The header names the company issuing the document; it is never invented (and never "CharterQS").
-        print("[FAIL] Brand profile has no company_name_en: ask the Engineer for the company name.", file=sys.stderr)
-        sys.exit(3)
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from qs_eitl import NeedsEngineer, Question, emit_needs_engineer
+
+        q = Question("company_name_en", "The page header names the company issuing the document; it is never invented.",
+                     "Which company name (English) goes in the header of this deliverable?",
+                     "ما اسم الشركة (بالإنجليزية) الذي يظهر في ترويسة هذا المستند؟", [], "PRESENTATION")
+        emit_needs_engineer(NeedsEngineer([{"field": "company_name_en", "reason": "'company_name_en' is not in the "
+                                            "brand profile", "question": q.as_dict()}]))
     p_hex = str(prof.get("primary_hex") or HOUSE_STYLE["primary_hex"]).lstrip("#")
     if not _HEX.fullmatch(p_hex):
         print(f"[FAIL] primary_hex {p_hex!r} is not a 6-digit hex colour.", file=sys.stderr)

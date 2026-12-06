@@ -26,8 +26,8 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from qs_eitl import NeedsEngineer, emit_needs_engineer  # noqa: E402
-from qs_excel_engine import parse_boq_with_schema, recalculate_and_verify_xlsx  # noqa: E402
+from qs_eitl import NeedsEngineer  # noqa: E402
+from qs_excel_engine import emit_needs_engineer_with, parse_boq_with_schema, recalculate_and_verify_xlsx  # noqa: E402
 
 
 def main() -> None:
@@ -55,11 +55,7 @@ def main() -> None:
         raw = json.loads(Path(args.schema_json).read_text(encoding="utf-8-sig"))
         schema = (raw.get("excel_schemas") or {}).get(path.name, raw)
         rep = parse_boq_with_schema(path, schema)
-        try:
-            rep.require_complete()
-        except NeedsEngineer as err:
-            emit_needs_engineer(err, language=args.language)
-        out["boq_audit"] = {
+        audit = {
             "visible_sheets": rep.visible_sheets,
             "hidden_sheets": rep.hidden_sheets,
             "hidden_rows_count": rep.hidden_rows_count,
@@ -68,6 +64,13 @@ def main() -> None:
             "reconciliation_diagnostics": rep.reconciliation_diagnostics,
             "fact_ledger": rep.fact_ledger,
         }
+        try:
+            rep.require_complete()
+        except NeedsEngineer as err:
+            # Numbers resting on an undeclared convention, or a bill that contradicts itself (stated amount vs
+            # amount column, unit families): asked first; the audit so far is attached for the agent.
+            emit_needs_engineer_with(err, language=args.language, formula_check=out["formula_check"], boq_audit=audit)
+        out["boq_audit"] = audit
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 

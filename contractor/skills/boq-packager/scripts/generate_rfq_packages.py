@@ -84,7 +84,7 @@ def generate_packages(
             "Are the hidden rows of the client bill (listed) part of the tendered scope?",
             "هل البنود المخفية في مقايسة المالك (المذكورة) جزء من نطاق العطاء؟",
             [{"value": True, "label": "yes, price them"}, {"value": False, "label": "no, exclude them"}, *cited]),
-            kind="bool")
+            kind="bool", impact="DECISIVE")
     # A quantity cell holding free text ("7000 letters") is neither a quantity nor narrative by itself: the parser
     # flags it and the row would silently drop out of every RFQ. Its treatment is one Fact per row.
     rows_by_pos = {(r.sheet_name, r.row_number): r for r in report.rows}
@@ -104,7 +104,7 @@ def generate_packages(
             [{"value": "price_as_rate_only"}, {"value": "narrative_not_an_item"},
              {"value": an.get("cell"), "source": {"type": "document", "file": boq_xlsx.name,
                                                   "locator": f"Sheet {an.get('sheet')}, cell {an.get('cell')}"}}]),
-            kind="enum", choices=("price_as_rate_only", "narrative_not_an_item"))
+            kind="enum", choices=("price_as_rate_only", "narrative_not_an_item"), impact="MATERIAL")
         if treat == "price_as_rate_only":
             row.row_kind = "RATE_ONLY"
             row.quantity = None
@@ -112,9 +112,13 @@ def generate_packages(
     packages_cfg: list[dict[str, Any]] = plan.get("packages") or []
     for pkg in packages_cfg:
         if pkg.get("procurement_mode") not in PROCUREMENT_MODES:
-            print(f"[FAIL] Package {pkg.get('package_code')!r}: procurement_mode must be one of {PROCUREMENT_MODES}",
-                  file=sys.stderr)
-            sys.exit(2)
+            fb._miss(Question(  # noqa: SLF001
+                f"packages[{pkg.get('package_code')}].procurement_mode",
+                "Decides whether the package goes out as an RFQ (and in which form) or is self-performed.",
+                f"How is package {pkg.get('package_code')!r} procured ({pkg.get('procurement_mode')!r} is not a mode)?",
+                f"كيف تُشترى الحزمة {pkg.get('package_code')!r}؟",
+                [{"value": m} for m in PROCUREMENT_MODES], "DECISIVE"), "is not a procurement mode", None)
+    fb.require_complete()
     attendance: dict[str, str] = {}
     if any(pkg["procurement_mode"] != "SELF_PERFORM" for pkg in packages_cfg):
         # Who provides scaffolding, hoisting, temporary power/water, testing ... is a commercial Fact printed on
@@ -149,18 +153,26 @@ def generate_packages(
 
         for iid in item_ids:
             if iid not in row_by_id:
-                if iid in hidden_actionable:
-                    print(
-                        f"[FAIL] Master_BOQ_ID '{iid}' in package {pkg_code} sits on a HIDDEN client row and the "
-                        "confirmed include_hidden_rows Fact is false; correct the plan or the Fact.",
-                        file=sys.stderr,
-                    )
-                else:
-                    print(f"[FAIL] Unknown Master_BOQ_ID '{iid}' in package {pkg_code}", file=sys.stderr)
-                sys.exit(3)
+                why = ("sits on a HIDDEN client row and the confirmed include_hidden_rows Fact is false"
+                       if iid in hidden_actionable else "is not a priceable row of the client bill")
+                fb._miss(Question(  # noqa: SLF001
+                    f"packages[{pkg_code}].master_boq_ids[{iid}]",
+                    "A package can only carry rows that are priceable scope of the client bill.",
+                    f"Package {pkg_code} lists {iid}, which {why}. Remove it from the package, or correct the bill "
+                    "row / the hidden-rows decision?",
+                    f"الحزمة {pkg_code} تتضمن {iid} وهو ليس بنداً قابلاً للتسعير في المقايسة. هل يُحذف من الحزمة؟",
+                    [{"value": "remove_from_package"}, {"value": "correct_bill_row_or_hidden_rows_fact"}], "MATERIAL"),
+                    why, None)
+                continue
             if iid in assigned_ids:
-                print(f"[FAIL] Duplicate assignment of '{iid}' across multiple packages!", file=sys.stderr)
-                sys.exit(3)
+                owners = [p_["package_code"] for p_ in packages_cfg if iid in (p_.get("master_boq_ids") or [])]
+                fb._miss(Question(  # noqa: SLF001
+                    f"package_assignment[{iid}]",
+                    "A bill row in two packages is priced twice.",
+                    f"Bill row {iid} is assigned to {', '.join(owners)}. Which package carries it?",
+                    f"البند {iid} مُسند إلى {', '.join(owners)}. أي حزمة تحمله؟",
+                    [{"value": o} for o in owners], "DECISIVE"), "is assigned to more than one package", None)
+                continue
             assigned_ids.add(iid)
 
         validated_packages.append((pkg_code, pkg_name, mode, item_ids, approved_vendors))
@@ -171,11 +183,17 @@ def generate_packages(
         if r.row_kind == "MEASURED_ITEM" and r.master_boq_id not in assigned_ids
     ]
     if unassigned_measured:
-        print(
-            f"[FAIL] Conservation Gate Failed: {len(unassigned_measured)} measured BOQ items unassigned: {unassigned_measured[:10]}",
-            file=sys.stderr,
-        )
-        sys.exit(4)
+        # Conservation gate: every measured row is in exactly one package. Where each one goes is the Engineer's
+        # Make-vs-Buy decision (asked, never assigned by the engine).
+        fb._miss(Question(  # noqa: SLF001
+            "unassigned_measured_items",
+            "Every measured bill row must be in exactly one package, or its cost is missing from the tender.",
+            f"{len(unassigned_measured)} measured bill rows are in no package ({', '.join(unassigned_measured[:12])}"
+            f"{' ...' if len(unassigned_measured) > 12 else ''}). Which package (or self-perform) carries them?",
+            f"{len(unassigned_measured)} بنداً مقاساً غير مُسند لأي حزمة ({', '.join(unassigned_measured[:12])}). "
+            "أي حزمة (أو تنفيذ ذاتي) تحملها؟",
+            [{"value": p_[0]} for p_ in validated_packages], "DECISIVE"), "lists measured rows in no package", None)
+    fb.require_complete()
 
     # Pass 2: Build all workbooks in an isolated staging directory, verify, then commit atomically to out_dir.
     generated_files: list[dict[str, Any]] = []
@@ -282,6 +300,7 @@ def _attendance_fact(fb: FactBook, plan: dict[str, Any]) -> dict[str, str]:
         "these RFQs? Cite the tender clause or confirm the list.",
         "من يوفر كل بند من بنود الخدمات المساندة في الموقع (السقالات، الرفع، الكهرباء والمياه المؤقتة، الاختبارات ...) "
         "في طلبات التسعير هذه؟ اذكر بند العطاء أو أكد القائمة.",
+        impact="MATERIAL",
     )
     raw = plan.get("attendance_matrix")
     if raw is None:

@@ -55,8 +55,10 @@ PLUG_STRATEGIES = ("MAX_PEER", "AVG_PEER", "CUSTOM")
 LINE_STATUS = ("included_elsewhere", "excluded_plug")
 
 
-def _q(field: str, why: str, en: str, ar: str, options: list[dict[str, Any]] | None = None) -> Question:
-    return Question(field, why, en, ar, list(options or []))
+def _q(field: str, why: str, en: str, ar: str, options: list[dict[str, Any]] | None = None,
+       impact: str = "DECISIVE") -> Question:
+    """Every leveler fact changes a leveled total and so can change which bid ranks lowest: DECISIVE by default."""
+    return Question(field, why, en, ar, list(options or []), impact)
 
 
 def _sub(main: FactBook, sub: FactBook) -> None:
@@ -132,19 +134,12 @@ def level_bids(input_json: Path, out_xlsx: Path, db_path: Path | None = None) ->
     base_ccy = fb.get("base_currency", _q("base_currency", "Every quote is converted to this currency.",
                                           "Which currency are bids compared in (the tender currency, cite it)?",
                                           "ما العملة التي تقارن بها العروض (عملة العطاء، اذكر المصدر)؟"), kind="text")
-    strategy = fb.get("plug_rate_strategy", _q(
-        "plug_rate_strategy", "Decides what an unpriced line costs a bidder in the comparison.",
-        "How should a line a bidder did not price be filled for comparison?",
-        "كيف يُملأ البند الذي لم يسعّره المورد لأغراض المقارنة؟",
-        [{"value": "MAX_PEER", "label": "highest normalised peer rate"},
-         {"value": "AVG_PEER", "label": "average normalised peer rate"},
-         {"value": "CUSTOM", "label": "Engineer rate per line"}]), kind="enum", choices=PLUG_STRATEGIES)
     outlier_pct = None
     if cfg.get("outlier_flag_threshold_pct") is not None:
         outlier_pct = fb.get("outlier_flag_threshold_pct", _q(
             "outlier_flag_threshold_pct", "Sets when a rate is flagged against the peer median.",
             "Above what % deviation from the peer median should a rate be flagged?",
-            "عند أي نسبة انحراف عن الوسيط يُعلَّم السعر؟"), kind="percent", maximum=Decimal("100000"))
+            "عند أي نسبة انحراف عن الوسيط يُعلَّم السعر؟", impact="MATERIAL"), kind="percent", maximum=Decimal("100000"))
 
     qty: dict[str, Decimal] = {}
     for line in boq_lines:
@@ -162,6 +157,31 @@ def level_bids(input_json: Path, out_xlsx: Path, db_path: Path | None = None) ->
     normalized: dict[str, dict[str, Decimal | None]] = {b["name"]: {} for b in bidders}
     qty_alerts: list[dict[str, Any]] = []
     unit_alerts: list[dict[str, Any]] = []
+    # Every change a bidder made to the issued RFQ (from the extractor, plus the same checks on a hand-built config).
+    rfq_changes: list[dict[str, Any]] = list(cfg.get("stealth_rfq_tampering_alerts") or [])
+    seen_changes = {(a.get("bidder"), a.get("master_boq_id"), a.get("type")) for a in rfq_changes}
+    line_by_id = {str(ln.get("master_boq_id")): ln for ln in boq_lines}
+    for b in bidders:
+        for qe in b.get("quoted_items") or []:
+            mid = str(qe.get("master_boq_id"))
+            ln = line_by_id.get(mid)
+            if ln is None:
+                if (b.get("name"), mid, "ROW_ADDED") not in seen_changes:
+                    rfq_changes.append({"bidder": b.get("name"), "master_boq_id": mid, "type": "ROW_ADDED",
+                                        "detail": "quoted line is not in the issued RFQ"})
+                continue
+            checks = (("quoted_description", "description", "DESCRIPTION_TAMPERED"),
+                      ("quoted_item_code", "item_code", "ITEM_CODE_CHANGED"))
+            for q_key, l_key, kind in checks:
+                # Compared only when the quote carries the field (a bidder template without an item-code column
+                # has changed nothing by leaving it out).
+                if str(qe.get(q_key) or "").strip() and ln.get(l_key) is not None and str(qe[q_key]) != str(ln[l_key]) \
+                        and (b.get("name"), mid, kind) not in seen_changes:
+                    rfq_changes.append({"bidder": b.get("name"), "master_boq_id": mid, "type": kind,
+                                        "baseline": ln[l_key], "vendor": qe[q_key]})
+            if qe.get("hidden_row") and (b.get("name"), mid, "ROW_HIDDEN_IN_QUOTE") not in seen_changes:
+                rfq_changes.append({"bidder": b.get("name"), "master_boq_id": mid, "type": "ROW_HIDDEN_IN_QUOTE",
+                                    "vendor_cell": qe.get("source_cell")})
     arith: list[dict[str, Any]] = []
     arith_not_checked = 0
     for b, bf in zip(bidders, bfacts):
@@ -231,6 +251,26 @@ def level_bids(input_json: Path, out_xlsx: Path, db_path: Path | None = None) ->
 
     # Peers are only meaningful once every bidder's basis is settled; ask those first.
     fb.require_complete()
+    # The plug rule applies only where a bidder left a line unpriced. A peer rule (max / average of the other
+    # bidders' normalised rates) needs at least two priced peers to mean anything; with one or none, the plug for that
+    # line is asked directly (the single peer's rate is shown, never taken silently).
+    gaps = [(b["name"], str(line["master_boq_id"])) for line in boq_lines for b in bidders
+            if normalized[b["name"]].get(str(line["master_boq_id"])) is None]
+    peers_of = {str(line["master_boq_id"]): [(b["name"], v) for b in bidders
+                                             if (v := normalized[b["name"]].get(str(line["master_boq_id"]))) is not None
+                                             and not v.is_nan()] for line in boq_lines}
+    strategy = None
+    if any(len(peers_of[mid]) >= 2 for _n, mid in gaps):
+        multi = sorted({mid for _n, mid in gaps if len(peers_of[mid]) >= 2})
+        strategy = fb.get("plug_rate_strategy", _q(
+            "plug_rate_strategy", "Decides what an unpriced line costs a bidder in the comparison.",
+            f"How should a line a bidder did not price be filled for comparison (lines {', '.join(multi[:6])} have two "
+            "or more priced peers)?",
+            f"كيف يُملأ البند الذي لم يسعّره المورد لأغراض المقارنة (البنود {', '.join(multi[:6])} لها سعران أو أكثر)؟",
+            [{"value": "MAX_PEER", "label": "highest normalised peer rate"},
+             {"value": "AVG_PEER", "label": "average normalised peer rate"},
+             {"value": "CUSTOM", "label": "Engineer rate per line"}]), kind="enum", choices=PLUG_STRATEGIES)
+        fb.require_complete()
     # Plug unpriced lines by the confirmed strategy; CUSTOM rates (and lines no peer priced) are Facts per line.
     resolved: dict[str, dict[str, Decimal]] = {b["name"]: {} for b in bidders}
     plugged: list[dict[str, Any]] = []
@@ -244,17 +284,25 @@ def level_bids(input_json: Path, out_xlsx: Path, db_path: Path | None = None) ->
                 resolved[b["name"]][mid] = v
                 continue
             basis = strategy
-            if strategy == "MAX_PEER" and peers:
+            if len(peers) >= 2 and strategy == "MAX_PEER":
                 v = max(peers)
-            elif strategy == "AVG_PEER" and peers:
+            elif len(peers) >= 2 and strategy == "AVG_PEER":
                 v = sum(peers) / Decimal(len(peers))
-            elif strategy is not None:
-                basis = "CUSTOM"
+            else:
+                basis = "CUSTOM" if len(peers) >= 2 else ("SINGLE_PEER_CONFIRMED" if peers else "NO_PEER_CONFIRMED")
                 if mid not in custom_cache:
+                    only = peers_of[mid]
+                    why = ("the plug rule is CUSTOM" if len(peers) >= 2 else
+                           f"only {only[0][0]} priced it, so no peer rule applies" if only else "no bidder priced it")
+                    opts = [{"value": f"{only[0][1]:f}", "label": f"{only[0][0]}'s normalised rate (the only priced peer)"}] \
+                        if len(only) == 1 else []
                     custom_cache[mid] = fb.get(f"custom_plug_rates.{mid}", _q(
-                        f"custom_plug_rates.{mid}", f"No bidder priced line {mid}, or the plug rule is CUSTOM.",
-                        f"What plug rate (base currency, net of VAT) applies to unpriced line {mid}?",
-                        f"ما سعر السد (بالعملة الأساسية، صافٍ من الضريبة) للبند غير المسعّر {mid}؟"),
+                        f"custom_plug_rates.{mid}", f"Line {mid} is unpriced by a bidder and {why}.",
+                        f"Line {mid} was not priced by every bidder and {why}. What plug rate (base currency, net of VAT) "
+                        "applies to the unpriced quote(s)?",
+                        f"البند {mid} لم يسعّره كل الموردين و"
+                        + (f"سعّره {only[0][0]} فقط" if len(only) == 1 else "لا توجد أسعار مقارنة")
+                        + ". ما سعر السد (بالعملة الأساسية، صافٍ من الضريبة) للعروض غير المسعّرة؟", opts),
                         kind="decimal", minimum=Decimal("0"))
                 v = custom_cache[mid]
             if v is not None:
@@ -278,6 +326,7 @@ def level_bids(input_json: Path, out_xlsx: Path, db_path: Path | None = None) ->
 
     outliers: list[dict[str, Any]] = []
     plugged_keys = {(p["bidder"], p["master_boq_id"]) for p in plugged}
+    rate_cells: dict[tuple[str, str], str] = {}  # (bidder, line) -> cell of the net rate in this workbook
     for r, line in enumerate(boq_lines, start=2):
         mid = str(line["master_boq_id"])
         ws.append([mid, line.get("item_code", ""), line.get("description", ""), line.get("unit", ""), float(qty[mid])])
@@ -289,6 +338,7 @@ def level_bids(input_json: Path, out_xlsx: Path, db_path: Path | None = None) ->
         for b in bidders:
             val = resolved[b["name"]][mid]
             rc = ws.cell(r, col, float(val))
+            rate_cells[(b["name"], mid)] = f"Commercial_Leveling!{get_column_letter(col)}{r}"
             ac = ws.cell(r, col + 1, f"=E{r}*{get_column_letter(col)}{r}")
             rc.number_format = ac.number_format = "#,##0.00##"
             rc.font, ac.font = FONT_INPUT, FONT_FORMULA
@@ -347,8 +397,19 @@ def level_bids(input_json: Path, out_xlsx: Path, db_path: Path | None = None) ->
     for b in bidders:
         ws_tech.append([b["name"], b.get("proposed_brand", ""), b.get("avl_status", "NOT_STATED"),
                         b.get("payment_terms", ""), b.get("validity", ""), "; ".join(b.get("exclusions") or [])])
+    ws_chg = wb.create_sheet("RFQ_Changes_Flagged")
+    ws_chg.append(["Bidder", "Master_BOQ_ID", "Change", "Issued", "Returned", "Issued cell", "Returned cell"])
+    for c in range(1, 8):
+        ws_chg.cell(1, c).font = FONT_HEADER
+        ws_chg.cell(1, c).fill = FILL_NAVY
+    for a in rfq_changes:
+        ws_chg.append([str(a.get("bidder") or ""), str(a.get("master_boq_id") or ""), str(a.get("type") or ""),
+                       str(a.get("baseline") if a.get("baseline") is not None else ""),
+                       str(a.get("vendor") if a.get("vendor") is not None else a.get("detail") or ""),
+                       str(a.get("baseline_cell") or ""), str(a.get("vendor_cell") or "")])
     auto_fit_columns(ws)
     auto_fit_columns(ws_tech)
+    auto_fit_columns(ws_chg)
     write_provenance_sheet(wb, fb.ledger())
     out_xlsx.parent.mkdir(parents=True, exist_ok=True)
     wb.save(str(out_xlsx))
@@ -356,7 +417,7 @@ def level_bids(input_json: Path, out_xlsx: Path, db_path: Path | None = None) ->
 
     selected = cfg.get("selected_winner")
     if selected and db_path and db_path.exists():
-        _persist_winner(db_path, pkg_code, selected, bidders, boq_lines, normalized, out_xlsx)
+        _persist_winner(db_path, pkg_code, selected, bidders, boq_lines, normalized, out_xlsx, rate_cells)
 
     return {
         "status": "ok",
@@ -367,6 +428,7 @@ def level_bids(input_json: Path, out_xlsx: Path, db_path: Path | None = None) ->
         "arithmetic_lines_not_checked": arith_not_checked,
         "quantity_tampering_caught": qty_alerts,
         "unit_differences_flagged": unit_alerts,
+        "rfq_changes_flagged": rfq_changes,
         "plugged_items_log": plugged,
         "rate_outliers_flagged": outliers if outlier_pct is not None else "NOT_EVALUATED: no confirmed threshold",
         "formula_verification": recalc,
@@ -375,7 +437,10 @@ def level_bids(input_json: Path, out_xlsx: Path, db_path: Path | None = None) ->
 
 
 def _persist_winner(db_path: Path, pkg_code: str, selected: str, bidders: list[dict[str, Any]],
-                    boq_lines: list[dict[str, Any]], normalized: dict[str, dict[str, Decimal | None]], out_xlsx: Path) -> None:
+                    boq_lines: list[dict[str, Any]], normalized: dict[str, dict[str, Decimal | None]], out_xlsx: Path,
+                    rate_cells: dict[tuple[str, str], str]) -> None:
+    """Write the selected bidder's normalised rates to the graph WITH the cell each one is written in, so a later
+    step (the dry-cost seed) can cite and verify the exact cell instead of citing the client bill."""
     db = TenderGraphDB(db_path)
     win = next((b for b in bidders if b["name"] == selected), None)
     if win:
@@ -393,10 +458,16 @@ def _persist_winner(db_path: Path, pkg_code: str, selected: str, bidders: list[d
                 continue
             edges.append(GraphEdge(source_id=mid, target_id=vid, edge_type="QUOTED_BY",
                                    reason=f"Selected leveled unit rate {rval}", confidence_mode="ENGINEER_CONFIRMED"))
+            row = db.conn.execute("SELECT metadata_json FROM nodes WHERE node_id = ?", (mid,)).fetchone()
+            meta = json.loads((row["metadata_json"] if row else None) or "{}")
+            meta["quoted_rate_source"] = {"file": out_xlsx.name, "path": str(out_xlsx.resolve()),
+                                          "locator": rate_cells.get((selected, mid), ""), "bidder": selected,
+                                          "value": str(rval)}
             with db.conn:
                 db.conn.execute(
-                    "UPDATE nodes SET unit_rate = ?, tracking_stage = CASE WHEN tracking_stage != 'PRICED_DRY_COST' "
-                    "THEN 'QUOTED' ELSE tracking_stage END WHERE node_id = ?", (str(rval), mid))
+                    "UPDATE nodes SET unit_rate = ?, metadata_json = ?, tracking_stage = CASE WHEN tracking_stage != "
+                    "'PRICED_DRY_COST' THEN 'QUOTED' ELSE tracking_stage END WHERE node_id = ?",
+                    (str(rval), json.dumps(meta, ensure_ascii=False), mid))
         db.upsert_edges(edges)
     db.close()
 
@@ -413,6 +484,7 @@ def main() -> None:
     except NeedsEngineer as err:
         emit_needs_engineer(err, language=args.language)
     except ValueError as err:
+        # Not a decision: the input is not a leveling configuration (no lines or no quotes).
         print(f"[FAIL] {err}", file=sys.stderr)
         sys.exit(2)
     print(json.dumps(res, ensure_ascii=False, indent=2))

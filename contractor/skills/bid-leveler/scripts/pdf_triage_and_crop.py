@@ -21,7 +21,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
-from qs_excel_engine import ROUNDING_MODE_CHOICES  # noqa: E402
+from qs_excel_engine import ROUNDING_MODE_CHOICES, emit_needs_engineer_with  # noqa: E402
 from qs_pdf_vision import triage_and_extract_pdf, verify_vision_quote_math  # noqa: E402
 
 # Optional Facts for verify-math. Absent means the strictest reading: exact comparison, no rounding, no currency
@@ -29,8 +29,49 @@ from qs_pdf_vision import triage_and_extract_pdf, verify_vision_quote_math  # no
 # must carry a document citation or Engineer confirmation.
 
 
+_IMPACT = {"tolerance": "MATERIAL", "amount_rounding_decimals": "PRESENTATION", "amount_rounding_mode": "PRESENTATION",
+           "currency_tokens": "MATERIAL", "decimal_comma_mode": "DECISIVE"}
+
+
 def _q(field: str, why: str, en: str, ar: str, options: list | None = None) -> Question:
-    return Question(field, why, en, ar, options or [])
+    return Question(field, why, en, ar, options or [], _IMPACT.get(field, "MATERIAL"))
+
+
+def _verification_questions(res: dict, src_file: str) -> list[dict]:
+    """A failed or incomplete verification is a decision for the Engineer: one question per line or total that
+    disagrees (both values shown; the printed one cited) and per line that could not be read."""
+    out: list[dict] = []
+    for e in res.get("line_math_mismatches") or []:
+        q = Question(
+            f"line[{e['row_index']}].amount",
+            "The printed amount differs from quantity x rate on this line; which one stands is a contract matter "
+            "(the tender's arithmetic-error clause, if any, says so).",
+            f"Line {e['item']}: printed amount {e['printed_amount_read']} but {e['quantity_read']} x {e['rate_read']} = "
+            f"{e['expected_amount']}. Which value stands?",
+            f"البند {e['item']}: المبلغ المطبوع {e['printed_amount_read']} بينما {e['quantity_read']} × {e['rate_read']} = "
+            f"{e['expected_amount']}. أي القيمتين تُعتمد؟",
+            [{"value": e["printed_amount_read"], "label": "printed amount",
+              "source": {"type": "document", "file": src_file, "locator": f"line {e['row_index']} ({e['item']}) amount"}},
+             {"value": e["expected_amount"], "label": "quantity x rate (computed)"}],
+            "DECISIVE")
+        out.append({"field": q.field, "reason": f"'{q.field}' printed amount differs from qty x rate", "question": q.as_dict()})
+    for m in res.get("summary_mismatches") or []:
+        q = Question("printed_totals", "A printed total that the lines do not add up to changes the quote sum.",
+                     f"{m} Which figure stands?", f"{m} أي رقم يُعتمد؟", [], "DECISIVE")
+        out.append({"field": q.field, "reason": f"'{q.field}' {m}", "question": q.as_dict()})
+    for u in res.get("unverifiable_lines") or []:
+        q = Question(f"line[{u['row_index']}].unread", "A line that cannot be read cannot be verified or priced.",
+                     f"Line {u['item']}: {', '.join(u['missing_or_unparseable_fields'])} could not be read from the "
+                     "transcription. What does the page print?",
+                     f"البند {u['item']}: تعذرت قراءة {', '.join(u['missing_or_unparseable_fields'])}. ما المطبوع في الصفحة؟",
+                     [], "MATERIAL")
+        out.append({"field": q.field, "reason": f"'{q.field}' {u['reason']}", "question": q.as_dict()})
+    if not out and not res.get("items_count"):
+        q = Question("items", "Nothing was transcribed, so nothing was verified.",
+                     "No line items were transcribed from the page. Which page / table holds the quote lines?",
+                     "لم تُنسخ أي بنود من الصفحة. أي صفحة أو جدول يحتوي بنود العرض؟", [], "MATERIAL")
+        out.append({"field": q.field, "reason": "'items' is empty", "question": q.as_dict()})
+    return out
 
 
 def _math_facts(data: dict) -> dict:
@@ -115,9 +156,11 @@ def main() -> None:
             decimal_comma_mode=facts["decimal_comma_mode"],
         )
         res_v["fact_ledger"] = facts["fact_ledger"]
-        print(json.dumps(res_v, ensure_ascii=False, indent=2))
         if res_v["status"] != "ok":
-            sys.exit(3)
+            emit_needs_engineer_with(
+                NeedsEngineer(_verification_questions(res_v, str(data.get("source_file") or Path(args.json_file).name))),
+                language=args.language, verification=res_v)
+        print(json.dumps(res_v, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

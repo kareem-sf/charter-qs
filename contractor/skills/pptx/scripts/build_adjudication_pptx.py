@@ -89,11 +89,21 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Build Executive Tender Adjudication PowerPoint deck.")
     parser.add_argument("--spec-json", required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--language", choices=["en", "ar"], help="Engineer's language for the NEEDS_ENGINEER envelope")
     args = parser.parse_args()
     res = build_deck(Path(args.spec_json), Path(args.out))
+    if res["status"] == "needs_engineer":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from qs_eitl import NeedsEngineer, Question, emit_needs_engineer
+
+        q = Question("project_title", "The deck names the project as written in the tender; it is never invented.",
+                     "What is the project title as written in the tender documents?",
+                     "ما اسم المشروع كما هو مكتوب في وثائق العطاء؟", [], "PRESENTATION")
+        emit_needs_engineer(NeedsEngineer([{"field": "project_title", "reason": "'project_title' is not in the spec",
+                                            "question": q.as_dict()}]), language=args.language)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     if res["status"] != "ok":
-        sys.exit(3)
+        sys.exit(2)
 
 
 if __name__ == "__main__":

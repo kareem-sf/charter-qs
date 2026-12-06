@@ -288,6 +288,8 @@ def leveler_cfg() -> dict:
             bidder("Euro", "EUR", [{"master_boq_id": "X1", "raw_rate": "1000"}, {"master_boq_id": "X2", "raw_rate": "8"}],
                    fx_to_base=doc("4.05", "Treasury hedge sheet 2026-12-01", "FX.xlsx"),
                    prices_include_vat=doc(True, "price basis", "Euro.pdf"), vat_rate_pct=doc("20", "price basis", "Euro.pdf")),
+            # A second priced peer on X2, so the confirmed peer plug rule (MAX_PEER) applies to Local's gap.
+            bidder("Gulf", "SAR", [{"master_boq_id": "X1", "raw_rate": "4300"}, {"master_boq_id": "X2", "raw_rate": "20"}]),
         ],
     }
 
@@ -467,7 +469,8 @@ def test_packager_unknown_procurement_mode_is_refused_not_silently_skipped(tmp_p
     plan = _pkg_plan(eng({"Scaffolding": "By Main Contractor"}))
     plan["packages"][0]["procurement_mode"] = "SUBCONTRACT_SUPPLY_AND_APPLY"
     proc = _pkg_run(tmp_path, plan)
-    assert proc.returncode == 2 and "procurement_mode" in proc.stderr
+    env = json.loads(proc.stdout)  # an unknown mode is asked (with the modes as options), never skipped
+    assert proc.returncode == 3 and env["ask_now"]["field"] == "packages[WP-01].procurement_mode"
 
 
 
@@ -493,10 +496,16 @@ def _vm(tmp: Path, payload: dict) -> subprocess.CompletedProcess:
 def test_pdf_verify_math_is_exact_unless_a_sourced_fact_says_otherwise(tmp_path: Path) -> None:
     quote = {"items": [{"quantity": "3", "unit_rate": "10.005", "amount": "30.02"}], "printed_grand_total": "30.02"}
     # "10.005" alone is ambiguous (10.005 or 10005): refused until the decimal mark is a sourced Fact.
-    assert json.loads(_vm(tmp_path, quote).stdout)["status"] == "unverifiable"
+    # A verification that does not pass is a decision: NEEDS_ENGINEER (exit 3) with the verification attached.
+    env = json.loads(_vm(tmp_path, quote).stdout)
+    assert env["status"] == "NEEDS_ENGINEER" and env["verification"]["status"] == "unverifiable"
+    assert env["ask_now"]["field"] == "line[1].unread"
     quote["decimal_comma_mode"] = doc("false", "quote, amounts written 1,250.00")
-    res = json.loads(_vm(tmp_path, quote).stdout)
-    assert res["status"] == "verification_failed"  # 30.015 != 30.02: no rounding is assumed
+    proc = _vm(tmp_path, quote)
+    env = json.loads(proc.stdout)
+    assert proc.returncode == 3 and env["verification"]["status"] == "verification_failed"  # 30.015 != 30.02
+    assert env["ask_now"]["field"] == "line[1].amount" and env["ask_now"]["impact"] == "DECISIVE"
+    assert {o["value"] for o in env["ask_now"]["options"]} == {"30.02", "30.015"}
     for key, bare in (("amount_rounding_decimals", 2), ("tolerance", "0.01"), ("currency_tokens", ["SAR"])):
         env = json.loads(_vm(tmp_path, {**quote, key: bare}).stdout)
         assert env["status"] == "NEEDS_ENGINEER" and env["ask_now"]["field"] == key  # one question asked now
@@ -520,7 +529,9 @@ def test_docx_redlines_need_an_author_and_get_unique_change_ids(tmp_path: Path) 
     spec = {"title": "Qualifications", "sections": [{"heading": "PC", "redlines": [red, red, red]}]}
     out = tmp_path / "q.docx"
     proc = _cli(DOCX_CLI, "build", "--spec-json", str(_spec(tmp_path, spec)), "--out", str(out))
-    assert proc.returncode == 3 and json.loads(proc.stdout)["missing"] == ["author"] and not out.exists()
+    env = json.loads(proc.stdout)
+    assert proc.returncode == 3 and env["status"] == "NEEDS_ENGINEER" and env["ask_now"]["field"] == "author"
+    assert env["missing_count"] == 1 and not out.exists()
     spec["author"] = "Engineer-confirmed company"
     res = json.loads(_cli(DOCX_CLI, "build", "--spec-json", str(_spec(tmp_path, spec)), "--out", str(out)).stdout)
     assert res["status"] == "ok" and res["tracked_insertions"] == 3 and res["tracked_deletions"] == 3
@@ -528,7 +539,8 @@ def test_docx_redlines_need_an_author_and_get_unique_change_ids(tmp_path: Path) 
 
 def test_pptx_title_is_never_invented(tmp_path: Path) -> None:
     proc = _cli(PPTX_CLI, "--spec-json", str(_spec(tmp_path, {"slides": []})), "--out", str(tmp_path / "d.pptx"))
-    assert proc.returncode == 3 and json.loads(proc.stdout)["missing"] == ["project_title"]
+    env = json.loads(proc.stdout)
+    assert proc.returncode == 3 and env["ask_now"]["field"] == "project_title" and env["ask_now"]["impact"] == "PRESENTATION"
 
 
 def test_branding_refuses_client_files_and_styles_generated_ones(tmp_path: Path) -> None:
@@ -551,7 +563,8 @@ def test_branding_refuses_client_files_and_styles_generated_ones(tmp_path: Path)
     ws = openpyxl.load_workbook(gen).worksheets[0]
     assert ws["A1"].fill.fgColor.rgb.endswith("0E1B2C") and ws.oddHeader.left.text == "Engineer Co"
     prof.write_text(json.dumps({"primary_hex": "0E1B2C"}), encoding="utf-8")
-    assert _cli(BRAND_CLI, "--profile", str(prof), "--xlsx", str(gen)).returncode == 3  # company name never invented
+    proc = _cli(BRAND_CLI, "--profile", str(prof), "--xlsx", str(gen))
+    assert proc.returncode == 3 and json.loads(proc.stdout)["ask_now"]["field"] == "company_name_en"  # never invented
 
 
 

@@ -690,7 +690,7 @@ def test_boq_packager_atomic_rollback_leaves_zero_files_on_failure(tmp_path: Pat
     _cli(PACKAGER, ["--boq", str(boq_path), "--schema-json", str(schema_file), "--plan-json", str(_write_json(tmp_path / "pb.json", plan_b)), "--out-dir", str(out_b)], expect_code=3)
     assert not out_b.exists() or list(out_b.iterdir()) == []
 
-    # Case C: Missing id2 (conservation failure) -> exit 4, 0 files written
+    # Case C: Missing id2 (conservation failure) -> exit 3 with the Make-vs-Buy question, 0 files written
     out_c = tmp_path / "out_cons"
     plan_c = {
         "attendance_matrix": base_att,
@@ -698,7 +698,7 @@ def test_boq_packager_atomic_rollback_leaves_zero_files_on_failure(tmp_path: Pat
             {"package_code": "WP-01", "package_name": "Earthworks", "procurement_mode": "SUBCONTRACT_SUPPLY_APPLY", "master_boq_ids": [id1]},
         ],
     }
-    _cli(PACKAGER, ["--boq", str(boq_path), "--schema-json", str(schema_file), "--plan-json", str(_write_json(tmp_path / "pc.json", plan_c)), "--out-dir", str(out_c)], expect_code=4)
+    _cli(PACKAGER, ["--boq", str(boq_path), "--schema-json", str(schema_file), "--plan-json", str(_write_json(tmp_path / "pc.json", plan_c)), "--out-dir", str(out_c)], expect_code=3)
     assert not out_c.exists() or list(out_c.iterdir()) == []
 
 
