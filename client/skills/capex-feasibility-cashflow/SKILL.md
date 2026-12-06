@@ -11,22 +11,38 @@ metadata:
 
 # Employer CapEx Budget & Funding Drawdown Builder (ميزانية المالك وخطة التمويل والسحب الشهري)
 
-Models total Development CapEx and month-by-month Employer funding drawdowns across construction, advance recovery, retention holdback/release, and contingency reserves.
+Models total Development CapEx and month-by-month Employer funding drawdowns across construction, advance recovery,
+retention holdback/release, and contingency reserves.
 
-## Constitutional Gate (EITL)
+## Facts and the Engineer (EITL, strict)
 
-- Confirm `construction_months`, `advance_payment_pct`, `retention_pct`, `employer_contingency_pct` and `capex_packages`
-  from the contract or the Employer, citing `[File - Page/Row]`.
-- Prefer `monthly_progress_pct` (one percentage per month, summing to exactly 100) from the contractor's programme or
-  cash-flow forecast, with `progress_profile_source`. Without it a generic logistic curve is used and reported in
-  `assumptions_flagged`; never present that curve as the programme.
-- Optional contract facts: `retention_limit_pct` (of base CapEx) and `retention_release_schedule`
-  (for example 50% one month after completion and 50% after the defects period). Every default the engine applies is
-  listed in `assumptions_flagged` so it can be confirmed one A / B / C question at a time.
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
+
+## Required Facts
+
+- `rounding.minor_unit_decimals`, `rounding.mode`, `construction_months`, `capex_packages` (each cited).
+- `monthly_progress_pct`: one percentage per month, summing to exactly 100, from the contractor's programme or cash-flow
+  forecast. There is no built-in S-curve; without a sourced profile the engine stops and asks for one. When the
+  forecast is in money, give `monthly_progress_amounts` instead: each month's exact share of their total is used. A
+  printed percentage row that does not add to exactly 100 is refused, never adjusted.
+- `employer_contingency_pct` and `contingency_drawdown_basis` (`explicit_monthly_pct` with `contingency_monthly_pct`,
+  `pro_rata_to_progress`, or `not_drawn_in_forecast`), as the Employer decides.
+- `advance_payment_pct` and, when it is above 0, `advance_recovery.rate_pct` and
+  `advance_recovery.start_after_cumulative_progress_pct` from the contract.
+- `retention_pct` and, when it is above 0, `retention_limit_pct` (or `not_applied`) and `retention_release_schedule`
+  (`[{"month_after_completion", "pct"}]` summing to 100) from the contract.
 
 ## Workflow
 
-1. Gather the facts above; exit code `3` means a required fact is missing or invalid.
+1. Read the budget, programme and contract; build the Facts above.
 2. Run `scripts/build_employer_capex_cashflow.py --config-json <capex.json> --out Employer_CapEx_Drawdown.xlsx`.
-3. Check `total_approved_capex`, `monthly_drawdowns`, `retention_held_at_completion`, `assumptions_flagged` and
-   `formula_verification.status == "ok"`; the drawdowns always sum to the approved CapEx.
+3. Check `total_approved_capex`, `monthly_drawdowns`, `retention_held_at_completion`, `flags`
+   (`ADVANCE_NOT_FULLY_RECOVERED_BY_COMPLETION` is reported, never swept into a balancing month), `provenance` and
+   `formula_verification.status`.

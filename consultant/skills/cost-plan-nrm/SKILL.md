@@ -11,22 +11,31 @@ metadata:
 
 # RICS NRM1 Elemental Cost Plan Builder (خطة التكاليف العنصرية وتكلفة المتر المربع)
 
-Builds live-formula Elemental Cost Plans organized per `references/nrm1-elements.md` with exact `Cost / m2 GIFA` benchmarks,
+Builds live-formula Elemental Cost Plans organized per `references/nrm1-elements.md` with exact `Cost / m2 GIFA` figures,
 NRM1 group subtotals, and an add-on cascade that follows the cost plan's own sequence.
 
-## Constitutional Gate
+## Facts and the Engineer (EITL, strict)
 
-- Confirm `gifa_m2` (record any ft2 conversion), every element amount or quantity and rate, and every add-on percent with
-  its base, citing `[File - Page/Row]` or the Engineer's confirmation. Ask one A / B / C question at a time.
-- Never assume the add-on order. Use `markups` with explicit `base` lists (`WORKS` plus earlier add-on codes). The legacy
-  `preliminaries_pct`, `ohp_pct`, `risk_contingency_pct` trio is only a shorthand for prelims, then OH&P, then risk.
-- Map every element to an NRM1 group (code prefix or `nrm1_group`). Set `require_nrm1_group_codes: true` for benchmarking so
-  unmapped elements stop the run (exit `3`).
-- Set `markup_rounding_decimals` (0, 1 or 2) when the source plan rounds add-ons to whole currency units.
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
+
+## Required Facts
+
+- `rounding.*`, `gifa_m2` (record any ft2 conversion), `markup_rounding_decimals` (as the source plan rounds its add-ons).
+- `elements`, each cited, with an amount or quantity and rate, and an `nrm1_group`. If some elements carry no group, the
+  engine asks for `element_code_scheme` (`nrm1` codes or a `house` scheme) and then for each unmapped group.
+- `markups`, each cited, in the plan's own order with an explicit `base` list (`WORKS` plus earlier add-on codes). There is
+  no built-in preliminaries / OH&P / risk trio and no benchmark rate.
 
 ## Workflow
 
 1. Read the cost plan or design information; move consultant "abnormals" into their NRM1 groups per the reference notes.
 2. Run `scripts/build_elemental_cost_plan.py --config-json <nrm.json> --out Elemental_Cost_Plan.xlsx`.
-3. Check `nrm1_group_totals`, `unmapped_element_codes == []`, each `markups[].amount`, `total_cost_limit`,
-   `cost_per_m2_gifa`, and `formula_verification.status == "ok"`.
+3. Check `nrm1_group_totals`, each `markups[].amount`, `total_cost_limit`, `cost_per_m2_gifa` (exact, not display-rounded),
+   `provenance` and `formula_verification.status`.

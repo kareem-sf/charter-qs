@@ -14,13 +14,25 @@ metadata:
 Rebuilds the employer's view of a payment chain from the certificates themselves (AIA G702 style lines or an IPC summary)
 and proves every link with live formulas reconciled in LibreOffice. Read `references/ledger-rules.md` first.
 
-## Constitutional Gate (EITL)
+## Facts and the Engineer (EITL, strict)
 
-- Each certificate needs `sequence`, `contract_sum_to_date`, `gross_to_date`, `retention_to_date`, `previous_certified` and
-  `amount_certified` cited `[File - Page/Line]`. Missing or duplicated facts stop the run with exit `3`.
-- The retention limit (`fixed_amount`, `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum` or `none`) comes from the
-  contract clause, never from habit. A rule inferred from certificates must be labelled as inferred and confirmed.
-- Payments and funding draws are only entered from bank, trustee or lender records. Ask one A / B / C question at a time.
+- Every value that changes a number or a decision is a Fact: `{"value": ..., "source": {"type": "document", "file", "locator"}}`
+  read from the documents, or `{"value": ..., "source": {"type": "engineer", "question", "answer", "confirmed_at"}}` confirmed
+  in chat. A bare value is refused. Line records (items, bids, certificates, changes) carry their own `source`.
+- The engines hold no defaults. A rule the contract does not use is recorded as `{"value": "not_applied", "source": ...}`.
+- Probe and extract first; never ask what a document already states. Exit code `3` prints a `NEEDS_ENGINEER` envelope:
+  ask only its `ask_now` question, in the Engineer's language (`question_en` / `question_ar`), with options only from
+  the documents. Record the answer as an engineer Fact and re-run. Never answer it yourself.
+- Outputs carry `provenance` (JSON) and a `Provenance` sheet listing each Fact used and its source.
+
+## Required Facts
+
+- `rounding.*`, `contract.original_contract_sum`, `retention_policy.limit.type` (`fixed_amount`,
+  `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum` or `none`) and `limit.value`, from the contract clause.
+  A rule inferred from certificates is a candidate to confirm, not a Fact.
+- Each certificate (cited) needs `sequence`, `contract_sum_to_date`, `gross_to_date`, `retention_to_date`,
+  `other_deductions_to_date` (stated, 0 only when the certificate shows none), `previous_certified` and `amount_certified`.
+- Payments and funding draws are entered only from cited bank, trustee or lender records.
 
 ## Workflow
 
