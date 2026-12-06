@@ -14,7 +14,6 @@ re-calculated in LibreOffice and reconciled to the Decimal engine at tolerance z
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -25,12 +24,14 @@ import openpyxl
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from qs_contract_ledger import ZeroAssumptionError, cite, dec, fail_closed, money_from_cfg, pct, reconcile_formulas  # noqa: E402
+from qs_contract_ledger import (  # noqa: E402
+    FactBook, add_provenance_sheet, ask, check_source, dec, gap, load_config, money_from_facts, reconcile_formulas, run_engine, source_text,
+)
 from qs_excel_engine import FILL_ALERT, FILL_NAVY, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx  # noqa: E402
 
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
-LIMIT_TYPES = {"none", "fixed_amount", "pct_of_contract_sum_to_date", "pct_of_original_contract_sum"}
+LIMIT_TYPES = ["fixed_amount", "none", "pct_of_contract_sum_to_date", "pct_of_original_contract_sum"]
 
 
 def _hdr(ws: Any, headers: list[str]) -> None:
@@ -40,23 +41,55 @@ def _hdr(ws: Any, headers: list[str]) -> None:
         ws.cell(1, c).fill = FILL_NAVY
 
 
-def reconcile(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
-    m = money_from_cfg(cfg)
-    contract = cfg.get("contract") or {}
-    original = dec(contract.get("original_contract_sum"), "contract.original_contract_sum", allow_negative=False)
-    certs_in = cfg.get("certificates") or []
-    if not certs_in:
-        raise ZeroAssumptionError("certificates[] is empty; give at least one certified payment application.")
+def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
+    """Read the ledger's Facts and validate every certificate, payment and draw citation before any check."""
+    fb = FactBook(cfg)
+    f: dict[str, Any] = {"money": money_from_facts(fb)}
+    f["original"] = fb.get("contract.original_contract_sum", ask(
+        "contract.original_contract_sum", "What is the original contract sum?", "ما قيمة العقد الأصلية؟", "base of the retention limit"), minimum=Decimal("0"))
+    f["lim_type"] = fb.get("retention_policy.limit.type", ask(
+        "retention_policy.limit.type", "What limit of retention does the contract clause set: a percentage of the contract sum to date, of the original contract sum, a fixed amount, or none?",
+        "ما الحد الأقصى للمحتجزات في بند العقد: نسبة من قيمة العقد حتى تاريخه، أم من القيمة الأصلية، أم مبلغ ثابت، أم لا يوجد حد؟",
+        "the limit decides over-retention flags"), kind="enum", choices=LIMIT_TYPES)
+    if f["lim_type"] in ("pct_of_contract_sum_to_date", "pct_of_original_contract_sum"):
+        f["lim_val"] = fb.get("retention_policy.limit.value", ask("retention_policy.limit.value", "What percentage is the limit of retention?",
+                                                                  "ما نسبة الحد الأقصى للمحتجزات؟"), kind="percent")
+    elif f["lim_type"] == "fixed_amount":
+        f["lim_val"] = fb.get("retention_policy.limit.value", ask("retention_policy.limit.value", "What fixed amount is the limit of retention?",
+                                                                  "ما المبلغ الثابت للحد الأقصى للمحتجزات؟"), minimum=ZERO)
+    f["budget"] = None
+    if (cfg.get("funding") or {}).get("approved_budget") is not None:
+        f["budget"] = fb.get("funding.approved_budget", ask("funding.approved_budget", "What funding budget was approved for this contract?",
+                                                            "ما ميزانية التمويل المعتمدة لهذا العقد؟"), minimum=ZERO)
+    certs = cfg.get("certificates") or []
+    if not certs:
+        fb.missing.append(gap("certificates", "is empty", "Which certified payment applications form this ledger (file and page of each)?",
+                              "ما شهادات الدفع المعتمدة التي يتكون منها هذا السجل (الملف والصفحة لكل منها)؟").missing[0])
+    for i, c in enumerate(certs):
+        no = c.get("number", i)
+        check_source(fb, f"certificates[{no}].source", c.get("source"), f"Where is certificate {no} (file and page)?", f"أين الشهادة {no} (الملف والصفحة)؟")
+        if "other_deductions_to_date" not in c:
+            fb.missing.append(gap(f"certificates[{no}].other_deductions_to_date", "is not stated (0 only when the certificate shows none)",
+                                  f"Does certificate {no} deduct anything besides retention and previous certificates (advance recovery, damages)? Give the amount to date, or 0.",
+                                  f"هل تخصم الشهادة {no} أي مبالغ غير المحتجزات والشهادات السابقة (استرداد مقدم، غرامات)؟ اذكر المبلغ حتى تاريخه أو 0.").missing[0])
+    for key, label_en, label_ar in (("payments", "payment", "الدفعة"),):
+        for i, pmt in enumerate(cfg.get(key) or []):
+            check_source(fb, f"{key}[{pmt.get('id', i)}].source", pmt.get("source"), f"Which bank, trustee or treasury record shows {label_en} {pmt.get('id', i)}?",
+                         f"ما سجل البنك أو الأمين أو الخزينة الذي يثبت {label_ar} {pmt.get('id', i)}؟")
+    for i, d in enumerate((cfg.get("funding") or {}).get("draws") or []):
+        check_source(fb, f"funding.draws[{d.get('id', i)}].source", d.get("source"), f"Which lender or treasury record shows draw {d.get('id', i)}?",
+                     f"ما سجل الممول أو الخزينة الذي يثبت السحب {d.get('id', i)}؟")
+    return fb, f
 
-    pol = cfg.get("retention_policy")
-    lim_type, lim_val = "none", None
-    if pol:
-        lim = pol.get("limit") or {}
-        lim_type = str(lim.get("type") or "")
-        if lim_type not in LIMIT_TYPES:
-            raise ZeroAssumptionError(f"retention_policy.limit.type must be one of {sorted(LIMIT_TYPES)} (cite the contract).")
-        if lim_type != "none":
-            lim_val = pct(lim.get("value"), "retention_policy.limit.value") if lim_type.startswith("pct") else dec(lim.get("value"), "retention_policy.limit.value", allow_negative=False)
+
+def reconcile(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
+    fb, facts = read_facts(cfg)
+    fb.require_complete()
+    m = facts["money"]
+    original = facts["original"]
+    certs_in = cfg.get("certificates") or []
+    lim_type, lim_val = facts["lim_type"], facts.get("lim_val")
+    src_of = {row["field"]: source_text(row["source"]) for row in fb.ledger()}
 
     flags: list[dict[str, Any]] = []
     certs = []
@@ -65,16 +98,18 @@ def reconcile(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         no = str(c.get("number"))
         seq = c.get("sequence")
         if not isinstance(seq, int) or seq < 1:
-            raise ZeroAssumptionError(f"certificate {no}: 'sequence' must be a positive integer (1 for the first application).")
+            raise gap(f"certificates[{no}].sequence", "must be a positive integer (1 for the first application)",
+                      f"What is the application / certificate number in sequence for certificate {no}?", f"ما الرقم التسلسلي لطلب الدفع / الشهادة {no}؟")
         if seq in seqs:
-            raise ZeroAssumptionError(f"certificate sequence {seq} is duplicated.")
+            raise gap(f"certificates[{no}].sequence", f"duplicates sequence {seq}", f"Two certificates carry sequence {seq}. Which one is application {seq}?",
+                      f"شهادتان تحملان الرقم التسلسلي {seq}. أيهما الطلب رقم {seq}؟")
         seqs.add(seq)
         row = {
-            "number": no, "seq": seq, "date": str(c.get("date") or ""), "source": cite(c),
+            "number": no, "seq": seq, "date": str(c.get("date") or ""), "source": source_text(c.get("source")),
             "C": m.q(dec(c.get("contract_sum_to_date"), f"{no}.contract_sum_to_date", allow_negative=False)),
             "D": m.q(dec(c.get("gross_to_date"), f"{no}.gross_to_date", allow_negative=False)),
             "E": m.q(dec(c.get("retention_to_date"), f"{no}.retention_to_date", allow_negative=False)),
-            "X": m.q(dec(c.get("other_deductions_to_date", 0), f"{no}.other_deductions_to_date", allow_negative=False)),
+            "X": m.q(dec(c.get("other_deductions_to_date"), f"{no}.other_deductions_to_date", allow_negative=False)),
             "G": m.q(dec(c.get("previous_certified"), f"{no}.previous_certified", allow_negative=False)),
             "H": m.q(dec(c.get("amount_certified"), f"{no}.amount_certified")),
         }
@@ -93,7 +128,7 @@ def reconcile(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
                 cap = m.q(base * lim_val / HUNDRED)
             row["retention_cap"] = cap
             if row["E"] > cap:
-                flags.append({"type": "RETENTION_EXCEEDS_LIMIT", "item": no, "detail": f"retention {row['E']} exceeds limit {cap} by {row['E'] - cap} ({cite(pol)})"})
+                flags.append({"type": "RETENTION_EXCEEDS_LIMIT", "item": no, "detail": f"retention {row['E']} exceeds limit {cap} by {row['E'] - cap} ({src_of.get('retention_policy.limit.type', '')})"})
         certs.append(row)
     certs.sort(key=lambda r: r["seq"])
 
@@ -125,7 +160,7 @@ def reconcile(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         if cno not in by_no:
             flags.append({"type": "PAYMENT_WITHOUT_CERTIFICATE", "item": str(p.get("id")), "detail": f"payment {amt} references certificate {cno} not in the ledger"})
         paid_by_cert[cno] = paid_by_cert.get(cno, ZERO) + amt
-        pay_rows.append({"id": str(p.get("id")), "cert": cno, "date": str(p.get("date") or ""), "amount": amt, "source": cite(p)})
+        pay_rows.append({"id": str(p.get("id")), "cert": cno, "date": str(p.get("date") or ""), "amount": amt, "source": source_text(p.get("source"))})
     if cfg.get("payments") is not None:
         for row in certs:
             paid = paid_by_cert.get(row["number"])
@@ -147,13 +182,14 @@ def reconcile(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         nos = [str(x) for x in d.get("certificate_numbers") or []]
         missing = [n for n in nos if n not in by_no]
         if missing:
-            raise ZeroAssumptionError(f"draw {did} funds certificates {missing} that are not in the ledger.")
+            raise gap(f"funding.draws[{did}].certificate_numbers", f"names certificates {missing} that are not in the ledger",
+                      f"Draw {did} funds certificates {missing}, which are not in the ledger. Where are they?", f"السحب {did} يمول الشهادات {missing} غير الموجودة في السجل. أين هي؟")
         supported = sum((by_no[n]["H"] for n in nos), ZERO)
         if amt != supported:
             flags.append({"type": "DRAW_NOT_SUPPORTED", "item": did, "detail": f"draw {amt} vs certified {supported} for {nos} (difference {amt - supported})"})
-        draw_rows.append({"id": did, "amount": amt, "certs": nos, "supported": supported, "source": cite(d)})
+        draw_rows.append({"id": did, "amount": amt, "certs": nos, "supported": supported, "source": source_text(d.get("source"))})
     total_drawn = m.q(sum((d["amount"] for d in draw_rows), ZERO))
-    budget = dec(fund.get("approved_budget"), "funding.approved_budget", allow_negative=False, required=False)
+    budget = facts["budget"]
     if budget is not None and latest["C"] > budget:
         flags.append({"type": "CONTRACT_SUM_EXCEEDS_BUDGET", "item": latest["number"], "detail": f"contract sum to date {latest['C']} exceeds approved budget {budget}"})
 
@@ -193,7 +229,7 @@ def reconcile(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     ws = wb.create_sheet("Ledger_Summary", 0)
     _hdr(ws, ["Measure", "Amount", "Note"])
     rows = [
-        ("Original contract sum", float(original), cite(contract)),
+        ("Original contract sum", float(original), src_of.get("contract.original_contract_sum", "")),
         ("Latest contract sum to date", f"=Certificate_Ledger!D{last}", latest["number"]),
         ("Latest gross valuation to date", f"=Certificate_Ledger!E{last}", ""),
         ("Retention held (latest)", f"=Certificate_Ledger!F{last}", ""),
@@ -215,6 +251,7 @@ def reconcile(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     for f in flags:
         wf.append([f["type"], f["item"], f["detail"]])
     auto_fit_columns(wf)
+    add_provenance_sheet(wb, fb.ledger())
 
     out_xlsx.parent.mkdir(parents=True, exist_ok=True)
     wb.save(str(out_xlsx))
@@ -245,6 +282,9 @@ def reconcile(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         "certificates": [{"number": r["number"], "sequence": r["seq"], "recomputed_amount": str(r["H_expected"]), "stated_amount": str(r["H"]),
                           "retention_limit": None if r.get("retention_cap") is None else str(r["retention_cap"])} for r in certs],
         "flags": flags,
+        "payments_checked": cfg.get("payments") is not None,
+        "budget_checked": budget is not None,
+        "provenance": fb.ledger(),
         "formula_verification": recalc,
         "formula_reconciliation": recon,
     }
@@ -255,12 +295,7 @@ def main() -> None:
     ap.add_argument("--config-json", required=True)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
-    cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig"))
-    try:
-        res = reconcile(cfg, Path(args.out))
-    except ZeroAssumptionError as exc:
-        fail_closed(str(exc))
-    print(json.dumps(res, ensure_ascii=False, indent=2))
+    run_engine(reconcile, load_config(args.config_json), Path(args.out))
 
 
 if __name__ == "__main__":

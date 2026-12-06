@@ -5,21 +5,19 @@
 # ///
 """RICS NRM1 Elemental Cost Plan & GIFA Benchmark Workbook Builder.
 
-- Elements are priced as quantity x rate or carried as a stated element total (`amount`).
-- Every element code is mapped to an NRM1 group element (0 to 8); group subtotals are live SUMIF formulas.
-- Add-ons are an ordered `markups` cascade, each with an explicit base (building works plus any earlier markups), so the
-  cost plan reproduces the consultant's own sequence (NRM1 order or a house order) instead of a hard-coded one.
-  The legacy `preliminaries_pct` / `ohp_pct` / `risk_contingency_pct` trio is still accepted and maps to
-  prelims -> OH&P -> risk, each compounding on everything above it.
-- `markup_rounding_decimals` reproduces cost plans that round add-ons to whole currency units.
+- Elements are priced as quantity x rate or carried as a stated element total (`amount`), each with its own citation.
+- Every element maps to an NRM1 group element (0 to 8): an explicit `nrm1_group`, or the code prefix only when the
+  Engineer / cost plan confirms the codes are NRM1 codes (`element_code_scheme: nrm1`). An unmapped element stops the run.
+- Add-ons are an ordered `markups` cascade, each with an explicit base (building works plus any earlier markups) and its
+  own citation, so the plan reproduces the consultant's own sequence. There is no built-in prelims / OH&P / risk order.
+- Money rounding (`rounding.*`) and add-on rounding (`markup_rounding_decimals`) are Facts; nothing is defaulted.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import sys
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -28,49 +26,75 @@ import openpyxl
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from qs_excel_engine import FILL_NAVY, FILL_SECTION, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx, to_decimal  # noqa: E402
+from qs_contract_ledger import (  # noqa: E402
+    FactBook, Money, add_provenance_sheet, ask, check_source, gap, load_config, money_from_facts, run_engine, source_text,
+)
+from qs_excel_engine import FILL_NAVY, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx, to_decimal  # noqa: E402
 
 NRM1_GROUPS = {
     "0": "Facilitating works", "1": "Substructure", "2": "Superstructure", "3": "Internal finishes",
     "4": "Fittings, furnishings and equipment", "5": "Services", "6": "Prefabricated buildings and building units",
     "7": "Work to existing buildings", "8": "External works",
 }
-CENT = Decimal("0.01")
+ZERO = Decimal("0")
 
 
-def _fail(msg: str) -> None:
-    print(f"[FAIL] Zero-Assumption Gate: {msg}", file=sys.stderr)
-    sys.exit(3)
+def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
+    fb = FactBook(cfg)
+    f: dict[str, Any] = {"money": money_from_facts(fb)}
+    f["gifa"] = fb.get("gifa_m2", ask(
+        "gifa_m2", "What is the Gross Internal Floor Area in m2 (record any ft2 conversion: 1 ft2 = 0.09290304 m2)?",
+        "ما المساحة الداخلية الإجمالية بالمتر المربع (سجل أي تحويل من القدم المربع: 1 قدم2 = 0.09290304 م2)؟", "cost per m2 GIFA"), minimum=Decimal("0.000001"))
+    f["mk_dec"] = fb.get("markup_rounding_decimals", ask(
+        "markup_rounding_decimals", "To how many decimals does the cost plan round each add-on (0 for whole currency units)?",
+        "إلى كم خانة عشرية تقرب خطة التكاليف كل إضافة (0 للوحدات الصحيحة)؟", "add-on rounding"), kind="int", minimum=ZERO, maximum=Decimal("4"))
+    elements = cfg.get("elements") or []
+    if not elements:
+        fb.missing.append(gap("elements", "is empty", "Which elements and amounts does the cost plan list?", "ما العناصر ومبالغها في خطة التكاليف؟").missing[0])
+    if any(el.get("nrm1_group") in (None, "") for el in elements):
+        f["scheme"] = fb.get("element_code_scheme", ask(
+            "element_code_scheme", "Some elements have no NRM1 group. Are the cost plan's element codes NRM1 codes (so the prefix is the group), or a house scheme?",
+            "بعض العناصر بدون مجموعة NRM1. هل أكواد العناصر في الخطة أكواد NRM1 (فيكون البادئ هو المجموعة) أم ترقيم خاص بالمكتب؟", "NRM1 group mapping"),
+            kind="enum", choices=["house", "nrm1"])
+    for i, el in enumerate(elements):
+        check_source(fb, f"elements[{el.get('code', i)}].source", el.get("source"), f"Where is element {el.get('code', i)} written in the cost plan?",
+                     f"أين ورد العنصر {el.get('code', i)} في خطة التكاليف؟")
+    markups = cfg.get("markups")
+    if markups is None:
+        fb.missing.append(gap("markups", "is not stated (an empty list only when the plan has no add-ons)",
+                              "Which add-ons (preliminaries, OH&P, risk, fees, inflation) does the cost plan apply, in what order, at what percentage and on what base?",
+                              "ما الإضافات (التجهيزات العامة، المصاريف والربح، المخاطر، الأتعاب، التضخم) في الخطة، وبأي ترتيب ونسبة وعلى أي أساس؟").missing[0])
+    for i, mk in enumerate(markups or []):
+        check_source(fb, f"markups[{mk.get('code', i)}].source", mk.get("source"), f"Where does the cost plan state add-on {mk.get('code', i)} and its base?",
+                     f"أين تذكر خطة التكاليف الإضافة {mk.get('code', i)} وأساس حسابها؟")
+    return fb, f
 
 
-def _group_of(code: str, explicit: Any) -> str | None:
-    g = str(explicit).strip() if explicit not in (None, "") else str(code).strip().split(".")[0]
-    return g if g in NRM1_GROUPS else None
-
-
-def build_cost_plan(cfg_path: Path, out_xlsx: Path) -> dict[str, Any]:
-    cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
-    gifa = to_decimal(cfg.get("gifa_m2"))
+def build_cost_plan(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
+    fb, f = read_facts(cfg)
+    fb.require_complete()
+    m: Money = f["money"]
+    gifa: Decimal = f["gifa"]
     elements: list[dict[str, Any]] = cfg.get("elements") or []
-    markups_cfg = cfg.get("markups")
-    if markups_cfg is None:
-        prelim_pct = to_decimal(cfg.get("preliminaries_pct"))
-        ohp_pct = to_decimal(cfg.get("ohp_pct"))
-        risk_pct = to_decimal(cfg.get("risk_contingency_pct"))
-        if any(x is None for x in (prelim_pct, ohp_pct, risk_pct)):
-            _fail("gifa_m2 (>0), elements and either `markups` or preliminaries_pct, ohp_pct, risk_contingency_pct are required.")
-        markups_cfg = [
-            {"code": "9", "name": "Main Contractor Preliminaries", "pct": str(prelim_pct), "base": ["WORKS"]},
-            {"code": "10", "name": "Main Contractor Overheads & Profit", "pct": str(ohp_pct), "base": ["WORKS", "9"]},
-            {"code": "13", "name": "Design & Construction Risk Reserve", "pct": str(risk_pct), "base": ["WORKS", "9", "10"]},
-        ]
-    if gifa is None or gifa <= 0 or not elements:
-        _fail("gifa_m2 (>0), preliminaries_pct, ohp_pct, risk_contingency_pct (or markups), and elements are required.")
-    m_dec = cfg.get("markup_rounding_decimals", 2)
-    if int(m_dec) not in (0, 1, 2):
-        _fail("markup_rounding_decimals must be 0, 1 or 2.")
-    m_quant = Decimal(1).scaleb(-int(m_dec))
-    enforce_nrm = bool(cfg.get("require_nrm1_group_codes", False))
+    markups_cfg: list[dict[str, Any]] = cfg.get("markups") or []
+    mk_money = Money(int(f["mk_dec"]), m.rounding)
+    scheme = f.get("scheme")
+
+    def group_of(el: dict[str, Any]) -> str | None:
+        explicit = el.get("nrm1_group")
+        if explicit not in (None, ""):
+            g = str(explicit).strip()
+        elif scheme == "nrm1":
+            g = str(el.get("code", "")).strip().split(".")[0]
+        else:
+            return None
+        return g if g in NRM1_GROUPS else None
+
+    unmapped = [str(el.get("code")) for el in elements if group_of(el) is None]
+    if unmapped:
+        raise gap("elements.nrm1_group", f"is missing for {unmapped}", f"Which NRM1 group (0 to 8) does each of these elements belong to: {unmapped}?",
+                  f"إلى أي مجموعة NRM1 (من 0 إلى 8) ينتمي كل من هذه العناصر: {unmapped}؟",
+                  options=[{"value": k, "label": v, "source": {"type": "document", "file": "RICS NRM1 (3rd edition)", "locator": "Group elements 0-8"}} for k, v in NRM1_GROUPS.items()])
 
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -81,75 +105,73 @@ def build_cost_plan(cfg_path: Path, out_xlsx: Path) -> dict[str, Any]:
         ws.cell(1, c).font = FONT_HEADER
         ws.cell(1, c).fill = FILL_NAVY
 
-    base_sum = Decimal("0.00")
+    base_sum = ZERO
     last_el_r = len(elements) + 1
     group_totals: dict[str, Decimal] = {}
-    unmapped: list[str] = []
     for idx, el in enumerate(elements, start=2):
-        code = str(el.get("code", f"E-{idx - 1}"))
-        grp = _group_of(code, el.get("nrm1_group"))
-        if grp is None:
-            unmapped.append(code)
+        code = str(el.get("code") or "")
+        grp = group_of(el)
         amount = to_decimal(el.get("amount"))
         eq = to_decimal(el.get("quantity"))
         er = to_decimal(el.get("unit_rate"))
         if amount is None and (eq is None or er is None):
-            _fail(f"Element {code} needs quantity and unit_rate, or a stated amount.")
+            raise gap(f"elements[{code}].amount", "has neither quantity x unit_rate nor a stated amount",
+                      f"What quantity and rate (or stated total) does the cost plan give for element {code}?", f"ما الكمية والسعر (أو الإجمالي) للعنصر {code} في خطة التكاليف؟")
         if amount is None:
-            line_total = (eq * er).quantize(CENT, rounding=ROUND_HALF_UP)
-            total_cell: Any = f"=ROUND(D{idx}*E{idx},2)"
+            line_total = m.q(eq * er)
+            total_cell: Any = "=" + m.excel_round(f"D{idx}*E{idx}")
         else:
-            line_total = amount.quantize(CENT, rounding=ROUND_HALF_UP)
+            line_total = m.q(amount)
             total_cell = float(line_total)
         base_sum += line_total
-        if grp is not None:
-            group_totals[grp] = group_totals.get(grp, Decimal("0")) + line_total
+        group_totals[grp] = group_totals.get(grp, ZERO) + line_total
         ws.append([
-            code, el.get("name", ""), el.get("unit", "m2" if amount is None else "item"),
+            code, el.get("name", ""), el.get("unit") or "",
             float(eq) if eq is not None else None, float(er) if er is not None else None,
-            total_cell, f"=ROUND(F{idx}/{gifa:f},2)", f"=IF($F${last_el_r + 1}=0,0,F{idx}/$F${last_el_r + 1})",
-            grp or "UNMAPPED", el.get("source", ""),
+            total_cell, f"=F{idx}/{gifa:f}", f"=IF($F${last_el_r + 1}=0,0,F{idx}/$F${last_el_r + 1})",
+            grp, source_text(el.get("source")),
         ])
         for cc in (4, 5, 6, 7):
-            ws.cell(idx, cc).number_format = "#,##0.00"
+            ws.cell(idx, cc).number_format = m.number_format
         ws.cell(idx, 8).number_format = "0.0%"
         ws.cell(idx, 6).font = FONT_FORMULA
-    if enforce_nrm and unmapped:
-        _fail(f"elements {unmapped} are not mapped to an NRM1 group element 0-8; set nrm1_group explicitly.")
 
     sub_r = last_el_r + 1
-    ws.append(["", "SUBTOTAL: BUILDING & EXTERNAL WORKS", "m2 GIFA", float(gifa), "", f"=SUM(F2:F{last_el_r})", f"=ROUND(F{sub_r}/{gifa:f},2)", 1.0])
+    ws.append(["", "SUBTOTAL: BUILDING & EXTERNAL WORKS", "m2 GIFA", float(gifa), "", f"=SUM(F2:F{last_el_r})", f"=F{sub_r}/{gifa:f}", 1.0])
     ws.cell(sub_r, 6).font = FONT_FORMULA_BOLD
     ws.cell(sub_r, 8).number_format = "0.0%"
 
-    # Ordered markup cascade with explicit bases
+    # Ordered markup cascade with explicit, cited bases
     row_of: dict[str, int] = {"WORKS": sub_r}
     val_of: dict[str, Decimal] = {"WORKS": base_sum}
     markup_out = []
     rr = sub_r
-    rnd_fn = f"ROUND(%s,{int(m_dec)})"
     for mk in markups_cfg:
         mcode = str(mk.get("code") or "")
         p = to_decimal(mk.get("pct"))
         base = [str(b) for b in (mk.get("base") or [])]
         if not mcode or mcode in row_of or p is None or not base:
-            _fail(f"markup {mk!r} needs a unique code, a pct and a non-empty base list.")
+            raise gap(f"markups[{mcode or '?'}]", "needs a unique code, a pct and a non-empty base list",
+                      f"What percentage and base (WORKS and / or earlier add-on codes) does the cost plan give for add-on {mcode or '?'}?",
+                      f"ما النسبة والأساس (الأعمال و/أو أكواد الإضافات السابقة) للإضافة {mcode or '?'} في خطة التكاليف؟")
         missing = [b for b in base if b not in row_of]
         if missing:
-            _fail(f"markup {mcode} base {missing} refers to lines not yet defined (bases must be WORKS or earlier markups).")
+            raise gap(f"markups[{mcode}].base", f"refers to lines not yet defined {missing}",
+                      f"Add-on {mcode} is based on {missing}, which come later or do not exist. In what order does the cost plan apply its add-ons?",
+                      f"الإضافة {mcode} محسوبة على {missing} وهي لاحقة أو غير موجودة. بأي ترتيب تطبق الخطة إضافاتها؟")
         rr += 1
-        base_val = sum((val_of[b] for b in base), Decimal("0"))
-        val = (base_val * p / Decimal("100")).quantize(m_quant, rounding=ROUND_HALF_UP)
+        base_val = sum((val_of[b] for b in base), ZERO)
+        val = mk_money.q(base_val * p / Decimal("100"))
         row_of[mcode] = rr
         val_of[mcode] = val
         base_expr = "+".join(f"F{row_of[b]}" for b in base)
-        ws.append([mcode, f"{mk.get('name', '')} ({p}%)", "%", float(p), "", "=" + (rnd_fn % f"({base_expr})*{p:f}/100"), f"=ROUND(F{rr}/{gifa:f},2)", "", "", mk.get("source", "")])
+        ws.append([mcode, f"{mk.get('name', '')} ({p}%)", "%", float(p), "", "=" + mk_money.excel_round(f"({base_expr})*{p:f}/100"), f"=F{rr}/{gifa:f}", "", "", source_text(mk.get("source"))])
         markup_out.append({"code": mcode, "name": mk.get("name", ""), "pct": str(p), "base": base, "amount": str(val)})
     tot_r = rr + 1
-    ws.append(["TOTAL", "TOTAL COST LIMIT (EXCL. VAT)", "m2 GIFA", float(gifa), "", f"=SUM(F{sub_r}:F{rr})", f"=ROUND(F{tot_r}/{gifa:f},2)", ""])
+    ws.append(["TOTAL", "TOTAL COST LIMIT (EXCL. VAT)", "m2 GIFA", float(gifa), "", f"=SUM(F{sub_r}:F{rr})", f"=F{tot_r}/{gifa:f}", ""])
     for r_ in range(sub_r, tot_r + 1):
-        ws.cell(r_, 6).number_format = "#,##0.00"
-        ws.cell(r_, 7).number_format = "#,##0.00"
+        ws.cell(r_, 6).number_format = m.number_format
+        ws.cell(r_, 7).number_format = m.number_format
         ws.cell(r_, 6).font = FONT_FORMULA_BOLD if r_ in (sub_r, tot_r) else FONT_FORMULA
     auto_fit_columns(ws)
 
@@ -160,33 +182,29 @@ def build_cost_plan(cfg_path: Path, out_xlsx: Path) -> dict[str, Any]:
         wg.cell(1, c).fill = FILL_NAVY
     for gi, (g, gname) in enumerate(NRM1_GROUPS.items(), start=2):
         wg.append([g, gname, f"=SUMIF(NRM1_Elemental_Cost_Plan!I2:I{last_el_r},\"{g}\",NRM1_Elemental_Cost_Plan!F2:F{last_el_r})",
-                   f"=ROUND(C{gi}/{gifa:f},2)", f"=IF(NRM1_Elemental_Cost_Plan!F{sub_r}=0,0,C{gi}/NRM1_Elemental_Cost_Plan!F{sub_r})"])
-        wg.cell(gi, 3).number_format = "#,##0.00"
-        wg.cell(gi, 4).number_format = "#,##0.00"
+                   f"=C{gi}/{gifa:f}", f"=IF(NRM1_Elemental_Cost_Plan!F{sub_r}=0,0,C{gi}/NRM1_Elemental_Cost_Plan!F{sub_r})"])
+        wg.cell(gi, 3).number_format = m.number_format
+        wg.cell(gi, 4).number_format = m.number_format
         wg.cell(gi, 5).number_format = "0.0%"
-    un_r = len(NRM1_GROUPS) + 2
-    wg.append(["UNMAPPED", "Elements without an NRM1 group", f"=SUMIF(NRM1_Elemental_Cost_Plan!I2:I{last_el_r},\"UNMAPPED\",NRM1_Elemental_Cost_Plan!F2:F{last_el_r})", "", ""])
-    for c in range(1, 6):
-        wg.cell(un_r, c).fill = FILL_SECTION
     auto_fit_columns(wg)
+    add_provenance_sheet(wb, fb.ledger())
 
     out_xlsx.parent.mkdir(parents=True, exist_ok=True)
     wb.save(str(out_xlsx))
     recalc = recalculate_and_verify_xlsx(out_xlsx)
 
-    tot_d = base_sum + sum((Decimal(m["amount"]) for m in markup_out), Decimal("0"))
-    legacy = {m["code"]: m["amount"] for m in markup_out}
+    tot_d = base_sum + sum((Decimal(mo["amount"]) for mo in markup_out), ZERO)
     return {
         "status": "ok",
         "cost_plan_workbook": str(out_xlsx),
         "gifa_m2": str(gifa),
         "base_works_total": str(base_sum),
         "nrm1_group_totals": {g: str(v) for g, v in sorted(group_totals.items(), key=lambda kv: int(kv[0]))},
-        "unmapped_element_codes": unmapped,
         "markups": markup_out,
-        "preliminaries": legacy.get("9"),
         "total_cost_limit": str(tot_d),
-        "cost_per_m2_gifa": str((tot_d / gifa).quantize(CENT, rounding=ROUND_HALF_UP)),
+        # Unrounded benchmark: a cost per m2 is reported exactly; the Engineer decides any display rounding.
+        "cost_per_m2_gifa": str((tot_d / gifa).normalize()),
+        "provenance": fb.ledger(),
         "formula_verification": recalc,
     }
 
@@ -196,7 +214,7 @@ def main() -> None:
     parser.add_argument("--config-json", required=True)
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
-    print(json.dumps(build_cost_plan(Path(args.config_json), Path(args.out)), indent=2))
+    run_engine(build_cost_plan, load_config(args.config_json), Path(args.out))
 
 
 if __name__ == "__main__":

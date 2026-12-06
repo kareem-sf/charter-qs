@@ -25,11 +25,11 @@ SKILL_SHARED_MAP: dict[str, list[str]] = {
     "contractor/skills/xlsx": ["qs_excel_engine.py"],
     "contractor/skills/pdf": ["qs_excel_engine.py", "qs_pdf_vision.py"],
     # Consultant / PQS (4 skills)
-    "consultant/skills/cost-plan-nrm": ["qs_excel_engine.py"],
-    "consultant/skills/pte-and-boq-auditor": ["qs_excel_engine.py"],
-    "consultant/skills/tender-evaluation-report": ["qs_excel_engine.py"],
-    "consultant/skills/interim-valuation-certifier": ["qs_excel_engine.py"],
-    "consultant/skills/variation-and-final-account": ["qs_excel_engine.py"],
+    "consultant/skills/cost-plan-nrm": ["qs_excel_engine.py", "qs_eitl.py"],
+    "consultant/skills/pte-and-boq-auditor": ["qs_excel_engine.py", "qs_eitl.py"],
+    "consultant/skills/tender-evaluation-report": ["qs_excel_engine.py", "qs_eitl.py"],
+    "consultant/skills/interim-valuation-certifier": ["qs_excel_engine.py", "qs_eitl.py"],
+    "consultant/skills/variation-and-final-account": ["qs_excel_engine.py", "qs_eitl.py"],
     # Subcontractor
     "subcontractor/skills/scope-and-attendance-auditor": ["qs_excel_engine.py"],
     "subcontractor/skills/trade-quotation-builder": ["qs_excel_engine.py"],
@@ -40,10 +40,10 @@ SKILL_SHARED_MAP: dict[str, list[str]] = {
     "claims/skills/delay-quantum": ["qs_excel_engine.py"],
     "claims/skills/notice-time-bar-tracker": ["qs_excel_engine.py"],
     # Client / Employer
-    "client/skills/capex-feasibility-cashflow": ["qs_excel_engine.py"],
-    "client/skills/award-governance-gate": ["qs_excel_engine.py"],
-    "client/skills/change-control-board": ["qs_excel_engine.py"],
-    "client/skills/drawdown-and-retention-ledger": ["qs_excel_engine.py"],
+    "client/skills/capex-feasibility-cashflow": ["qs_excel_engine.py", "qs_eitl.py"],
+    "client/skills/award-governance-gate": ["qs_excel_engine.py", "qs_eitl.py"],
+    "client/skills/change-control-board": ["qs_excel_engine.py", "qs_eitl.py"],
+    "client/skills/drawdown-and-retention-ledger": ["qs_excel_engine.py", "qs_eitl.py"],
 }
 
 COMPANION_CLI_VENDORS = [
@@ -57,6 +57,11 @@ COMPANION_CLI_VENDORS = [
     ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "consultant/skills/variation-and-final-account/scripts/qs_contract_ledger.py"),
     ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "client/skills/change-control-board/scripts/qs_contract_ledger.py"),
     ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "client/skills/drawdown-and-retention-ledger/scripts/qs_contract_ledger.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "consultant/skills/cost-plan-nrm/scripts/qs_contract_ledger.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "consultant/skills/pte-and-boq-auditor/scripts/qs_contract_ledger.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "consultant/skills/tender-evaluation-report/scripts/qs_contract_ledger.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "client/skills/capex-feasibility-cashflow/scripts/qs_contract_ledger.py"),
+    ("consultant/skills/interim-valuation-certifier/scripts/qs_contract_ledger.py", "client/skills/award-governance-gate/scripts/qs_contract_ledger.py"),
     # Subcontractor: schema-bound RFQ reader and LibreOffice value reconciler (canonical copy lives in the owning skill)
     ("subcontractor/skills/trade-quotation-builder/scripts/qs_rfq_contract.py", "subcontractor/skills/scope-and-attendance-auditor/scripts/qs_rfq_contract.py"),
     ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "subcontractor/skills/trade-quotation-builder/scripts/qs_commercial_xlsx.py"),
