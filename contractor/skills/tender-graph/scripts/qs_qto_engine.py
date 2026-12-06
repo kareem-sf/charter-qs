@@ -1,0 +1,774 @@
+#!/usr/bin/env python3
+"""CharterQS deterministic CAD (.dxf) / BIM (.ifc) quantity engine used by `qto-takeoff-verifier` and the probe.
+
+Why this module exists (round-01 real-file findings, graded against IfcOpenShell / ezdxf oracles):
+  * IFC quantities were summed in raw project units but labelled m / m2 / m3, a 1000x error on millimetre
+    models; type-level quantity sets were ignored; identically named quantities in two quantity sets
+    silently overwrote each other; geometry-only models produced 0 and a false "-100 % underrun".
+  * DXF R12 POLYLINE, ELLIPSE, SPLINE and HATCH entities were not measured at all, corrupt files crashed,
+    and the agent had no drawing extents to sanity-check a mislabelled $INSUNITS.
+
+Zero-hardcode contract: nothing here guesses tender structure. IFC unit factors come from the file's own
+IfcUnitAssignment, IFC class membership comes from the buildingSMART EXPRESS schemas (a standard, not a
+project convention), and every ambiguity (duplicate quantity names, partial quantity coverage, geometry-only
+classes, implausible drawing size) is reported for an Engineer-in-the-Loop decision instead of resolved.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections import Counter
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Iterable
+
+from qs_graph_db import (
+    _DXF_INSUNITS_MAP,
+    _iter_step21_entities,
+    _lwpolyline_exact_metrics,
+    _split_step_args,
+    _unquote_step_str,
+)
+
+# --------------------------------------------------------------------------------------------------------
+# IFC
+# --------------------------------------------------------------------------------------------------------
+
+# Every subtype of IfcElement in the IFC2X3, IFC4 and IFC4X3 EXPRESS schemas (buildingSMART), upper case.
+IFC_ELEMENT_CLASSES: frozenset[str] = frozenset(
+    """
+IFCACTUATOR IFCAIRTERMINAL IFCAIRTERMINALBOX IFCAIRTOAIRHEATRECOVERY IFCALARM IFCAUDIOVISUALAPPLIANCE IFCBEAM
+IFCBEAMSTANDARDCASE IFCBEARING IFCBOILER IFCBOREHOLE IFCBUILDINGELEMENT IFCBUILDINGELEMENTCOMPONENT
+IFCBUILDINGELEMENTPART IFCBUILDINGELEMENTPROXY IFCBUILTELEMENT IFCBURNER IFCCABLECARRIERFITTING
+IFCCABLECARRIERSEGMENT IFCCABLEFITTING IFCCABLESEGMENT IFCCAISSONFOUNDATION IFCCHAMFEREDGEFEATURE IFCCHILLER
+IFCCHIMNEY IFCCIVILELEMENT IFCCOIL IFCCOLUMN IFCCOLUMNSTANDARDCASE IFCCOMMUNICATIONSAPPLIANCE IFCCOMPRESSOR
+IFCCONDENSER IFCCONTROLLER IFCCONVEYORSEGMENT IFCCOOLEDBEAM IFCCOOLINGTOWER IFCCOURSE IFCCOVERING IFCCURTAINWALL
+IFCDAMPER IFCDEEPFOUNDATION IFCDISCRETEACCESSORY IFCDISTRIBUTIONBOARD IFCDISTRIBUTIONCHAMBERELEMENT
+IFCDISTRIBUTIONCONTROLELEMENT IFCDISTRIBUTIONELEMENT IFCDISTRIBUTIONFLOWELEMENT IFCDOOR IFCDOORSTANDARDCASE
+IFCDUCTFITTING IFCDUCTSEGMENT IFCDUCTSILENCER IFCEARTHWORKSCUT IFCEARTHWORKSELEMENT IFCEARTHWORKSFILL IFCEDGEFEATURE
+IFCELECTRICALELEMENT IFCELECTRICAPPLIANCE IFCELECTRICDISTRIBUTIONBOARD IFCELECTRICDISTRIBUTIONPOINT
+IFCELECTRICFLOWSTORAGEDEVICE IFCELECTRICFLOWTREATMENTDEVICE IFCELECTRICGENERATOR IFCELECTRICMOTOR
+IFCELECTRICTIMECONTROL IFCELEMENT IFCELEMENTASSEMBLY IFCELEMENTCOMPONENT IFCENERGYCONVERSIONDEVICE IFCENGINE
+IFCEQUIPMENTELEMENT IFCEVAPORATIVECOOLER IFCEVAPORATOR IFCFAN IFCFASTENER IFCFEATUREELEMENT
+IFCFEATUREELEMENTADDITION IFCFEATUREELEMENTSUBTRACTION IFCFILTER IFCFIRESUPPRESSIONTERMINAL IFCFLOWCONTROLLER
+IFCFLOWFITTING IFCFLOWINSTRUMENT IFCFLOWMETER IFCFLOWMOVINGDEVICE IFCFLOWSEGMENT IFCFLOWSTORAGEDEVICE
+IFCFLOWTERMINAL IFCFLOWTREATMENTDEVICE IFCFOOTING IFCFURNISHINGELEMENT IFCFURNITURE IFCGEOGRAPHICELEMENT IFCGEOMODEL
+IFCGEOSLICE IFCGEOTECHNICALASSEMBLY IFCGEOTECHNICALELEMENT IFCGEOTECHNICALSTRATUM IFCHEATEXCHANGER IFCHUMIDIFIER
+IFCIMPACTPROTECTIONDEVICE IFCINTERCEPTOR IFCJUNCTIONBOX IFCKERB IFCLAMP IFCLIGHTFIXTURE IFCLIQUIDTERMINAL
+IFCMECHANICALFASTENER IFCMEDICALDEVICE IFCMEMBER IFCMEMBERSTANDARDCASE IFCMOBILETELECOMMUNICATIONSAPPLIANCE
+IFCMOORINGDEVICE IFCMOTORCONNECTION IFCNAVIGATIONELEMENT IFCOPENINGELEMENT IFCOPENINGSTANDARDCASE IFCOUTLET
+IFCPAVEMENT IFCPILE IFCPIPEFITTING IFCPIPESEGMENT IFCPLATE IFCPLATESTANDARDCASE IFCPROJECTIONELEMENT
+IFCPROTECTIVEDEVICE IFCPROTECTIVEDEVICETRIPPINGUNIT IFCPUMP IFCRAIL IFCRAILING IFCRAMP IFCRAMPFLIGHT
+IFCREINFORCEDSOIL IFCREINFORCINGBAR IFCREINFORCINGELEMENT IFCREINFORCINGMESH IFCROOF IFCROUNDEDEDGEFEATURE
+IFCSANITARYTERMINAL IFCSENSOR IFCSHADINGDEVICE IFCSIGN IFCSIGNAL IFCSLAB IFCSLABELEMENTEDCASE IFCSLABSTANDARDCASE
+IFCSOLARDEVICE IFCSPACEHEATER IFCSTACKTERMINAL IFCSTAIR IFCSTAIRFLIGHT IFCSURFACEFEATURE IFCSWITCHINGDEVICE
+IFCSYSTEMFURNITUREELEMENT IFCTANK IFCTENDON IFCTENDONANCHOR IFCTENDONCONDUIT IFCTRACKELEMENT IFCTRANSFORMER
+IFCTRANSPORTATIONDEVICE IFCTRANSPORTELEMENT IFCTUBEBUNDLE IFCUNITARYCONTROLELEMENT IFCUNITARYEQUIPMENT IFCVALVE
+IFCVEHICLE IFCVIBRATIONDAMPER IFCVIBRATIONISOLATOR IFCVIRTUALELEMENT IFCVOIDINGFEATURE IFCWALL IFCWALLELEMENTEDCASE
+IFCWALLSTANDARDCASE IFCWASTETERMINAL IFCWINDOW IFCWINDOWSTANDARDCASE
+""".split()
+)
+# Spatial elements that legitimately carry measured quantities (room / zone areas and volumes).
+IFC_MEASURED_SPATIAL_CLASSES: frozenset[str] = frozenset({"IFCSPACE", "IFCSPATIALZONE"})
+
+_SI_PREFIX: dict[str, Decimal] = {
+    "EXA": Decimal("1e18"), "PETA": Decimal("1e15"), "TERA": Decimal("1e12"), "GIGA": Decimal("1e9"),
+    "MEGA": Decimal("1e6"), "KILO": Decimal("1e3"), "HECTO": Decimal("1e2"), "DECA": Decimal("1e1"),
+    "DECI": Decimal("1e-1"), "CENTI": Decimal("1e-2"), "MILLI": Decimal("1e-3"), "MICRO": Decimal("1e-6"),
+    "NANO": Decimal("1e-9"), "PICO": Decimal("1e-12"), "FEMTO": Decimal("1e-15"), "ATTO": Decimal("1e-18"),
+}
+# Power applied to the prefix for derived SI names, and the base factor of the unprefixed name.
+_SI_NAME_POWER: dict[str, tuple[int, Decimal]] = {
+    "METRE": (1, Decimal(1)), "SQUARE_METRE": (2, Decimal(1)), "CUBIC_METRE": (3, Decimal(1)),
+    "GRAM": (1, Decimal("0.001")),  # SI mass reference for quantities is the kilogram
+    "SECOND": (1, Decimal(1)),
+}
+_QTY_KIND: dict[str, tuple[str, str]] = {  # quantity entity -> (unit type it is measured in, SI unit label)
+    "IFCQUANTITYLENGTH": ("LENGTHUNIT", "m"),
+    "IFCQUANTITYAREA": ("AREAUNIT", "m2"),
+    "IFCQUANTITYVOLUME": ("VOLUMEUNIT", "m3"),
+    "IFCQUANTITYWEIGHT": ("MASSUNIT", "kg"),
+    "IFCQUANTITYCOUNT": ("", "nr"),
+    "IFCQUANTITYTIME": ("TIMEUNIT", "s"),
+}
+_REF_RE = re.compile(r"#(\d+)")
+
+
+def _enum(tok: str) -> str:
+    return tok.strip().strip(".").upper()
+
+
+def _num(tok: str) -> Decimal | None:
+    t = tok.strip()
+    m = re.match(r"^[A-Z0-9_]+\((.*)\)$", t)  # typed value, e.g. IFCLENGTHMEASURE(0.3048)
+    if m:
+        t = m.group(1).strip()
+    try:
+        return Decimal(t)
+    except Exception:
+        return None
+
+
+def _resolve_unit(unit_defs: dict[str, tuple[str, list[str]]], uid: str, notes: list[str],
+              depth: int = 0) -> tuple[str, str, Decimal] | None:
+    """Return (unit_type, readable name, factor to SI) for a unit entity id."""
+    ent = unit_defs.get(uid)
+    if not ent or depth > 6:
+        return None
+    ucls, a = ent
+    if ucls == "IFCSIUNIT" and len(a) >= 4:
+        utype, prefix, name = _enum(a[1]), _enum(a[2]) if a[2].strip() != "$" else "", _enum(a[3])
+        power, base = _SI_NAME_POWER.get(name, (1, Decimal(1)))
+        factor = base * (_SI_PREFIX.get(prefix, Decimal(1)) ** power)
+        if name == "GRAM":
+            factor = _SI_PREFIX.get(prefix, Decimal(1)) * Decimal("0.001")
+        return utype, (prefix + " " if prefix else "") + name, factor
+    if ucls.startswith("IFCCONVERSIONBASEDUNIT") and len(a) >= 4:
+        utype, name = _enum(a[1]), _unquote_step_str(a[2])
+        mref = _REF_RE.findall(a[3])
+        mw = unit_defs.get(mref[0]) if mref else None
+        if mw and mw[0] == "IFCMEASUREWITHUNIT" and len(mw[1]) >= 2:
+            val = _num(mw[1][0])
+            comp = _REF_RE.findall(mw[1][1])
+            inner = _resolve_unit(unit_defs, comp[0], notes, depth + 1) if comp else None
+            if val is not None and inner is not None:
+                return utype, name, val * inner[2]
+        notes.append(f"Conversion-based unit '{name}' could not be resolved; treated as unknown.")
+    return None
+
+
+_UNIT_ENTITIES = ("IFCSIUNIT", "IFCCONVERSIONBASEDUNIT", "IFCMEASUREWITHUNIT", "IFCCONVERSIONBASEDUNITWITHOFFSET")
+
+
+def read_ifc_project_units(ifc_path: Path) -> dict[str, dict[str, str]]:
+    """Stream only the unit entities and return {unit_type: {name, scale_to_si}} from IfcUnitAssignment."""
+    unit_defs: dict[str, tuple[str, list[str]]] = {}
+    assignment: list[str] = []
+    with ifc_path.open("r", encoding="utf-8", errors="replace") as fh:
+        for sid, cls, raw in _iter_step21_entities(fh):
+            if cls in _UNIT_ENTITIES:
+                unit_defs[sid] = (cls, _split_step_args(raw))
+            elif cls == "IFCUNITASSIGNMENT":
+                assignment = _REF_RE.findall(raw)
+    out: dict[str, dict[str, str]] = {}
+    for uid in assignment:
+        r = _resolve_unit(unit_defs, uid, [])
+        if r:
+            out[r[0]] = {"name": r[1], "scale_to_si": str(r[2])}
+    return out
+
+
+def normalize_bim_node_quantities(nodes: list[Any], units: dict[str, dict[str, str]]) -> int:
+    """Rescale ``stream_parse_ifc`` node quantities (raw project units, labelled m / m2 / m3 / kg) to true SI.
+
+    Returns the number of quantity values changed. Nodes are edited in place (metadata + primary quantity).
+    """
+    scale = {"IFCQUANTITY" + k: Decimal(units[t]["scale_to_si"]) for k, t in
+             (("LENGTH", "LENGTHUNIT"), ("AREA", "AREAUNIT"), ("VOLUME", "VOLUMEUNIT"), ("WEIGHT", "MASSUNIT"))
+             if t in units}
+    if not scale or all(v == 1 for v in scale.values()):
+        return 0
+    changed = 0
+    for n in nodes:
+        qmap = (n.metadata or {}).get("quantities") or {}
+        prim_old, prim_unit, prim_new, node_changed = str(n.quantity or ""), str(n.unit or ""), None, False
+        for q in qmap.values():
+            f = scale.get(str(q.get("ifc_type", "")).upper())
+            v = _num(str(q.get("value", "")))
+            if f is None or v is None or f == 1:
+                continue
+            new = str((v * f).normalize())
+            if prim_new is None and prim_old and str(q.get("value")) == prim_old and q.get("unit") == prim_unit:
+                prim_new = new
+            q["value"] = new
+            changed += 1
+            node_changed = True
+        if prim_new is not None:
+            n.quantity = prim_new
+        if node_changed and isinstance(n.metadata, dict):
+            n.metadata["quantity_units_normalized_to_si"] = True
+    return changed
+
+
+def extract_ifc_qto(ifc_path: Path) -> dict[str, Any]:
+    """Stream an IFC (STEP) file once and return SI-normalised quantity take-off data.
+
+    Returned keys (all quantities are ``Decimal`` in SI: m, m2, m3, kg, nr, s):
+      schema, units{unit_type: {name, scale_to_si}}, element_counts{CLASS: n},
+      totals{(CLASS, QNAME): Decimal}            - only where the name is unambiguous per element,
+      qset_totals{(CLASS, "QSET.QNAME"): Decimal} - always available, quantity-set qualified,
+      carriers{(CLASS, QNAME|QSET.QNAME): n}      - how many occurrences actually carry that quantity,
+      ambiguous{(CLASS, QNAME): [qset names]}     - same name, different values in two sets on one element,
+      elements_with_quantities{CLASS: n}, type_level_links, complex_quantities_skipped, unit_notes[].
+    """
+    schema = ""
+    unit_defs: dict[str, tuple[str, list[str]]] = {}   # id -> (class, args) for unit-related entities
+    unit_assignment: list[str] = []
+    qty_leaf: dict[str, tuple[str, str, str, Decimal | None]] = {}  # id -> (qcls, name, unit_ref, value)
+    qsets: dict[str, tuple[str, list[str]]] = {}                    # id -> (qset name, [qty ids])
+    occ_links: list[tuple[list[str], list[str]]] = []               # ([object ids], [definition ids])
+    type_links: list[tuple[list[str], str]] = []                    # ([object ids], type id)
+    type_psets: dict[str, list[str]] = {}                           # type id -> HasPropertySets ids
+    products: dict[str, str] = {}                                   # id -> class
+    complex_skipped = 0
+
+    with ifc_path.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:  # header: FILE_SCHEMA(('IFC4'));
+            if "FILE_SCHEMA" in line.upper():
+                m = re.search(r"'([^']+)'", line)
+                schema = m.group(1).upper() if m else ""
+                break
+            if line.strip().upper().startswith("DATA;"):
+                break
+        fh.seek(0)
+        for sid, cls, raw in _iter_step21_entities(fh):
+            if cls in _QTY_KIND:
+                a = _split_step_args(raw)
+                qty_leaf[sid] = (
+                    cls,
+                    _unquote_step_str(a[0]) if a else cls,
+                    a[2].strip() if len(a) > 2 else "$",
+                    _num(a[3]) if len(a) > 3 else None,
+                )
+            elif cls == "IFCELEMENTQUANTITY":
+                a = _split_step_args(raw)
+                qsets[sid] = (_unquote_step_str(a[2]) if len(a) > 2 and a[2] != "$" else f"#{sid}",
+                              _REF_RE.findall(a[5]) if len(a) > 5 else [])
+            elif cls == "IFCPHYSICALCOMPLEXQUANTITY":
+                complex_skipped += 1
+            elif cls == "IFCRELDEFINESBYPROPERTIES":
+                a = _split_step_args(raw)
+                if len(a) >= 6:
+                    occ_links.append((_REF_RE.findall(a[4]), _REF_RE.findall(a[5])))
+            elif cls == "IFCRELDEFINESBYTYPE":
+                a = _split_step_args(raw)
+                if len(a) >= 6:
+                    t = _REF_RE.findall(a[5])
+                    if t:
+                        type_links.append((_REF_RE.findall(a[4]), t[0]))
+            elif cls in _UNIT_ENTITIES:
+                unit_defs[sid] = (cls, _split_step_args(raw))
+            elif cls == "IFCUNITASSIGNMENT":
+                unit_assignment = _REF_RE.findall(raw)
+            elif cls in IFC_ELEMENT_CLASSES or cls in IFC_MEASURED_SPATIAL_CLASSES:
+                products[sid] = cls
+            elif cls.endswith(("TYPE", "STYLE")):
+                a = _split_step_args(raw)
+                if len(a) > 5 and "#" in a[5]:
+                    type_psets[sid] = _REF_RE.findall(a[5])
+
+    # ---- units: the file's own IfcUnitAssignment, never an assumption ----
+    unit_notes: list[str] = []
+
+    def _unit_scale(uid: str) -> tuple[str, str, Decimal] | None:
+        return _resolve_unit(unit_defs, uid, unit_notes)
+
+    units: dict[str, dict[str, str]] = {}
+    for uid in unit_assignment:
+        r = _unit_scale(uid)
+        if r:
+            units[r[0]] = {"name": r[1], "scale_to_si": str(r[2])}
+    scale_by_type = {k: Decimal(v["scale_to_si"]) for k, v in units.items()}
+    for utype in ("LENGTHUNIT", "AREAUNIT", "VOLUMEUNIT"):
+        if utype not in scale_by_type:
+            unit_notes.append(f"No {utype} in IfcUnitAssignment; {utype} quantities reported as found (scale 1).")
+
+    def _qty_si(qid: str) -> tuple[str, Decimal] | None:
+        leaf = qty_leaf.get(qid)
+        if not leaf or leaf[3] is None:
+            return None
+        qcls, _, unit_ref, value = leaf
+        utype, si_label = _QTY_KIND[qcls]
+        factor = scale_by_type.get(utype, Decimal(1)) if utype else Decimal(1)
+        own = _REF_RE.findall(unit_ref)
+        if own:  # per-quantity Unit attribute overrides the project default
+            r = _unit_scale(own[0])
+            if r:
+                factor = r[2]
+        return si_label, value * factor
+
+    # ---- per occurrence: {(qset, qname): (si_label, value)}, occurrence sets override type sets ----
+    per_elem: dict[str, dict[tuple[str, str], tuple[str, Decimal]]] = {}
+
+    def _attach(eid: str, qset_id: str, from_type: bool) -> None:
+        qs = qsets.get(qset_id)
+        if not qs:
+            return
+        store = per_elem.setdefault(eid, {})
+        for qid in qs[1]:
+            leaf = qty_leaf.get(qid)
+            v = _qty_si(qid)
+            if not leaf or v is None:
+                continue
+            key = (qs[0], leaf[1])
+            if from_type and key in store:
+                continue
+            store[key] = v
+
+    for objs, defs in occ_links:
+        for d in defs:
+            if d in qsets:
+                for eid in objs:
+                    if eid in products:
+                        _attach(eid, d, from_type=False)
+    type_level_links = 0
+    for objs, tid in type_links:
+        for pid in type_psets.get(tid, []):
+            if pid in qsets:
+                for eid in objs:
+                    if eid in products:
+                        type_level_links += 1
+                        _attach(eid, pid, from_type=True)
+
+    element_counts: Counter[str] = Counter(products.values())
+    totals: dict[tuple[str, str], Decimal] = {}
+    qset_totals: dict[tuple[str, str], Decimal] = {}
+    carriers: Counter[tuple[str, str]] = Counter()
+    units_by_key: dict[tuple[str, str], str] = {}
+    key_parts: dict[tuple[str, str], tuple[str, str]] = {}  # (cls, "QSET.QNAME") -> (qset, qname) as written
+    ambiguous: dict[tuple[str, str], set[str]] = {}
+    with_q: Counter[str] = Counter()
+    lengths: list[Decimal] = []
+    for eid, store in per_elem.items():
+        cls = products[eid]
+        if store:
+            with_q[cls] += 1
+        lengths.extend(v for (lab, v) in store.values() if lab == "m" and v > 0)
+        by_name: dict[str, list[tuple[str, str, Decimal]]] = {}
+        by_qk: dict[tuple[str, str], list[tuple[str, Decimal]]] = {}
+        for (qset, qname), (lab, val) in store.items():
+            by_qk.setdefault((cls, f"{qset}.{qname}".upper()), []).append((lab, val))
+            key_parts.setdefault((cls, f"{qset}.{qname}".upper()), (qset, qname))
+            by_name.setdefault(qname.upper(), []).append((qset, lab, val))
+        for qk, vals in by_qk.items():
+            if len({v for _, v in vals}) > 1:  # e.g. "Breite links" and "Breite Links" in one set
+                ambiguous.setdefault(qk, set()).add("case-variant duplicate names in one quantity set")
+                continue
+            qset_totals[qk] = qset_totals.get(qk, Decimal(0)) + vals[0][1]
+            carriers[qk] += 1
+            units_by_key[qk] = vals[0][0]
+        for qname, lst in by_name.items():
+            k = (cls, qname)
+            if len({v for _, _, v in lst}) > 1:
+                ambiguous.setdefault(k, set()).update(q for q, _, _ in lst)
+                continue
+            totals[k] = totals.get(k, Decimal(0)) + lst[0][2]
+            carriers[k] += 1
+            units_by_key[k] = lst[0][1]
+    for k in ambiguous:  # a name that is ambiguous on any element is never summed
+        totals.pop(k, None)
+        qset_totals.pop(k, None)
+        carriers.pop(k, None)
+
+    return {
+        "ifc_file": ifc_path.name,
+        "schema": schema,
+        "units": units,
+        "unit_notes": unit_notes,
+        "element_counts": dict(element_counts),
+        "elements_with_quantities": dict(with_q),
+        "totals": totals,
+        "qset_totals": qset_totals,
+        "carriers": dict(carriers),
+        "quantity_units": units_by_key,
+        "qset_key_parts": key_parts,
+        "ambiguous": {k: sorted(v) for k, v in ambiguous.items()},
+        "type_level_links": type_level_links,
+        "complex_quantities_skipped": complex_skipped,
+        "length_quantity_median_m": str(sorted(lengths)[len(lengths) // 2]) if lengths else None,
+        "unit_plausibility": _ifc_unit_plausibility(lengths, units),
+    }
+
+
+def _ifc_unit_plausibility(lengths: list[Decimal], units: dict[str, dict[str, str]]) -> list[str]:
+    """Flag a probably mislabelled LENGTHUNIT: building element lengths / widths / heights have a median between
+    a few millimetres and a few hundred metres. Never rescales; raises the EITL question instead."""
+    if len(lengths) < 5:
+        return []
+    med = sorted(lengths)[len(lengths) // 2]
+    if Decimal("0.005") <= med <= Decimal("200"):
+        return []
+    unit = (units.get("LENGTHUNIT") or {}).get("name", "undeclared")
+    return [
+        f"Median element length quantity is {med:.4f} m with LENGTHUNIT '{unit}': implausible for building elements. "
+        "The IfcUnitAssignment is probably wrong (e.g. millimetre values declared as metres). Confirm the model unit "
+        "with the Engineer before using any IFC quantity."
+    ]
+
+
+def summarize_ifc_qto(ifc_path: Path, max_items: int = 60) -> dict[str, Any]:
+    """Compact, JSON-safe X-ray of the IFC quantity structure for the Pass-1 probe."""
+    q = extract_ifc_qto(ifc_path)
+    # {class: {quantity set: ["Name [unit] xN", ...]}} so every set (e.g. BaseQuantities) stays visible
+    qsets_by_class: dict[str, dict[str, list[str]]] = {}
+    for (cls, key), (qset, qname) in sorted(q["qset_key_parts"].items()):
+        n = q["carriers"].get((cls, key))
+        if n:
+            qsets_by_class.setdefault(cls, {}).setdefault(qset, []).append(
+                f"{qname} [{q['quantity_units'].get((cls, key), '')}] x{n}")
+    geometry_only = sorted(c for c, n in q["element_counts"].items() if n and not q["elements_with_quantities"].get(c))
+    return {
+        "ifc_file": q["ifc_file"],
+        "schema": q["schema"],
+        "project_units": q["units"],
+        "unit_notes": q["unit_notes"],
+        "unit_plausibility": q["unit_plausibility"],
+        "length_quantity_median_m": q["length_quantity_median_m"],
+        "element_counts": dict(sorted(q["element_counts"].items(), key=lambda kv: -kv[1])[:max_items]),
+        "elements_with_quantities": q["elements_with_quantities"],
+        "classes_without_any_quantity_set": geometry_only[:max_items],
+        "quantity_sets_by_class": {
+            cls: {qs: names[:40] for qs, names in list(sets.items())[:30]}
+            for cls, sets in list(qsets_by_class.items())[:max_items]
+        },
+        "mapping_hint": "IFC_QUANTITY mappings accept quantity_name 'Name' (only if unambiguous) or 'QuantitySet.Name', "
+                        "and ifc_class as one class or a list (e.g. IfcWall + IfcWallStandardCase).",
+        "ambiguous_quantity_names": [f"{c}.{n}: {', '.join(s)}" for (c, n), s in list(q["ambiguous"].items())[:max_items]],
+        "type_level_quantity_links": q["type_level_links"],
+        "quantities_reported_in": "SI (m, m2, m3, kg) after applying the file's IfcUnitAssignment",
+    }
+
+
+# --------------------------------------------------------------------------------------------------------
+# DXF
+# --------------------------------------------------------------------------------------------------------
+_D4 = Decimal("0.0001")
+_LAYER_KEYS = ("open_linear_length", "closed_area", "closed_perimeter", "hatch_area")
+
+
+def _read_dxf(dxf_path: Path) -> tuple[Any, bool, list[str]]:
+    """Read a DXF strictly; fall back to ezdxf's recover mode for structurally damaged files."""
+    import ezdxf
+    from ezdxf import recover
+
+    try:
+        return ezdxf.readfile(str(dxf_path)), False, []
+    except Exception as strict_err:  # DXFStructureError, OSError on non-DXF bytes, encoding errors, ...
+        try:
+            doc, auditor = recover.readfile(str(dxf_path))
+        except Exception as rec_err:
+            raise ValueError(
+                f"DXF '{dxf_path.name}' is structurally damaged and unreadable even in recover mode "
+                f"({strict_err}; {rec_err}). Ask the Engineer for a clean DXF re-export."
+            ) from rec_err
+        return doc, True, [str(e.message)[:160] for e in auditor.errors[:20]]
+
+
+def _shoelace(pts: list[tuple[float, float]]) -> float:
+    n = len(pts)
+    return abs(sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n))) / 2.0
+
+
+def _newell_area(pts: list[tuple[float, float, float]]) -> float:
+    nx = ny = nz = 0.0
+    n = len(pts)
+    for i in range(n):
+        x1, y1, z1 = pts[i]
+        x2, y2, z2 = pts[(i + 1) % n]
+        nx += (y1 - y2) * (z1 + z2)
+        ny += (z1 - z2) * (x1 + x2)
+        nz += (x1 - x2) * (y1 + y2)
+    return math.sqrt(nx * nx + ny * ny + nz * nz) / 2.0
+
+
+def _ellipse_arc_length(a: float, b: float, t0: float, t1: float, steps: int = 4096) -> float:
+    """Composite Simpson integration of the ellipse speed sqrt(a^2 sin^2 t + b^2 cos^2 t)."""
+    if t1 <= t0:
+        t1 += 2.0 * math.pi
+    h = (t1 - t0) / steps
+    f = lambda t: math.sqrt((a * math.sin(t)) ** 2 + (b * math.cos(t)) ** 2)  # noqa: E731
+    s = f(t0) + f(t1)
+    for i in range(1, steps):
+        s += (4 if i % 2 else 2) * f(t0 + i * h)
+    return s * h / 3.0
+
+
+def _even_odd_area(loops: list[list[tuple[float, float]]]) -> float:
+    """Net area of hatch boundary loops under the even-odd fill rule (islands inside holes count again)."""
+    from shapely.geometry import Polygon
+    from shapely.validation import make_valid
+
+    geoms = []
+    for pts in loops:
+        if len(pts) < 3:
+            continue
+        g = Polygon(pts)
+        if not g.is_valid:
+            g = make_valid(g)
+        if not g.is_empty and g.area > 0:
+            geoms.append(g)
+    while len(geoms) > 1:  # balanced pairwise XOR keeps large hatches fast
+        nxt = [geoms[i].symmetric_difference(geoms[i + 1]) for i in range(0, len(geoms) - 1, 2)]
+        if len(geoms) % 2:
+            nxt.append(geoms[-1])
+        geoms = nxt
+    return float(geoms[0].area) if geoms else 0.0
+
+
+def measure_dxf_layers(dxf_path: Path) -> dict[str, Any]:
+    """Measure every modelspace entity per layer, in drawing units and in metres (via $INSUNITS).
+
+    The result keeps the ``parse_dxf_drawing`` metadata shape (``layer_qto_summary``, ``block_counts``,
+    ``insunits_*``) and adds ``hatch_area`` per layer, POLYLINE / ELLIPSE / SPLINE / HATCH support, MINSERT
+    arrays, ``extents``, ``unmeasured_entities``, ``unexploded_inserts``, ``invalid_closed_shapes`` and
+    ``blocks_defined_not_inserted`` so nothing is silently dropped.
+    """
+    doc, recovered, audit_errors = _read_dxf(dxf_path)
+    raw_code = doc.header.get("$INSUNITS", 0)
+    try:
+        ins_code = int(raw_code)
+    except (TypeError, ValueError):
+        ins_code = 0
+    if ins_code not in _DXF_INSUNITS_MAP:  # unknown code: never pretend it is metres
+        ins_name, unit_scale, ins_code = f"Unknown ({ins_code})", Decimal("1"), 0
+    else:
+        ins_name, unit_scale = _DXF_INSUNITS_MAP[ins_code]
+    measurement = doc.header.get("$MEASUREMENT", None)
+
+    layer_q: dict[str, dict[str, Any]] = {}
+    block_counts: Counter[str] = Counter()
+    unmeasured: Counter[str] = Counter()
+    unexploded: Counter[str] = Counter()
+    invalid_closed: Counter[str] = Counter()
+    excluded: Counter[str] = Counter()
+    bbox = [math.inf, math.inf, -math.inf, -math.inf]
+
+    def _grow(pts: Iterable[tuple[float, ...]]) -> None:
+        for p in pts:
+            if p[0] < bbox[0]:
+                bbox[0] = p[0]
+            if p[1] < bbox[1]:
+                bbox[1] = p[1]
+            if p[0] > bbox[2]:
+                bbox[2] = p[0]
+            if p[1] > bbox[3]:
+                bbox[3] = p[1]
+
+    def _L(lyr: str) -> dict[str, Any]:
+        if lyr not in layer_q:
+            layer_q[lyr] = {"entity_count": 0, "block_count": 0, "hatch_count": 0,
+                            **{k: 0.0 for k in _LAYER_KEYS}}
+        return layer_q[lyr]
+
+    def _closed(lq: dict[str, Any], area: float, perim: float) -> None:
+        lq["closed_area"] += area
+        lq["closed_perimeter"] += perim
+
+    def _visit(e: Any, parent_layer: str = "", stack: frozenset[str] = frozenset(), depth: int = 0) -> None:
+        raw_lyr = (e.dxf.get("layer", "0") if hasattr(e.dxf, "get") else getattr(e.dxf, "layer", "0")) or "0"
+        lyr = parent_layer if (raw_lyr == "0" and parent_layer) else raw_lyr
+        lq = _L(lyr)
+        lq["entity_count"] += 1
+        t = e.dxftype()
+        try:
+            if t == "INSERT":
+                name = e.dxf.name
+                inserts = list(e.multi_insert()) if getattr(e, "mcount", 1) > 1 else [e]
+                block_counts[name] += len(inserts)
+                lq["block_count"] += len(inserts)
+                if name in stack or depth >= 16:
+                    return
+                for ins in inserts:
+                    try:
+                        children = list(ins.virtual_entities())
+                    except Exception:  # non-uniform scaling of unsupported content, broken block, ...
+                        unexploded[name] += 1
+                        continue
+                    for ve in children:
+                        _visit(ve, lyr, stack | {name}, depth + 1)
+            elif t == "LINE":
+                s, f = e.dxf.start, e.dxf.end
+                lq["open_linear_length"] += math.dist((s.x, s.y, s.z), (f.x, f.y, f.z))
+                _grow([(s.x, s.y), (f.x, f.y)])
+            elif t == "ARC":
+                r = float(e.dxf.radius)
+                ang = (float(e.dxf.end_angle) - float(e.dxf.start_angle)) % 360.0 or 360.0
+                lq["open_linear_length"] += r * math.radians(ang)
+                c = e.dxf.center
+                _grow([(c.x - r, c.y - r), (c.x + r, c.y + r)])
+            elif t == "CIRCLE":
+                r = float(e.dxf.radius)
+                _closed(lq, math.pi * r * r, 2.0 * math.pi * r)
+                c = e.dxf.center
+                _grow([(c.x - r, c.y - r), (c.x + r, c.y + r)])
+            elif t == "ELLIPSE":
+                a = float(e.dxf.major_axis.magnitude)
+                b = a * float(e.dxf.ratio)
+                t0, t1 = float(e.dxf.start_param), float(e.dxf.end_param)
+                span = (t1 - t0) % (2.0 * math.pi)
+                full = span < 1e-9 or abs(span - 2.0 * math.pi) < 1e-9
+                if full:
+                    _closed(lq, math.pi * a * b, _ellipse_arc_length(a, b, 0.0, 2.0 * math.pi))
+                else:
+                    lq["open_linear_length"] += _ellipse_arc_length(a, b, t0, t0 + span)
+                _grow([(v.x, v.y) for v in e.vertices([t0, t0 + span / 2, t0 + span])])
+            elif t == "LWPOLYLINE":
+                pts = [(float(p[0]), float(p[1]), float(p[2])) for p in e.get_points("xyb")]
+                _grow(pts)
+                _measure_poly(lq, lyr, pts, bool(e.closed))
+            elif t == "POLYLINE":
+                if e.is_poly_face_mesh or e.is_polygon_mesh:
+                    unmeasured["POLYLINE_MESH"] += 1
+                    return
+                verts = [v for v in e.vertices if not (v.dxf.flags & 16)]  # skip spline frame control points
+                if e.is_3d_polyline:
+                    p3 = [(float(v.dxf.location.x), float(v.dxf.location.y), float(v.dxf.location.z)) for v in verts]
+                    _grow(p3)
+                    seg = len(p3) if e.is_closed else len(p3) - 1
+                    length = sum(math.dist(p3[i], p3[(i + 1) % len(p3)]) for i in range(max(seg, 0)))
+                    if e.is_closed and len(p3) >= 3:
+                        _closed(lq, _newell_area(p3), length)
+                    else:
+                        lq["open_linear_length"] += length
+                else:
+                    pts = [(float(v.dxf.location.x), float(v.dxf.location.y), float(v.dxf.get("bulge", 0.0))) for v in verts]
+                    _grow(pts)
+                    _measure_poly(lq, lyr, pts, bool(e.is_closed))
+            elif t == "SPLINE":
+                pts3 = [tuple(v) for v in e.flattening(_spline_tol(e))]
+                _grow(pts3)
+                length = sum(math.dist(pts3[i], pts3[i + 1]) for i in range(len(pts3) - 1))
+                if e.closed and len(pts3) >= 3:
+                    _closed(lq, _shoelace([(p[0], p[1]) for p in pts3]), length)
+                else:
+                    lq["open_linear_length"] += length
+            elif t == "HATCH":
+                from ezdxf import path as zpath
+
+                loops = []
+                for p in zpath.from_hatch(e):
+                    pts = [(v.x, v.y) for v in p.flattening(_path_tol(p))]
+                    if len(pts) >= 3:
+                        loops.append(pts)
+                        _grow(pts)
+                lq["hatch_area"] += _even_odd_area(loops)
+                lq["hatch_count"] += 1
+            elif t in ("DIMENSION", "LEADER", "MULTILEADER", "TEXT", "MTEXT", "ATTRIB", "ATTDEF", "POINT",
+                       "VIEWPORT", "IMAGE", "WIPEOUT", "SOLID", "TRACE", "3DFACE", "XLINE", "RAY"):
+                excluded[t] += 1  # annotation / reference geometry: deliberately not a measured quantity
+            else:
+                unmeasured[t] += 1
+        except Exception:
+            unmeasured[f"{t}_ERROR"] += 1
+
+    def _measure_poly(lq: dict[str, Any], lyr: str, pts: list[tuple[float, float, float]], closed: bool) -> None:
+        if len(pts) < 2:
+            return
+        has_bulge = any(abs(p[2]) >= 1e-12 for p in pts)
+        if closed and (len(pts) >= 3 or has_bulge):
+            if not has_bulge:
+                from shapely.geometry import Polygon
+
+                poly = Polygon([(p[0], p[1]) for p in pts])
+                if not poly.is_valid or poly.area <= 0:
+                    invalid_closed[lyr] += 1  # self-intersecting / degenerate: reported, never guessed
+                    return
+            perim, area = _lwpolyline_exact_metrics(pts, closed=True)
+            if area > 0.0:
+                _closed(lq, area, perim)
+            else:
+                invalid_closed[lyr] += 1
+        else:
+            length, _ = _lwpolyline_exact_metrics(pts, closed=False)
+            lq["open_linear_length"] += length
+
+    for ent in doc.modelspace():
+        _visit(ent)
+
+    used = set(block_counts)
+    defined_unused = sorted(
+        b.name for b in doc.blocks
+        if not b.name.startswith("*") and b.name not in used and len(b) > 0
+    )
+
+    area_scale = unit_scale * unit_scale
+    summary: dict[str, dict[str, Any]] = {}
+    for lyr, v in sorted(layer_q.items()):
+        row: dict[str, Any] = {"entity_count": v["entity_count"], "block_count": v["block_count"],
+                               "hatch_count": v["hatch_count"]}
+        for k in _LAYER_KEYS:
+            raw = Decimal(repr(v[k]))
+            sc = area_scale if k in ("closed_area", "hatch_area") else unit_scale
+            row[k] = str((raw * sc).quantize(_D4))
+            row[f"raw_{k}"] = str(raw.quantize(_D4))
+        summary[lyr] = row
+
+    extents = None
+    if bbox[0] != math.inf:
+        w, h = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        extents = {
+            "min_xy": [round(bbox[0], 4), round(bbox[1], 4)], "max_xy": [round(bbox[2], 4), round(bbox[3], 4)],
+            "width_drawing_units": round(w, 4), "height_drawing_units": round(h, 4),
+            "width_m": str((Decimal(repr(w)) * unit_scale).quantize(_D4)) if ins_code else None,
+            "height_m": str((Decimal(repr(h)) * unit_scale).quantize(_D4)) if ins_code else None,
+        }
+    return {
+        "dxf_file": dxf_path.name,
+        "recovered_from_structure_errors": recovered,
+        "audit_errors": audit_errors,
+        "insunits_code": ins_code,
+        "insunits_name": ins_name,
+        "measurement_system": {0: "imperial", 1: "metric"}.get(measurement, None) if measurement is not None else None,
+        "unit_scale_to_meters": float(unit_scale),
+        "normalized_unit_linear": "m" if ins_code else "drawing_units",
+        "normalized_unit_area": "m2" if ins_code else "drawing_units2",
+        "layers": sorted(layer_q),
+        "block_counts": dict(block_counts),
+        "layer_qto_summary": summary,
+        "extents": extents,
+        "unmeasured_entities": dict(unmeasured),
+        "excluded_annotation_entities": dict(excluded),
+        "unexploded_inserts": dict(unexploded),
+        "invalid_closed_shapes_by_layer": dict(invalid_closed),
+        "blocks_defined_not_inserted": defined_unused[:200],
+    }
+
+
+def _spline_tol(e: Any) -> float:
+    try:
+        cps = list(e.control_points) or list(e.fit_points)
+        xs = [p[0] for p in cps]
+        ys = [p[1] for p in cps]
+        diag = math.hypot(max(xs) - min(xs), max(ys) - min(ys))
+        return max(diag * 1e-6, 1e-9)
+    except Exception:
+        return 1e-4
+
+
+def _path_tol(p: Any) -> float:
+    try:
+        cps = list(p.control_vertices())
+        xs = [v.x for v in cps]
+        ys = [v.y for v in cps]
+        return max(math.hypot(max(xs) - min(xs), max(ys) - min(ys)) * 1e-6, 1e-9)
+    except Exception:
+        return 1e-4
+
+
+def dxf_unit_plausibility(meta: dict[str, Any]) -> list[str]:
+    """Engineer-facing warnings when the declared $INSUNITS makes the drawing physically implausible.
+
+    A model-space plan, section or site drawing describes something between ~2 m (a single room or detail) and
+    ~20 km (a site or corridor). Outside that envelope the declared unit is probably wrong (e.g. metre geometry
+    tagged as inches). This never rescales anything; it lists the alternative readings and raises the EITL question.
+    """
+    ext = meta.get("extents") or {}
+    out: list[str] = []
+    if not meta.get("insunits_code"):
+        out.append("$INSUNITS is 0 (unitless): quantities stay in drawing units until the Engineer confirms the unit.")
+        return out
+    try:
+        size = max(float(ext.get("width_m") or 0), float(ext.get("height_m") or 0))
+    except (TypeError, ValueError):
+        return out
+    if size and (size < 2 or size > 20000):
+        raw = max(float(ext.get("width_drawing_units") or 0), float(ext.get("height_drawing_units") or 0))
+        alts = ", ".join(f"{raw * float(sc):,.2f} m if {nm}" for code, (nm, sc) in _DXF_INSUNITS_MAP.items()
+                         if code in (1, 2, 4, 5, 6))
+        out.append(
+            f"Model extents are {size:,.3f} m when read as {meta.get('insunits_name')} ($INSUNITS): implausible for a "
+            f"plan or site drawing. Alternative readings of the {raw:,.2f}-unit extent: {alts}. Confirm the drawing "
+            "unit with the Engineer before using any quantity."
+        )
+    return out

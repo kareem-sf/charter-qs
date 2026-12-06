@@ -287,12 +287,17 @@ def test_rfi_leak_guard_catches_reformatted_figures_and_rejects_text_exposure(tm
                "--out-dir", str(tmp_path / "nan")], 3)
 
 
-def _xer(path: Path, encoding: str) -> Path:
+def _xer(path: Path, encoding: str, lag_calendar: str = "") -> Path:
+    sched_opts = (
+        ["%T\tSCHEDOPTIONS", "%F\tschedoptions_id\tproj_id\tsched_calendar_on_relationship_lag", f"%R\t1\tP1\t{lag_calendar}"]
+        if lag_calendar else []
+    )
     rows = [
         "ERMHDR\t19.12\t2026-01-01\tProject\tadmin\tadmin\tdbx\tProject Management\tUSD",
         "%T\tCALENDAR", "%F\tclndr_id\tclndr_name\tday_hr_cnt",
         "%R\tC8\tFive day\t8", "%R\tC10\tTen hour\t10",
         "%T\tPROJECT", "%F\tproj_id\tproj_short_name", "%R\tP1\tTWR-01",
+        *sched_opts,
         "%T\tTASK",
         "%F\ttask_id\tproj_id\twbs_id\tclndr_id\ttask_code\ttask_name\ttask_type\ttarget_drtn_hr_cnt"
         "\ttotal_float_hr_cnt\tearly_start_date\tearly_end_date",
@@ -307,16 +312,26 @@ def _xer(path: Path, encoding: str) -> Path:
     return path
 
 
-def test_xer_lags_use_successor_calendar_and_windows_codepage_is_decoded(tmp_path: Path) -> None:
+def test_xer_lags_follow_p6_lag_calendar_option_and_windows_codepage_is_decoded(tmp_path: Path) -> None:
     res = parse_xer_file(_xer(tmp_path / "cp1252.xer", "cp1252"))
     assert res["source_encoding"] == "cp1252"
     acts = {a["activity_code"]: a for a in res["activities"]}
     assert acts["A200"]["activity_name"] == "Béton coulé"  # no silent U+FFFD replacement
     assert acts["A200"]["orig_duration_days"] == "5.00"  # 50 h on a 10 h/day calendar
+    # No SCHEDOPTIONS row: P6's default "calendar for scheduling relationship lag" is the predecessor's
+    # (MPXJ reads such exports as RelationshipLagCalendar.PREDECESSOR as well).
     lags = {(r["pred_task_id"], r["task_id"]): r["lag_days"] for r in res["relationships"]}
-    assert lags[("T1", "T2")] == "4.00"   # 40 h on the successor's 10 h calendar (was 5.00 at a fixed 8 h)
-    assert lags[("T2", "T3")] == "-2.00"  # -16 h on the successor's 8 h calendar
+    assert lags[("T1", "T2")] == "5.00"   # 40 h on the predecessor's 8 h calendar
+    assert lags[("T2", "T3")] == "-1.60"  # -16 h on the predecessor's 10 h calendar
     assert res["dcma_14_health"]["leads_negative_lag_count"] == 1
+    assert res["dcma_14_health"]["lag_calendar_basis"] == "rcal_Predecessor"
+    # Explicit project option: successor calendar / 24-hour calendar.
+    succ = parse_xer_file(_xer(tmp_path / "succ.xer", "cp1252", "rcal_Successor"))
+    lags = {(r["pred_task_id"], r["task_id"]): r["lag_days"] for r in succ["relationships"]}
+    assert lags[("T1", "T2")] == "4.00" and lags[("T2", "T3")] == "-2.00"
+    h24 = parse_xer_file(_xer(tmp_path / "h24.xer", "cp1252", "rcal_24Hour"))
+    lags = {(r["pred_task_id"], r["task_id"]): r["lag_days"] for r in h24["relationships"]}
+    assert lags[("T1", "T2")] == "1.67" and lags[("T2", "T3")] == "-0.67"
     assert parse_xer_file(_xer(tmp_path / "utf8.xer", "utf-8"))["source_encoding"] == "utf-8"
 
 

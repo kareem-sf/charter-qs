@@ -31,9 +31,54 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from qs_excel_engine import probe_workbook_structure  # noqa: E402
 from qs_graph_db import compute_file_sha256, probe_dxf_structure, probe_ifc_structure  # noqa: E402
 from qs_pdf_vision import probe_pdf_structure  # noqa: E402
+from qs_qto_engine import dxf_unit_plausibility, measure_dxf_layers, summarize_ifc_qto  # noqa: E402
 from qs_schedule_engine import probe_schedule_structure  # noqa: E402
 
 SUPPORTED_EXTS = {".xlsx", ".xlsm", ".xls", ".pdf", ".dxf", ".dwg", ".ifc", ".rvt", ".docx", ".xer", ".xml"}
+
+
+def _probe_dxf(f: Path) -> dict[str, Any]:
+    """DXF X-ray: layers / blocks / texts plus measured layer quantities, extents and unit sanity (never crashes)."""
+    out: dict[str, Any] = {"dxf_file": f.name}
+    try:
+        out.update(probe_dxf_structure(f))
+    except Exception as exc:  # structurally damaged file: the QTO reader below retries in recover mode
+        out["parse_note"] = f"strict DXF read failed: {exc}"
+    try:
+        m = measure_dxf_layers(f)
+    except Exception as exc:
+        out["qto_note"] = str(exc)
+        return out
+    busiest = sorted(m["layer_qto_summary"].items(), key=lambda kv: -kv[1]["entity_count"])[:40]
+    out.update({
+        "recovered_from_structure_errors": m["recovered_from_structure_errors"],
+        "measurement_system": m["measurement_system"],
+        "extents": m["extents"],
+        "unit_plausibility_warnings": dxf_unit_plausibility(m),
+        "layer_qto_preview": {
+            k: {x: v[x] for x in ("entity_count", "block_count", "open_linear_length", "closed_area",
+                                  "closed_perimeter", "hatch_area")}
+            for k, v in busiest
+        },
+        "normalized_units": [m["normalized_unit_linear"], m["normalized_unit_area"]],
+        "unmeasured_entities": m["unmeasured_entities"],
+        "unexploded_inserts": m["unexploded_inserts"],
+        "invalid_closed_shapes_by_layer": m["invalid_closed_shapes_by_layer"],
+        "blocks_defined_not_inserted": m["blocks_defined_not_inserted"][:40],
+    })
+    out.setdefault("block_counts", dict(list(m["block_counts"].items())[:40]))
+    return out
+
+
+def _probe_ifc(f: Path) -> dict[str, Any]:
+    """IFC X-ray: class sample plus SI units, element counts, quantity sets and ambiguity (never crashes)."""
+    out: dict[str, Any] = {"ifc_file": f.name}
+    try:
+        out.update(probe_ifc_structure(f))
+        out.update(summarize_ifc_qto(f))
+    except Exception as exc:
+        out["parse_note"] = str(exc)
+    return out
 
 
 def probe_target(target: Path) -> dict[str, Any]:
@@ -80,9 +125,9 @@ def probe_target(target: Path) -> dict[str, Any]:
         elif ext == ".pdf":
             pdfs[f.name] = probe_pdf_structure(f)
         elif ext == ".dxf":
-            cad_drawings[f.name] = probe_dxf_structure(f)
+            cad_drawings[f.name] = _probe_dxf(f)
         elif ext == ".ifc":
-            bim_models[f.name] = probe_ifc_structure(f)
+            bim_models[f.name] = _probe_ifc(f)
         elif ext == ".docx":
             import docx
 
