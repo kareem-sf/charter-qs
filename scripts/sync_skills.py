@@ -44,6 +44,14 @@ SKILL_SHARED_MAP: dict[str, list[str]] = {
     "client/skills/award-governance-gate": ["qs_excel_engine.py", "qs_eitl.py"],
     "client/skills/change-control-board": ["qs_excel_engine.py", "qs_eitl.py"],
     "client/skills/drawdown-and-retention-ledger": ["qs_excel_engine.py", "qs_eitl.py"],
+    # Supplier / Manufacturer
+    "supplier/skills/supplier-quote-builder": ["qs_excel_engine.py", "qs_eitl.py"],
+    "supplier/skills/price-escalation-calculator": ["qs_excel_engine.py", "qs_eitl.py"],
+    "supplier/skills/delivery-schedule-from-programme": ["qs_excel_engine.py", "qs_eitl.py", "qs_schedule_engine.py", "qs_graph_db.py"],
+    # Lender's Technical Advisor / Project Monitor
+    "lender/skills/drawdown-verification": ["qs_excel_engine.py", "qs_eitl.py"],
+    "lender/skills/cost-to-complete-and-contingency-adequacy": ["qs_excel_engine.py", "qs_eitl.py"],
+    "lender/skills/programme-slippage-monitor": ["qs_excel_engine.py", "qs_eitl.py", "qs_schedule_engine.py", "qs_graph_db.py"],
 }
 
 COMPANION_CLI_VENDORS = [
@@ -68,6 +76,18 @@ COMPANION_CLI_VENDORS = [
     ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "claims/skills/delay-analysis-tia/scripts/qs_commercial_xlsx.py"),
     ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "claims/skills/delay-quantum/scripts/qs_commercial_xlsx.py"),
     ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "claims/skills/notice-time-bar-tracker/scripts/qs_commercial_xlsx.py"),
+    ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "supplier/skills/supplier-quote-builder/scripts/qs_commercial_xlsx.py"),
+    ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "supplier/skills/price-escalation-calculator/scripts/qs_commercial_xlsx.py"),
+    ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "supplier/skills/delivery-schedule-from-programme/scripts/qs_commercial_xlsx.py"),
+    ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "lender/skills/drawdown-verification/scripts/qs_commercial_xlsx.py"),
+    ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "lender/skills/cost-to-complete-and-contingency-adequacy/scripts/qs_commercial_xlsx.py"),
+    ("subcontractor/skills/subcontract-payment-application/scripts/qs_commercial_xlsx.py", "lender/skills/programme-slippage-monitor/scripts/qs_commercial_xlsx.py"),
+    # Supplier and Lender packs: cited-fact / DOCUMENT_CONFLICT / printed-figure helpers (canonical copy in supplier-quote-builder)
+    ("supplier/skills/supplier-quote-builder/scripts/qs_party_facts.py", "supplier/skills/price-escalation-calculator/scripts/qs_party_facts.py"),
+    ("supplier/skills/supplier-quote-builder/scripts/qs_party_facts.py", "supplier/skills/delivery-schedule-from-programme/scripts/qs_party_facts.py"),
+    ("supplier/skills/supplier-quote-builder/scripts/qs_party_facts.py", "lender/skills/drawdown-verification/scripts/qs_party_facts.py"),
+    ("supplier/skills/supplier-quote-builder/scripts/qs_party_facts.py", "lender/skills/cost-to-complete-and-contingency-adequacy/scripts/qs_party_facts.py"),
+    ("supplier/skills/supplier-quote-builder/scripts/qs_party_facts.py", "lender/skills/programme-slippage-monitor/scripts/qs_party_facts.py"),
 ]
 
 
