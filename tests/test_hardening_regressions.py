@@ -1010,7 +1010,7 @@ def _cos(v1: dict[str, float], v2: dict[str, float]) -> float:
 
 def test_bilingual_arabic_english_routing_and_ood_rejection_smoke() -> None:
     skill_vecs, desc_vecs, vec_fn = _build_tfidf_router()
-    assert len(skill_vecs) == 24
+    assert len(skill_vecs) == len(list(REPO_ROOT.glob("*/skills/*/SKILL.md")))
 
     # Pairwise description similarity gate < 0.50
     names = sorted(desc_vecs.keys())

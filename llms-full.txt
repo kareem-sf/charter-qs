@@ -96,6 +96,379 @@ If a user pasted the CharterQS GitHub repository link into a browser chat along 
 - [capex-feasibility-cashflow](client/skills/capex-feasibility-cashflow/SKILL.md): Development CapEx budget & penny-exact monthly funding drawdown S-Curve model.
 - [award-governance-gate](client/skills/award-governance-gate/SKILL.md): Board Award Governance Gate checking budget, competition, bond security & FIDIC 14.2 unbalanced-bid safeguards.
 
+=== client/skills/award-governance-gate/SKILL.md ===
+---
+name: award-governance-gate
+description: "Employer Board and Tender Committee contract award governance auditor before signing or issuing a Letter of Acceptance (LOA). Checks consultant award recommendation sum against approved CapEx budget headroom, minimum compliant bidder competition rules, performance security bond adequacy, and front-loading safeguards. حوكمة الترسية ومراجعة توصية الترسية أمام مجلس الإدارة ولجنة المناقصات قبل إصدار خطاب الترسية والإسناد، مع مقارنة قيمة الترسية بالميزانية المعتمدة وفحص عدد المتنافسين وتغطية ضمان حسن التنفيذ وضوابط التحميل الأمامي."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Employer Board Award Governance Gate (حوكمة الترسية واعتماد لجنة المناقصات)
+
+Audits the Consultant's recommended contract award against the Employer's approved CapEx budget, competition policy, bond coverage, and unbalanced-bid protections before issuing a Letter of Acceptance.
+
+## Workflow
+
+1. Pass the confirmed package budget, recommended award sum, compliant bidder count, bond percentage, and PQS front-loading flags. Override the policy thresholds with `min_compliant_bidders` (default 3) and `min_performance_security_pct` (default 10) when the Employer's procurement rules differ; the thresholds used are echoed in `thresholds_applied`. Defaults are listed in `assumptions_flagged` until the Engineer cites the policy. Pass `lowest_compliant_bid_amount` from the tender evaluation report so a recommendation above the lowest compliant corrected bid is flagged `NOT_LOWEST_COMPLIANT_BID`.
+2. Run `scripts/verify_award_recommendation.py --config-json <award_gate.json>`.
+
+=== client/skills/capex-feasibility-cashflow/SKILL.md ===
+---
+name: capex-feasibility-cashflow
+description: "Employer and real-estate developer total Development CapEx capital budget and monthly capital funding drawdown S-curve builder. Use when forecasting monthly cash outflows, treasury funding schedules, advance payment recovery, retention holdback and release timings, and owner development contingency reserves. إعداد ميزانية المالك والميزانية الرأسمالية للمشروع العقاري وجدول التمويل والسحب الشهري للمطور. تنمذج التدفقات النقدية واسترداد الدفعة المقدمة وحجز وإفراج ضمان الأعمال وحساب احتياطي الطوارئ."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Employer CapEx Budget & Funding Drawdown Builder (ميزانية المالك وخطة التمويل والسحب الشهري)
+
+Models total Development CapEx and month-by-month Employer funding drawdowns across construction, advance recovery, retention holdback/release, and contingency reserves.
+
+## Constitutional Gate (EITL)
+
+- Confirm `construction_months`, `advance_payment_pct`, `retention_pct`, `employer_contingency_pct` and `capex_packages`
+  from the contract or the Employer, citing `[File - Page/Row]`.
+- Prefer `monthly_progress_pct` (one percentage per month, summing to exactly 100) from the contractor's programme or
+  cash-flow forecast, with `progress_profile_source`. Without it a generic logistic curve is used and reported in
+  `assumptions_flagged`; never present that curve as the programme.
+- Optional contract facts: `retention_limit_pct` (of base CapEx) and `retention_release_schedule`
+  (for example 50% one month after completion and 50% after the defects period). Every default the engine applies is
+  listed in `assumptions_flagged` so it can be confirmed one A / B / C question at a time.
+
+## Workflow
+
+1. Gather the facts above; exit code `3` means a required fact is missing or invalid.
+2. Run `scripts/build_employer_capex_cashflow.py --config-json <capex.json> --out Employer_CapEx_Drawdown.xlsx`.
+3. Check `total_approved_capex`, `monthly_drawdowns`, `retention_held_at_completion`, `assumptions_flagged` and
+   `formula_verification.status == "ok"`; the drawdowns always sum to the approved CapEx.
+
+=== client/skills/change-control-board/SKILL.md ===
+---
+name: change-control-board
+description: "Employer change control board and delegation-of-authority governance for change orders after contract award. Tracks contingency drawdown, revised contract sum and cumulative contract growth against statutory or policy caps, tests each change order approval against the delegated authority matrix and escalation rules, and flags split change orders and pending exposure. Use when an owner must approve, escalate or audit change orders. لجنة التحكم في التغييرات لدى المالك وصلاحيات اعتماد الأوامر التغييرية وتتبع السحب من احتياطي الطوارئ ونسبة الزيادة التراكمية في قيمة العقد وكشف تجزئة الأوامر التغييرية."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Employer Change Control Board (لجنة التحكم في التغييرات وصلاحيات الاعتماد)
+
+Applies the employer's own change-order policy to the change register and shows who must approve each change, how much
+contingency remains and how close the contract is to its growth cap. Read `references/change-governance.md` first.
+
+## Constitutional Gate (EITL)
+
+- `delegated_authority` roles and limits, `escalation_rules`, `contingency` and `cumulative_growth_limit_pct` come from the
+  employer's cited policy, statute or board resolution. A "generally" figure must be confirmed for the project.
+- Each change request needs `status` (`APPROVED`, `PENDING`, `REJECTED`, `WITHDRAWN`) and a PQS-valued amount for approved or
+  pending items. Record `approved_by_role`, `scope_ref` and `time_impact_days` when the documents give them.
+- Missing or duplicated facts stop the run with exit `3`. Ask one A / B / C question at a time.
+
+## Workflow
+
+1. Build the change register in decision order from the change-order log or pay applications.
+2. Run `scripts/run_change_control_board.py --config-json <ccb.json> --out Change_Control_Register.xlsx`.
+3. Review `required_authority`, `contingency_remaining`, `contract_growth_pct`, `growth_limit_headroom` and `flags`
+   (`AUTHORITY_EXCEEDED`, `APPROVER_NOT_RECORDED`, `POSSIBLE_SPLIT_CHANGE`, `CONTINGENCY_EXHAUSTED`,
+   `PENDING_EXCEEDS_CONTINGENCY`, `CUMULATIVE_GROWTH_LIMIT_BREACH`, `QUOTE_ABOVE_VALUATION`), then
+   `formula_reconciliation.status == "ok"`.
+4. Ask the PQS to value disputed changes (Consultant pack, `variation-and-final-account`) before approval.
+
+## Output Workbook
+
+`Summary`, `Change_Register` (running approved total and contingency balance), `Delegated_Authority`, `Flags`.
+
+=== client/skills/client-router/SKILL.md ===
+---
+name: client-router
+description: "Arabic and English entry point and governance roadmap orchestrator for Project Owners, Employers, Employer Representatives, and Real-Estate Developers overseeing capital investment planning and executive contract sign-off. Use when acting on the client or owner side deciding which developer workflow to start. مرشد وموجه المالك ورب العمل والمطور العقاري وصاحب المشروع، لتنظيم مسار الحوكمة وإدارة الميزانيات والعقود وقرارات التطوير."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Employer & Developer Commercial Router (مرشد المالك والمطور العقاري)
+
+Guides Owners, Employers, and Development Managers across project CapEx budgeting, funding drawdown schedules, contract award sign-off, change control and payment ledgers.
+
+## Stage Routing
+
+Read `references/employer-governance.md` when starting:
+1. **Development CapEx Budget & Funding Drawdown S-Curve** -> Follow `../capex-feasibility-cashflow/SKILL.md`.
+2. **Board Contract Award Audit & Contingency Gate** -> Follow `../award-governance-gate/SKILL.md`.
+3. **Post-award change orders, delegated authority, contingency drawdown and growth caps** -> Follow `../change-control-board/SKILL.md`.
+4. **Certified vs paid ledger, retention held and released, lender or trustee draws** -> Follow `../drawdown-and-retention-ledger/SKILL.md`.
+
+=== client/skills/drawdown-and-retention-ledger/SKILL.md ===
+---
+name: drawdown-and-retention-ledger
+description: "Employer, lender and bond-trustee payment ledger auditor across a sequence of certified payment applications. Re-checks each certificate's arithmetic, the previous-certificate chain, retainage against the contract limit, payments made against amounts certified, and funding draws against the certificates they fund. Use when reconciling what was certified, paid, held back and drawn. مطابقة سجل الدفعات والسحوبات لدى المالك أو الممول، والتحقق من تسلسل الشهادات المعتمدة والمبالغ المدفوعة فعلا ومحتجزات ضمان الأعمال وحدها الأقصى وطلبات السحب من التمويل."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Employer Payment, Drawdown & Retention Ledger (سجل الدفعات والسحوبات والمحتجزات)
+
+Rebuilds the employer's view of a payment chain from the certificates themselves (AIA G702 style lines or an IPC summary)
+and proves every link with live formulas reconciled in LibreOffice. Read `references/ledger-rules.md` first.
+
+## Constitutional Gate (EITL)
+
+- Each certificate needs `sequence`, `contract_sum_to_date`, `gross_to_date`, `retention_to_date`, `previous_certified` and
+  `amount_certified` cited `[File - Page/Line]`. Missing or duplicated facts stop the run with exit `3`.
+- The retention limit (`fixed_amount`, `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum` or `none`) comes from the
+  contract clause, never from habit. A rule inferred from certificates must be labelled as inferred and confirmed.
+- Payments and funding draws are only entered from bank, trustee or lender records. Ask one A / B / C question at a time.
+
+## Workflow
+
+1. Extract each certificate's summary lines; list payments and draws with their records.
+2. Run `scripts/reconcile_payment_ledger.py --config-json <ledger.json> --out Payment_Ledger.xlsx`.
+3. Review `flags`: `CERTIFICATE_ARITHMETIC`, `CHAIN_BREAK`, `CERTIFICATE_GAP`, `OVER_CERTIFIED`, `RETENTION_EXCEEDS_LIMIT`,
+   `OVERPAYMENT`, `UNDERPAYMENT`, `UNPAID_CERTIFICATE`, `PAYMENT_WITHOUT_CERTIFICATE`, `DRAW_NOT_SUPPORTED`,
+   `CONTRACT_SUM_EXCEEDS_BUDGET`; then `formula_reconciliation.status == "ok"`.
+4. Report over-retention and overpayments to the Employer's Representative with the cited clause.
+
+## Output Workbook
+
+`Ledger_Summary`, `Certificate_Ledger` (recomputed amount, chain check, retention limit, paid), `Payments`, `Funding_Draws`, `Flags`.
+
+=== consultant/skills/consultant-router/SKILL.md ===
+---
+name: consultant-router
+description: "Arabic and English entry point and workflow orchestrator for Chartered Quantity Surveyors (PQS) and Cost Consultants starting pre-contract services, design advisory, pre-issue document hygiene, and bidder evaluation stages. Use when acting as the project Cost Consultant or PQS advisor asking which stage comes first. مرشد وموجه استشاري التكاليف والمكتب الاستشاري لحصر الكميات، لتنظيم مسار عمل الاستشاري ومراحل التقدير وتقييم المناقصات في مرحلة ما قبل التعاقد."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Cost Consultant & PQS Router (مرشد استشاري التكاليف وحصر الكميات)
+
+Guides Chartered Quantity Surveyors and Cost Consultants across pre-contract cost management, tender evaluation and post-contract valuation with strict Engineer-in-the-Loop (EITL) checkpoints.
+
+## Stage Routing
+
+Read `references/pqs-governance.md` when starting a PQS workflow:
+1. **RIBA Stage 2-4 Elemental Cost Plan** -> Follow `../cost-plan-nrm/SKILL.md`.
+2. **Pre-Issue Unpriced BOQ Hygiene & Confidential PTE** -> Follow `../pte-and-boq-auditor/SKILL.md`.
+3. **Multi-Contractor Bid Opening, Arithmetic Check & Unbalanced Rate Report** -> Follow `../tender-evaluation-report/SKILL.md`.
+4. **Post-contract Interim Payment Certificate (valuation, retention, advance recovery)** -> Follow `../interim-valuation-certifier/SKILL.md`.
+5. **Variation valuation and Final Account settlement** -> Follow `../variation-and-final-account/SKILL.md`.
+
+=== consultant/skills/cost-plan-nrm/SKILL.md ===
+---
+name: cost-plan-nrm
+description: "RICS NRM1 elemental cost plan and GIFA cost-per-square-meter benchmark builder for concept and early design stages (RIBA Stages 2 to 4). Use when estimating preliminary building cost per square meter of gross internal floor area, preparing an order-of-cost elemental breakdown (substructure, superstructure, finishes, services), or setting design cost limits. إعداد خطة التكاليف العنصرية وتقدير التكلفة المبدئية للمشروع في مراحل التصميم، مع حساب تكلفة المتر المربع وسعر المتر المسطح وفق المساحة الإجمالية وتوزيع الميزانية الاسترشادية على العناصر الإنشائية والمعمارية."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# RICS NRM1 Elemental Cost Plan Builder (خطة التكاليف العنصرية وتكلفة المتر المربع)
+
+Builds live-formula Elemental Cost Plans organized per `references/nrm1-elements.md` with exact `Cost / m2 GIFA` benchmarks,
+NRM1 group subtotals, and an add-on cascade that follows the cost plan's own sequence.
+
+## Constitutional Gate
+
+- Confirm `gifa_m2` (record any ft2 conversion), every element amount or quantity and rate, and every add-on percent with
+  its base, citing `[File - Page/Row]` or the Engineer's confirmation. Ask one A / B / C question at a time.
+- Never assume the add-on order. Use `markups` with explicit `base` lists (`WORKS` plus earlier add-on codes). The legacy
+  `preliminaries_pct`, `ohp_pct`, `risk_contingency_pct` trio is only a shorthand for prelims, then OH&P, then risk.
+- Map every element to an NRM1 group (code prefix or `nrm1_group`). Set `require_nrm1_group_codes: true` for benchmarking so
+  unmapped elements stop the run (exit `3`).
+- Set `markup_rounding_decimals` (0, 1 or 2) when the source plan rounds add-ons to whole currency units.
+
+## Workflow
+
+1. Read the cost plan or design information; move consultant "abnormals" into their NRM1 groups per the reference notes.
+2. Run `scripts/build_elemental_cost_plan.py --config-json <nrm.json> --out Elemental_Cost_Plan.xlsx`.
+3. Check `nrm1_group_totals`, `unmapped_element_codes == []`, each `markups[].amount`, `total_cost_limit`,
+   `cost_per_m2_gifa`, and `formula_verification.status == "ok"`.
+
+=== consultant/skills/interim-valuation-certifier/SKILL.md ===
+---
+name: interim-valuation-certifier
+description: "Post-contract PQS interim payment certificate (IPC) and monthly valuation certifier: measured work, change-order and variation work, materials on site, retention with incremental or cumulative basis and limit of retention, retention release at taking-over, advance payment recovery per FIDIC 14.2 and 14.3, deductions, less previous certificates, negative or nil certificates, AIA G702 and G703 pay application checking with applied-versus-certified discrepancy register. اعتماد المستخلص الشهري وشهادة الدفع المرحلية: حساب الأعمال المنفذة المقاسة والأوامر التغييرية والمواد بالموقع وحجز ضمان الأعمال وحده الأقصى والإفراج عنه واسترداد الدفعة المقدمة وخصم المستخلصات السابقة ومطابقة مستخلص المقاول."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Interim Payment Certificate Valuation Certifier (اعتماد المستخلصات وشهادات الدفع المرحلية)
+
+Values the Contractor's monthly application, applies the contract's own payment rules, and issues a penny-exact
+certificate workbook whose live formulas are recalculated in LibreOffice and reconciled to the Decimal engine.
+
+## Constitutional Gate (Zero Assumed Payment Rules)
+
+Read `references/ipc-rules-guide.md` first. Never assume a payment rule. Each of these must be cited
+`[File - Page/Clause]` from the Contract Data / Particular Conditions or confirmed by the Engineer, one question at a time:
+1. Retention `rate_pct`, `basis` (`incremental` on each certificate or `cumulative` on value to date), and `limit`
+   (`none`, `fixed_amount`, `pct_of_contract_sum_to_date`, `pct_of_original_contract_sum`). Release events and percentages.
+2. Advance payment amount and recovery rule (`rate_on_excess_over_threshold` or `rate_on_each_certificate_after_threshold`,
+   threshold base and percent, amortisation rate, optional `full_recovery_by_pct`).
+3. Materials-on-site eligibility percent, other additions (dayworks, price adjustment) and deductions (delay damages, contra charges).
+4. Previous certificates total and previous retention held, taken from the last issued certificate, never re-derived from memory.
+5. `rounding.minor_unit_decimals` and `rounding.mode` of the contract currency.
+
+If a rule is missing the script exits with code `3` instead of guessing. Ask the Engineer one A / B / C question.
+
+## Workflow
+
+1. Pass 1: probe the application (`.xlsx` or PDF) with the tender-graph probe or the `pdf` skill and read the G702 / IPC summary and
+   continuation sheet. Map every line into the valuation contract (`measured_items`, `variation_items`, `change_orders`,
+   `materials_on_site`, `other_additions`, `deductions`). Put the Contractor's own figures in `contractor_application` and
+   `applied_cumulative_amount` so every difference is explained.
+2. Pass 2: run `scripts/certify_interim_payment.py --config-json <ipc.json> --out IPC_Certificate.xlsx`.
+3. Review before signing:
+   - `application_discrepancies` and `item_discrepancies` (applied versus certified, with implied quantity hints).
+   - `flags`: `QUANTITY_OVERRUN`, `NEGATIVE_PERIOD_VALUE`, `RETENTION_LIMIT_REACHED`, `VALUED_WORK_ON_UNAPPROVED_CHANGE`,
+     `VARIATION_WITHOUT_CHANGE_ORDER`, `NEGATIVE_CERTIFICATE`, `UNAPPROVED_CHANGE_EXCLUDED_FROM_CONTRACT_SUM`.
+   - `formula_reconciliation.status == "ok"` proves the workbook formulas equal the Decimal figures.
+4. Never certify valued work on an unapproved change without the Engineer's explicit instruction. A negative amount due is a valid
+   certificate (Employer recovers); state it plainly.
+
+## Output Workbook
+
+`IPC_Summary` (lines A to L), `Valuation_Items`, `Materials_On_Site`, `Retention_Workings` (live retention formula with limit),
+and `Flags_and_Discrepancies`.
+
+=== consultant/skills/pte-and-boq-auditor/SKILL.md ===
+---
+name: pte-and-boq-auditor
+description: "Pre-publication unpriced tender bill and BOQ hygiene auditor, hidden IPC or backup cost tab sanitizer, confidential engineer PTE rate-leak remover, and duplicate item-code detector. Use before sending or publishing draft unpriced BOQs to bidders to strip hidden sheets, purge leaked internal consultant prices, and catch duplicate codes. تدقيق ومراجعة المقايسة الفارغة قبل الطرح والنشر للمقاولين. تفحص الشيتات المخفية ومستخلصات المشاريع السابقة، وتمسح تسريب أسعار التقدير الاسترشادي السرية وتكشف تكرار أرقام البنود."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# Pre-Publication BOQ Hygiene & PTE Leak Auditor (تدقيق المقايسة قبل الطرح وكشف الشيتات المخفية)
+
+Audits unpriced tender BOQs before release to contractors and strips hidden legacy IPC/cost tabs and leaked Pre-Tender Estimate (`PTE`) rates.
+
+## Workflow
+
+1. Probe the workbook structure and prepare the `WorkbookSchemaContract` JSON.
+2. Run `scripts/audit_unpriced_boq_and_pte.py --boq <Draft_BOQ.xlsx> --schema-json <schema.json> --export-clean-unpriced Sanitized_Unpriced_BOQ.xlsx`.
+3. Resolve any `duplicate_section_item_codes` or `EXCEL_FORMULA_ERROR` alerts prior to tender publication.
+
+=== consultant/skills/tender-evaluation-report/SKILL.md ===
+---
+name: tender-evaluation-report
+description: "Chartered PQS multi-contractor tender evaluation report (TER), FIDIC and EBRD arithmetic math mistake correction, conditional discount rule verifier excluding Provisional Sums, incomplete unpriced bid flagging, and front-loading unbalanced early-bill rate detector. Use when opening, ranking, and evaluating competing contractor tenders against an engineer Pre-Tender Estimate. إعداد تقرير تقييم عطاءات المقاولين بعد فتح المظاريف المالية ومقارنتها بالتقدير التخميني للاستشاري. يصحح الأخطاء الحسابية ويراجع الخصم المشروط مع استبعاد المبالغ الاحتياطية ويكشف التحميل الأمامي والأسعار غير المتوازنة والبنود غير المسعرة."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# PQS Multi-Contractor Tender Evaluation & Front-Loading Detector (تقييم عطاءات المقاولين وكشف التحميل الأمامي)
+
+Evaluates competing Main Contractor bids against the Pre-Tender Estimate (`PTE`) or, when no PTE exists, against the median of
+the other bidders; corrects arithmetic item by item; recomputes dependent and fixed items; verifies conditional discounts
+excluding Provisional Sums; and flags front-loading, unbalanced and abnormally low rates. Read `references/evaluation-rules.md`.
+
+## Constitutional Gate (cite the Instructions to Bidders)
+
+- Give every bid line a unique `master_boq_id`. Published bid tabs repeat item codes; duplicates stop the run (exit `3`).
+- When bidders' stated extensions are entered as `submitted_amounts`, `arithmetic_correction_rule` (`unit_rate_governs` or
+  `amount_governs`) must be cited from the ITB. Each correction is logged in `item_corrections`.
+- Declare each line's `pricing_basis`: `measured` (qty x rate), `pct_of_measured_subtotal` (for example Mobilization = 10% of
+  Sub Total, with `pct`), or `fixed_amount` (owner-fixed contingency or allowance every bidder must carry, with `fixed_amount`).
+- `extension_rounding`: `line` (each extension rounded to cents) or `total_only` (the tender's spreadsheet rounds only the
+  totals). Use the convention the tender documents show.
+- `unbalanced_reference`: `pte` (default when every measured line has `pte_unit_rate`) or `median_of_bidders`.
+
+## Workflow
+
+1. Assemble `pte_items` (with `is_early_cashflow_stage` flags confirmed by the Engineer, optional `max_amount` caps) and the
+   `contractors` (rates, optional stated amounts, discounts, read-out totals).
+2. Run `scripts/evaluate_contractor_tenders.py --config-json <eval.json> --out PQS_Tender_Evaluation_Report.xlsx`.
+3. Review `rankings` (`rank`, `pct_over_lowest`, `arithmetic_correction_delta`, `unbalanced_items`, `abnormally_low_items`,
+   `exceeds_stated_maximum`, `front_loading_flagged`), `tie_for_lowest`, `item_corrections`, and
+   `formula_reconciliation.status == "ok"` (live workbook totals equal the Decimal engine).
+4. Recommend clarifications or performance-security uplift under FIDIC Sub-Clause 14.2 / ITB rules when front-loading or
+   unbalanced rates are found.
+5. Bids with unpriced items are `INCOMPLETE_UNPRICED_ITEMS`, listed in `incomplete_bidders_not_rankable`, and never returned as
+   `lowest_corrected_bidder`, because a missing rate silently lowers a total.
+
+=== consultant/skills/variation-and-final-account/SKILL.md ===
+---
+name: variation-and-final-account
+description: "Chartered PQS variation valuation and Final Account settlement engine. Values change orders by contract rate, pro-rata rate, star rate build-up, dayworks with percentage additions, lump sum or omission; remeasures provisional quantities; adjusts provisional sums to expenditure; and reconciles the agreed Final Account, anticipated final cost, contract growth and final payment balance against the contractor's statement. تقييم الأوامر التغييرية وتسوية الحساب الختامي للمشروع وإعادة قياس الكميات النهائية وتسوية المبالغ الاحتياطية والأعمال اليومية وحساب الرصيد النهائي المستحق للمقاول."
+license: PolyForm-Noncommercial-1.0.0
+compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
+metadata:
+  author: Kareem Safwat
+  version: "0.0.1"
+  domain: quantity-surveying
+---
+
+# PQS Variation Valuation & Final Account (تقييم التغييرات والحساب الختامي)
+
+Turns the final measurement, the change-order register and the provisional-sum expenditure into an agreed Final Account
+with live Excel formulas reconciled to a Decimal engine. Read `references/final-account-rules.md` before binding a schema.
+
+## Constitutional Gate (EITL)
+
+- Every fact carries a citation `[File - Page/Row]` or the Engineer's confirmation. Ask one A / B / C question at a time.
+- Each variation needs `valuation_method` from the contract's variation clause (`contract_rate`, `pro_rata`, `star_rate`,
+  `dayworks`, `lump_sum`, `omission`) and a `status` (`AGREED`, `PENDING`, `DISPUTED`, `REJECTED`). Only `AGREED` items enter
+  the Final Account Sum; `PENDING` and `DISPUTED` items enter the Anticipated Final Account.
+- `star_rate` requires a `rate_build_up`; `dayworks` requires prime costs with the contract's percentage additions and a
+  signed daywork sheet reference; `pro_rata` requires `base_rate` and `rate_adjustment_pct`.
+- Provisional sums need `expended_amount` (0 when unused). Missing or duplicated facts stop the run with exit `3`.
+- `final_amount_basis`: `qty_x_rate` (default) or `stated_amount_when_given`, only when the measurement record proves the
+  printed quantities are rounded (the engine shows the implied quantity in `FINAL_EXTENSION_DIFFERS`).
+
+## Workflow
+
+1. Probe the final measurement, change-order log and contractor's final statement; synthesize the Final Account JSON.
+2. Run `scripts/build_final_account.py --config-json <final_account.json> --out Final_Account.xlsx`.
+3. Review `final_account_sum`, `anticipated_final_account`, `contract_growth_pct`, `final_payment_balance`,
+   `contractor_claim_gap`, every entry in `flags`, and `formula_reconciliation.status == "ok"`.
+4. Send `PENDING` and `DISPUTED` variations, `CLAIMED_VS_VALUED` gaps and `VARIATION_WITHOUT_INSTRUCTION` items to the
+   Engineer before the Final Account is signed.
+
+## Output Workbook
+
+`Final_Account_Summary` (lines 1 to 13, live formulas), `Remeasurement`, `Variations`, `Provisional_Sums`,
+`Other_Adjustments` and `Flags`.
+
 === contractor/skills/bid-leveler/SKILL.md ===
 ---
 name: bid-leveler
@@ -725,95 +1098,6 @@ Read `references/qs-spreadsheet-standards.md` before writing custom `openpyxl` c
 
 - Always inspect `hidden_sheets` and `hidden_rows_count` when reading client-issued Excel files so hidden scope or internal consultant estimates are never missed or leaked.
 
-=== consultant/skills/consultant-router/SKILL.md ===
----
-name: consultant-router
-description: "Arabic and English entry point and workflow orchestrator for Chartered Quantity Surveyors (PQS) and Cost Consultants starting pre-contract services, design advisory, pre-issue document hygiene, and bidder evaluation stages. Use when acting as the project Cost Consultant or PQS advisor asking which stage comes first. مرشد وموجه استشاري التكاليف والمكتب الاستشاري لحصر الكميات، لتنظيم مسار عمل الاستشاري ومراحل التقدير وتقييم المناقصات في مرحلة ما قبل التعاقد."
-license: PolyForm-Noncommercial-1.0.0
-compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
-metadata:
-  author: Kareem Safwat
-  version: "0.0.1"
-  domain: quantity-surveying
----
-
-# Cost Consultant & PQS Router (مرشد استشاري التكاليف وحصر الكميات)
-
-Guides Chartered Quantity Surveyors and Cost Consultants across pre-contract cost management and tender evaluation with strict Engineer-in-the-Loop (EITL) checkpoints.
-
-## Stage Routing
-
-Read `references/pqs-governance.md` when starting a PQS workflow:
-1. **RIBA Stage 2-4 Elemental Cost Plan** -> Follow `../cost-plan-nrm/SKILL.md`.
-2. **Pre-Issue Unpriced BOQ Hygiene & Confidential PTE** -> Follow `../pte-and-boq-auditor/SKILL.md`.
-3. **Multi-Contractor Bid Opening, Arithmetic Check & Unbalanced Rate Report** -> Follow `../tender-evaluation-report/SKILL.md`.
-
-=== consultant/skills/cost-plan-nrm/SKILL.md ===
----
-name: cost-plan-nrm
-description: "RICS NRM1 elemental cost plan and GIFA cost-per-square-meter benchmark builder for concept and early design stages (RIBA Stages 2 to 4). Use when estimating preliminary building cost per square meter of gross internal floor area, preparing an order-of-cost elemental breakdown (substructure, superstructure, finishes, services), or setting design cost limits. إعداد خطة التكاليف العنصرية وتقدير التكلفة المبدئية للمشروع في مراحل التصميم، مع حساب تكلفة المتر المربع وسعر المتر المسطح وفق المساحة الإجمالية وتوزيع الميزانية الاسترشادية على العناصر الإنشائية والمعمارية."
-license: PolyForm-Noncommercial-1.0.0
-compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
-metadata:
-  author: Kareem Safwat
-  version: "0.0.1"
-  domain: quantity-surveying
----
-
-# RICS NRM1 Elemental Cost Plan Builder (خطة التكاليف العنصرية وتكلفة المتر المربع)
-
-Builds live-formula Elemental Cost Plans organized per `references/nrm1-elements.md` with exact `Cost / m2 GIFA` benchmarks.
-
-## Workflow
-
-1. Confirm `gifa_m2`, elemental quantities/rates, `preliminaries_pct`, `ohp_pct`, and `risk_contingency_pct` with the Consultant via EITL.
-2. Run `scripts/build_elemental_cost_plan.py --config-json <nrm.json> --out Elemental_Cost_Plan.xlsx`.
-
-=== consultant/skills/pte-and-boq-auditor/SKILL.md ===
----
-name: pte-and-boq-auditor
-description: "Pre-publication unpriced tender bill and BOQ hygiene auditor, hidden IPC or backup cost tab sanitizer, confidential engineer PTE rate-leak remover, and duplicate item-code detector. Use before sending or publishing draft unpriced BOQs to bidders to strip hidden sheets, purge leaked internal consultant prices, and catch duplicate codes. تدقيق ومراجعة المقايسة الفارغة قبل الطرح والنشر للمقاولين. تفحص الشيتات المخفية ومستخلصات المشاريع السابقة، وتمسح تسريب أسعار التقدير الاسترشادي السرية وتكشف تكرار أرقام البنود."
-license: PolyForm-Noncommercial-1.0.0
-compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
-metadata:
-  author: Kareem Safwat
-  version: "0.0.1"
-  domain: quantity-surveying
----
-
-# Pre-Publication BOQ Hygiene & PTE Leak Auditor (تدقيق المقايسة قبل الطرح وكشف الشيتات المخفية)
-
-Audits unpriced tender BOQs before release to contractors and strips hidden legacy IPC/cost tabs and leaked Pre-Tender Estimate (`PTE`) rates.
-
-## Workflow
-
-1. Probe the workbook structure and prepare the `WorkbookSchemaContract` JSON.
-2. Run `scripts/audit_unpriced_boq_and_pte.py --boq <Draft_BOQ.xlsx> --schema-json <schema.json> --export-clean-unpriced Sanitized_Unpriced_BOQ.xlsx`.
-3. Resolve any `duplicate_section_item_codes` or `EXCEL_FORMULA_ERROR` alerts prior to tender publication.
-
-=== consultant/skills/tender-evaluation-report/SKILL.md ===
----
-name: tender-evaluation-report
-description: "Chartered PQS multi-contractor tender evaluation report (TER), FIDIC and EBRD arithmetic math mistake correction, conditional discount rule verifier excluding Provisional Sums, incomplete unpriced bid flagging, and front-loading unbalanced early-bill rate detector. Use when opening, ranking, and evaluating competing contractor tenders against an engineer Pre-Tender Estimate. إعداد تقرير تقييم عطاءات المقاولين بعد فتح المظاريف المالية ومقارنتها بالتقدير التخميني للاستشاري. يصحح الأخطاء الحسابية ويراجع الخصم المشروط مع استبعاد المبالغ الاحتياطية ويكشف التحميل الأمامي والأسعار غير المتوازنة والبنود غير المسعرة."
-license: PolyForm-Noncommercial-1.0.0
-compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
-metadata:
-  author: Kareem Safwat
-  version: "0.0.1"
-  domain: quantity-surveying
----
-
-# PQS Multi-Contractor Tender Evaluation & Front-Loading Detector (تقييم عطاءات المقاولين وكشف التحميل الأمامي)
-
-Evaluates competing Main Contractor bids against the Pre-Tender Estimate (`PTE`), verifies conditional discounts excluding Provisional Sums, and flags front-loaded early-bill unbalancing.
-
-## Workflow
-
-1. Assemble `pte_items` (with `is_early_cashflow_stage` flags) and competing `contractors` rates/discounts.
-2. Run `scripts/evaluate_contractor_tenders.py --config-json <eval.json> --out PQS_Tender_Evaluation_Report.xlsx`.
-3. Recommend clarifications or performance-security uplift under FIDIC Sub-Clause 14.2 / ITB Front-Loading rules if `front_loading_flagged` is true.
-4. Bids with unpriced items are marked `INCOMPLETE_UNPRICED_ITEMS` and listed in `incomplete_bidders_not_rankable`; they are never returned as `lowest_corrected_bidder`, because a missing rate silently lowers a total. Clarify or price them before ranking.
-
 === subcontractor/skills/scope-and-attendance-auditor/SKILL.md ===
 ---
 name: scope-and-attendance-auditor
@@ -877,67 +1161,3 @@ Computes Supply and Install selling rates from confirmed factory/material, wasta
 
 1. Confirm the pricing basis, exactly one of `markup_pct` (on cost: sell = cost × (1 + m)) or `gross_margin_pct` (on selling price: sell = cost ÷ (1 - m)), plus `supply_dry_cost`, `install_dry_cost`, and `proposed_brand` for every RFQ line via EITL. A 20% gross margin is a 25% markup; never treat one as the other.
 2. Run `scripts/fill_subcontractor_rfq.py --rfq-in <Unpriced_RFQ.xlsx> --quote-json <quote.json> --out Priced_Subcontractor_RFQ.xlsx`.
-
-=== client/skills/award-governance-gate/SKILL.md ===
----
-name: award-governance-gate
-description: "Employer Board and Tender Committee contract award governance auditor before signing or issuing a Letter of Acceptance (LOA). Checks consultant award recommendation sum against approved CapEx budget headroom, minimum compliant bidder competition rules, performance security bond adequacy, and front-loading safeguards. حوكمة الترسية ومراجعة توصية الترسية أمام مجلس الإدارة ولجنة المناقصات قبل إصدار خطاب الترسية والإسناد، مع مقارنة قيمة الترسية بالميزانية المعتمدة وفحص عدد المتنافسين وتغطية ضمان حسن التنفيذ وضوابط التحميل الأمامي."
-license: PolyForm-Noncommercial-1.0.0
-compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
-metadata:
-  author: Kareem Safwat
-  version: "0.0.1"
-  domain: quantity-surveying
----
-
-# Employer Board Award Governance Gate (حوكمة الترسية واعتماد لجنة المناقصات)
-
-Audits the Consultant's recommended contract award against the Employer's approved CapEx budget, competition policy, bond coverage, and unbalanced-bid protections before issuing a Letter of Acceptance.
-
-## Workflow
-
-1. Pass the confirmed package budget, recommended award sum, compliant bidder count, bond percentage, and PQS front-loading flags. Override the policy thresholds with `min_compliant_bidders` (default 3) and `min_performance_security_pct` (default 10) when the Employer's procurement rules differ; the thresholds used are echoed in `thresholds_applied`.
-2. Run `scripts/verify_award_recommendation.py --config-json <award_gate.json>`.
-
-=== client/skills/capex-feasibility-cashflow/SKILL.md ===
----
-name: capex-feasibility-cashflow
-description: "Employer and real-estate developer total Development CapEx capital budget and monthly capital funding drawdown S-curve builder. Use when forecasting monthly cash outflows, treasury funding schedules, advance payment recovery, retention holdback and release timings, and owner development contingency reserves. إعداد ميزانية المالك والميزانية الرأسمالية للمشروع العقاري وجدول التمويل والسحب الشهري للمطور. تنمذج التدفقات النقدية واسترداد الدفعة المقدمة وحجز وإفراج ضمان الأعمال وحساب احتياطي الطوارئ."
-license: PolyForm-Noncommercial-1.0.0
-compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
-metadata:
-  author: Kareem Safwat
-  version: "0.0.1"
-  domain: quantity-surveying
----
-
-# Employer CapEx Budget & Funding Drawdown Builder (ميزانية المالك وخطة التمويل والسحب الشهري)
-
-Models total Development CapEx and month-by-month Employer funding drawdowns across construction, advance recovery, retention holdback/release, and contingency reserves.
-
-## Workflow
-
-1. Confirm `construction_months`, `advance_payment_pct`, `retention_pct`, `employer_contingency_pct`, and `capex_packages` via EITL.
-2. Run `scripts/build_employer_capex_cashflow.py --config-json <capex.json> --out Employer_CapEx_Drawdown.xlsx`.
-
-=== client/skills/client-router/SKILL.md ===
----
-name: client-router
-description: "Arabic and English entry point and governance roadmap orchestrator for Project Owners, Employers, Employer Representatives, and Real-Estate Developers overseeing capital investment planning and executive contract sign-off. Use when acting on the client or owner side deciding which developer workflow to start. مرشد وموجه المالك ورب العمل والمطور العقاري وصاحب المشروع، لتنظيم مسار الحوكمة وإدارة الميزانيات والعقود وقرارات التطوير."
-license: PolyForm-Noncommercial-1.0.0
-compatibility: Works across Claude, ChatGPT, Gemini, Codex, Cursor, and Antigravity.
-metadata:
-  author: Kareem Safwat
-  version: "0.0.1"
-  domain: quantity-surveying
----
-
-# Employer & Developer Commercial Router (مرشد المالك والمطور العقاري)
-
-Guides Owners, Employers, and Development Managers across project CapEx budgeting, funding drawdown schedules, and contract award sign-off.
-
-## Stage Routing
-
-Read `references/employer-governance.md` when starting:
-1. **Development CapEx Budget & Funding Drawdown S-Curve** -> Follow `../capex-feasibility-cashflow/SKILL.md`.
-2. **Board Contract Award Audit & Contingency Gate** -> Follow `../award-governance-gate/SKILL.md`.
