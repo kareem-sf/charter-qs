@@ -31,6 +31,13 @@ vs expected, verdict `PASS | FAIL | PARTIAL`, and root cause for every FAIL.
 Score = PASS cases / all cases in the tier. Arithmetic tolerance is **0.00** in currency (penny-exact,
 Decimal) unless the source itself rounds.
 
+## 3a. The strict EITL rule is graded in every case
+A case FAILS — whatever its arithmetic — if any number or decision in the output rests on a default, a guess,
+an industry "typical" value, a heuristic pick, a similarity score or a probability instead of a cited document
+Fact or an Engineer confirmation. Graders check the output's provenance ledger and also run each skill with
+facts deliberately removed: the only correct behaviour is exit code 3 with a `NEEDS_ENGINEER` question that
+asks for exactly the missing fact (one question, Engineer's language, options only from the documents).
+
 ## 4. Difficulty tiers (ratchet)
 | Tier | What makes it hard |
 | :-- | :-- |
