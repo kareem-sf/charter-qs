@@ -19,23 +19,48 @@ Combines deterministic BOQ/scanned-page anomaly detection with Agent-synthesized
 - Identifying missing referenced reports (geotechnical, topographical, AVL, addenda), zeroed extensions, rate-only traps, or orphan scope items.
 - Exporting `Consultant_RFI_Log.xlsx` with zero commercial price/strategy leakage alongside `Internal_RFI_Risk_Tracker.xlsx`.
 
+## Strict Rule (no default, no guess, no probability)
+
+Every candidate this skill produces comes from an exact comparison (an FTS5 match in the mode the Agent states, an
+exact file-name token, a deterministic BOQ anomaly flag). Nothing is decided by similarity, rank or a threshold.
+Dispositions and cost exposures are Facts: an Engineer-sourced `eitl_disposition` per finding, and an optional
+cited or confirmed `estimated_cost_exposure`. A missing Fact exits `3` with a `NEEDS_ENGINEER` envelope; ask its
+`ask_now` question only, one per turn, in the Engineer's language.
+
 ## Steps
 
-1. **Ensure Schema-Bound Graph Index & Synthesize Semantic Probes:**
-   If `.tender/tender_graph.db` does not exist yet, run `scripts/probe_tender_structure.py` followed by `scripts/ingest_tender.py --schema-json`. Then synthesize a `probes.json` file in the project's native language (`precedence_fts_queries`, `missing_document_probes`, `conflict_fts_probes`) and run:
+1. **Ensure the graph and write probes:**
+   If `.tender/tender_graph.db` does not exist yet, run `scripts/probe_tender_structure.py` followed by
+   `scripts/ingest_tender.py --schema-json`. Then write `probes.json` in the project's native language. Every probe
+   states its own search mode; nothing is defaulted:
+
+   ```json
+   {"precedence_fts_queries": [{"fts_query": "order of precedence", "match": "all", "prefix": false}],
+    "missing_document_probes": [{"fts_query": "geotechnical report", "match": "all", "prefix": true,
+                                 "expected_file_tokens": ["geotech", "soil"], "document_label": "Geotechnical Report"}],
+    "conflict_fts_probes": [{"fts_query": "ceiling tile thickness", "match": "all", "prefix": false, "topic": "Ceiling tiles"}]}
+   ```
 
    ```bash
    uv run --no-project scripts/hunt_rfi_conflicts.py --db ".tender/tender_graph.db" --probes-json ".tender/probes.json"
    ```
 
+   Every hit is returned (no top-N). `probe_report` says for each probe whether it found references, whether a file
+   name in the manifest contains an expected token, or whether it found nothing (rewrite the query and re-run).
+
 2. **Self-Answer & Order-of-Precedence Filter:**
-   Check `precedence_excerpts` (General Notes, Preambles, Order of Precedence) via FTS5 and drop items unambiguously answered in the documents.
+   Read `precedence_excerpts` (General Notes, Preambles, Order of Precedence) and propose dropping items the
+   documents answer, quoting the clause. The Engineer confirms each drop.
 
 3. **EITL Gate 1 & 2 - Missing Documents & Commercial Triage:**
-   Read `references/rfi-triage-strategy.md`. Remember Consultant RFI replies broadcast to **all competing bidders**. Walk through high-impact findings one checkpoint at a time with dual `[Doc A]` vs. `[Doc B]` citations so the Engineer assigns `SEND_RFI`, `INTERNAL_NOTE`, or `DISMISS`.
+   Read `references/rfi-triage-strategy.md`. Consultant RFI replies go to **all competing bidders**. Walk through
+   findings one checkpoint at a time with dual `[Doc A]` vs. `[Doc B]` citations; the Engineer assigns `SEND_RFI`,
+   `INTERNAL_NOTE` or `DISMISS`. Record each as `{"value": ..., "source": {"type": "engineer", ...}}`.
 
 4. **Zero-Leak Certification & Dual-Workbook Export:**
-   Review every `SEND_RFI` query in the project's language to verify zero cost/margin/strategy leakage (`"agent_zero_leak_certified": true`, plus optional `confidential_terms_to_block`), confirm wording with the Engineer, and run:
+   Review every `SEND_RFI` query in the project's language for cost, margin or strategy leakage
+   (`"agent_zero_leak_certified": true`, plus project `confidential_terms_to_block`), confirm wording with the
+   Engineer, and run:
 
    ```bash
    uv run --no-project scripts/export_rfi_logs.py --input-json "<triaged_findings.json>" --out-dir "<output_dir>" --db ".tender/tender_graph.db"
@@ -43,4 +68,9 @@ Combines deterministic BOQ/scanned-page anomaly detection with Agent-synthesized
 
 ## Gotchas
 
-- `export_rfi_logs.py` deterministically blocks (`exit 4`) any `SEND_RFI` lacking `agent_zero_leak_certified: true` or leaking confidential `estimated_cost_exposure` figures or blocked commercial terms.
+- `export_rfi_logs.py` blocks (`exit 4`) any `SEND_RFI` lacking `agent_zero_leak_certified: true`, containing its
+  own exposure figure (any size, any number format) or a blocked term.
+- A finding without an exposure Fact is listed in `unquantified_findings`; its cell stays blank and the total covers
+  quantified findings only. Never enter `0` for "unknown".
+- `UNLINKED_SPEC_OR_DRAWING_SCOPE` counts only confirmed `SPECIFIES` / `DRAWN_ON` edges. `CANDIDATE_LINK` edges
+  from the optional lexical linker are proposals and never hide an unlinked item.

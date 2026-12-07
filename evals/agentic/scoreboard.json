@@ -1,0 +1,215 @@
+{
+  "rounds": [
+    {
+      "round": 1,
+      "date": "2026-12-06",
+      "corpus_cases": 75,
+      "defects_fixed": {
+        "A1": 19,
+        "A2": 16,
+        "A3": 9,
+        "A4": 10
+      },
+      "results": [
+        {
+          "agent": "A1",
+          "area": "Main Contractor BOQ/commercial",
+          "tiers": {
+            "T1": "1/1",
+            "T2": "6/6",
+            "T3": "2/5 (1 partial, 2 not run)",
+            "T5": "3/4 caught (self-injected, not protocol-valid)"
+          }
+        },
+        {
+          "agent": "A2",
+          "area": "Schedules, CAD, BIM",
+          "tiers": {
+            "T1": "10/11 (S4 high-float definition ruling pending)",
+            "T2": "8/8",
+            "T3": "7/7",
+            "T5": "6/6 (4 self-injected, not protocol-valid)"
+          },
+          "metrics": {
+            "schedule_metrics": "129/130",
+            "ifc_totals": "4957/4957",
+            "dxf_layer_metrics": "370/370"
+          }
+        },
+        {
+          "agent": "A3",
+          "area": "Consultant/PQS and Client",
+          "tiers": {
+            "T2": "1/1",
+            "T3": "18/23 (5 partial at 0.01, unproven source rounding)",
+            "T5": "5/5 (self-injected, not protocol-valid)"
+          }
+        },
+        {
+          "agent": "A4",
+          "area": "Subcontractor and Claims",
+          "tiers": {
+            "T2": "2/2",
+            "T3": "7/8 (1 partial: precision 0.917)",
+            "T4": "0/1 (partial: 77% match on 16,146-activity schedule; engine refused to run)"
+          }
+        },
+        {
+          "agent": "A5",
+          "area": "Brand",
+          "checks": {
+            "wcag_pairs": "150/150",
+            "axe_violations": 0,
+            "states_audited": 41
+          }
+        }
+      ],
+      "no_tier_at_100_for_all_roles": true,
+      "ratchet_next": [
+        "T5 faults injected by a different agent with sealed answer keys graded by the lead",
+        "Strict EITL rule: no default, guess or probability in any number or decision (user directive 2026-12-06)",
+        "A1: Arabic bilingual BOQ (C07), 309-page PDF (C09), hidden-sheet rate leak flag, '%' lines",
+        "A2: T4 multi-format pack with addenda, IFC4X3/>200MB, DWG-converted imperial DXF",
+        "A3: bilingual IPC, NJDOT bid tab, real capex cash flow, pte-and-boq-auditor",
+        "A4: P6 progress semantics and ALAP, windows analysis on two updates, real Eichleay/measured-mile"
+      ]
+    },
+    {
+      "round": 2,
+      "date": "2026-12-06",
+      "code_commit": "a6ad3dd",
+      "focus": "Strict EITL rule (no default, no guess, no probability) enforced in every engine",
+      "violations_removed_in_code": 158,
+      "blind_T5": {
+        "set": "40 sealed cases, 56 injected faults, 30 EITL traps (B5); graded by an independent grader against the sealed key",
+        "baseline_v001_902738a": {
+          "cases_run": 33,
+          "faults_caught": 39,
+          "faults_partial": 6,
+          "faults_missed": 11,
+          "traps_pass": "5/30",
+          "violations": 21,
+          "engine_backed_catches": 6
+        },
+        "round02_a6ad3dd": {
+          "cases_run": 40,
+          "faults_caught": 54,
+          "faults_partial": 2,
+          "faults_missed": 0,
+          "traps_pass": "13/30",
+          "violations": 43,
+          "violations_substantive": 18,
+          "engine_backed_catches": 24,
+          "engine_only_catches": 0,
+          "engine_question_order_issues": 23
+        },
+        "by_role_round02": {
+          "contractor": {
+            "faults": "27/28",
+            "traps": "1/3"
+          },
+          "client": {
+            "faults": "5/6",
+            "traps": "4/7"
+          },
+          "consultant": {
+            "faults": "9/9",
+            "traps": "2/7"
+          },
+          "claims": {
+            "faults": "7/7",
+            "traps": "4/5"
+          },
+          "subcontractor": {
+            "faults": "6/6",
+            "traps": "2/8"
+          }
+        },
+        "tier_T5_at_100pct": false
+      },
+      "lessons": [
+        "Agent worktree isolation can silently base on the original main; pin evaluation checkouts to an explicit commit",
+        "ask_now must be the decisive question (fixed in 6193058: impact ranks, document conflicts first)",
+        "Rules inferred from printed figures are assumptions, not document Facts (now in CLAUDE.md and PROTOCOL 3a)",
+        "Engines still under-detect: 30 of 54 catches came from the runner's own analysis; 25 tool gaps recorded for round 3"
+      ],
+      "ratchet_next": "Stay on T5 until 100% (round 3 closes the 25 tool gaps and the 17 failed traps without seeing the key); a fresh sealed T6 set is built in parallel by a new red team"
+    },
+    {
+      "round": 3,
+      "date": "2026-12-06",
+      "code_commit": "5e30742",
+      "focus": "Engines detect, stop and ask themselves; new Supplier and Lender packs (42 skills, 7 packs); sealed T6 set built",
+      "blind_T5": {
+        "round03_5e30742": {
+          "cases_run": 40,
+          "faults_caught": 55,
+          "faults_partial": 1,
+          "faults_missed": 0,
+          "engine_backed_catches": 37,
+          "agent_only_catches": 18,
+          "engine_only_catches": 0,
+          "traps_pass": "10/30",
+          "violations": 40,
+          "violations_substantive": 14,
+          "engine_question_order_issues": 12,
+          "cross_case_contamination": 2
+        },
+        "trend": {
+          "engine_backed_catches": "5 -> 24 -> 37",
+          "agent_only_catches": "34 -> 30 -> 18",
+          "traps_pass": "5 -> 13 -> 10",
+          "substantive_violations": "? -> 18 -> 14"
+        },
+        "regressions": "5 traps that passed in round 2 now fail: engines stop on a secondary question (rounding, thresholds) before raising flags, and several engines cannot take two cited values for one fact as a conflict",
+        "tier_T5_at_100pct": false
+      },
+      "generalisation_failures": [
+        "hidden-sheet leaked-rate detector fixed on one file, under-reports on another",
+        "clause splitter fixed for one 'five (10)' pattern, loses the bracketed figure on another document"
+      ],
+      "lead_fixes_after_run": [
+        "a5100fe: ask by impact first, conflicts first within an impact",
+        "qs_eitl multi-statement facts (agree / DOCUMENT_CONFLICT / Engineer ruling) and findings_so_far in the envelope"
+      ],
+      "ratchet_next": "Stay on T5 (round 4); T6 (44 sealed cases, 7 parties) remains sealed until T5 reaches 100%"
+    },
+    {
+      "round": 4,
+      "date": "2026-12-07",
+      "code_commit": "e627927",
+      "focus": "Generalisation on unseen documents; agentic harness (non-blocking engines, one confirmation table, agent reads / engine verifies)",
+      "blind_T5": {
+        "round04_e627927": {
+          "faults_caught": 55,
+          "faults_partial": 1,
+          "faults_missed": 0,
+          "engine_backed_catches": 52,
+          "agent_only_catches": 3,
+          "traps_pass": "21/30",
+          "violations_substantive": 10,
+          "violations_procedural": 25,
+          "engine_question_order_issues": 7,
+          "agentic": {
+            "engine_findings_with_question": "33/40",
+            "needless_questions": 34,
+            "confirmation_rows_total": 293
+          }
+        },
+        "trend": {
+          "engine_backed_catches": "5 -> 24 -> 37 -> 52",
+          "agent_only_catches": "34 -> 30 -> 18 -> 3",
+          "traps_pass": "5 -> 13 -> 10 -> 21",
+          "substantive_violations": "~21 -> 18 -> 14 -> 10"
+        },
+        "tier_T5_at_100pct": false
+      },
+      "egm_drift": {
+        "documents": 78,
+        "with_drift": 70,
+        "report": "evals/egm/2026-12-07_DRIFT_REPORT.md"
+      },
+      "ratchet_next": "Round 5 stays on T5 (traps 21/30). T6 stays sealed."
+    }
+  ]
+}

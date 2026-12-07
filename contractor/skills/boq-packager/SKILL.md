@@ -37,17 +37,19 @@ Adapts dynamically to any BOQ layout or language via Two-Pass Agentic Schema-Bin
    Verify `reconciliation_diagnostics` (`RECONCILED_EXACT` on priced sheets).
 
 3. **EITL Gate 1 - BOQ Anomalies, Hidden Rows & Rate-Only Check:**
-   If `hidden_sheets`, `hidden_rows_count`, `rate_only_count`, or `formula_anomalies` are non-zero, ask the Engineer **one concise question** on handling hidden rows and `Rate Only` items.
+   If `hidden_sheets`, `hidden_rows_count`, `rate_only_count`, or `formula_anomalies` are non-zero, ask the Engineer **one concise question** at a time. Whether hidden priceable rows are scope is the Fact `include_hidden_rows`; `Rate Only` lines go to the RFQ with a blank quantity (never `0`).
 
 4. **EITL Gate 2 & 3 - Make-vs-Buy Strategy & Attendance Matrix:**
-   Consult `references/attendance-matrix.md`. Never assume self-perform vs. subcontract splits or site attendance defaults. Confirm each package mode (`SUBCONTRACT_SUPPLY_APPLY` | `SUPPLY_ONLY` | `SELF_PERFORM`) and explicit `attendance_matrix` (in the project's language) one checkpoint at a time.
+   Consult `references/attendance-matrix.md`. Never assume self-perform vs. subcontract splits or site attendance allocations. Confirm each package mode (`SUBCONTRACT_SUPPLY_APPLY` | `SUPPLY_ONLY` | `SELF_PERFORM`; any other value is refused) and the `attendance_matrix` as one sourced table Fact (in the project's language), one checkpoint at a time.
 
 5. **Generate Sanitized RFQ Workbooks & Verify 100% Conservation:**
 
    ```bash
-   uv run --no-project scripts/generate_rfq_packages.py --boq "<Client_BOQ.xlsx>" --schema-json "boq_schema.json" --plan-json "<packaging_plan.json>" --out-dir "<rfq_output_dir>" --db ".tender/tender_graph.db"
+   uv run --no-project scripts/generate_rfq_packages.py --boq "<Client_BOQ.xlsx>" --schema-json "boq_schema.json" --plan-json "<packaging_plan.json>" --out-dir "<rfq_output_dir>" --db ".tender/tender_graph.db" --language <ar|en>
    ```
+
+   Exit `3` with a `NEEDS_ENGINEER` envelope means one Fact is missing (for example `include_hidden_rows` or `attendance_matrix`): ask its `ask_now` question and re-run. The RFQ pricing cells (supply and install rates) are left blank for the bidder; the internal `Master_Procurement_Schedule.xlsx` carries a `Provenance` sheet, the RFQs sent out do not.
 
 ## Gotchas
 
-- `generate_rfq_packages.py` requires both `--schema-json` and an explicit Engineer-confirmed `attendance_matrix` inside `--plan-json`, and blocks execution (`exit 3/4`) if even 1 measured item is unassigned or duplicated.
+- `generate_rfq_packages.py` requires `--schema-json` and a sourced `attendance_matrix` Fact inside `--plan-json` whenever an RFQ is issued, and stops with a `NEEDS_ENGINEER` question (exit `3`) if even 1 measured item is unassigned (`unassigned_measured_items`) or in two packages (`package_assignment[<id>]`), a package lists a row that is not priceable scope, or a procurement mode is unknown. The bill's own contradictions (stated amount vs amount column, unit families) are asked before any RFQ is written.

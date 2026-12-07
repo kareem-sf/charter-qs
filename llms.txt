@@ -1,6 +1,6 @@
-# CharterQS v0.0.1 (Chartered-Grade Quantity Surveying & Construction Tendering Ecosystem)
+# CharterQS v0.0.1 (Source-available Quantity Surveying & Construction Tendering Skills, Arabic/English)
 
-> Open-source Engineer-in-the-Loop (EITL) AI skill & plugin ecosystem (`24` self-contained skills) covering all 4 construction roles: Main Contractor (`contractor/`), Consultant / PQS (`consultant/`), Subcontractor (`subcontractor/`), and Client / Employer (`client/`). Zero LLM assumptions, deterministic `Decimal` Python math, scalable from 1 BOQ sheet to 200 GB mega-projects.
+> Source-available Engineer-in-the-Loop (EITL) AI skill & plugin ecosystem (`42` self-contained skills in 7 role packs): Main Contractor (`contractor/`), Consultant / PQS (`consultant/`), Subcontractor (`subcontractor/`), Client / Employer (`client/`), Claims & Disputes (`claims/`), Supplier / Manufacturer (`supplier/`), and Lender / Funder (`lender/`). Zero LLM assumptions, deterministic `Decimal` Python math. Every figure, traced to its source.
 
 > **CharterQS v0.0.1 Zero-Hardcode Architecture:** Zero hardcoded column names, units, sheet names, or language regexes in Python. Every workflow runs **Pass 1 (`probe_tender_structure.py`)** -> **Agent LLM Schema Synthesis (`TenderIngestionContract` JSON)** -> **Pass 2 (`Decimal` + `CPM DCMA-14` + `CAD/IFC QTO` + `SQLite FTS5` + `LibreOffice`)**.
 
@@ -9,32 +9,56 @@
 
 ## 1. Main Contractor Skills (`contractor/skills/` - 14 Skills)
 - [contractor-router](contractor/skills/contractor-router/SKILL.md): Plain-language Arabic/English Main Contractor router & EITL guardian.
-- [tender-graph](contractor/skills/tender-graph/SKILL.md): Multi-format ingestion (Excel, PDF, DXF, IFC, Primavera XER, MS Project XML, DOCX) -> SQLite FTS5 + Minimalist Monochrome `tender-map.html`.
+- [tender-graph](contractor/skills/tender-graph/SKILL.md): Multi-format ingestion (Excel, PDF, DXF, IFC, Primavera XER, MS Project XML, DOCX) -> SQLite FTS5 + offline 6-tab `tender-map.html` hub (light/dark, Arabic RTL).
 - [tender-brief](contractor/skills/tender-brief/SKILL.md): Completeness gate, schedule DCMA-14 risk summary, citation-locked fact sheet & EITL Go/No-Go scorecard.
 - [tender-rfi-hunter](contractor/skills/tender-rfi-hunter/SKILL.md): Cross-discipline conflict hunter & separated Consultant vs Internal RFI logs.
 - [qto-takeoff-verifier](contractor/skills/qto-takeoff-verifier/SKILL.md): CAD `.dxf` + BIM `.ifc` (`IfcElementQuantity`) takeoff vs. Client BOQ variance reconciler (`REMEASURED` vs `LUMP_SUM`).
 - [boq-packager](contractor/skills/boq-packager/SKILL.md): Hierarchical BOQ parser (`Ditto`/Preambles), Make-vs-Buy planner & sanitized zero-leak RFQ generator.
-- [bid-leveler](contractor/skills/bid-leveler/SKILL.md): Returned `RFQ_*.xlsx` quote extractor, stealth tampering detector, Plug-Rates & live-formula Bid Comparison Matrix.
-- [dry-cost-builder](contractor/skills/dry-cost-builder/SKILL.md): Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Pareto 80/20 & `Master_Dry_Cost_Workbook.xlsx`.
-- [commercial-closer](contractor/skills/commercial-closer/SKILL.md): Site Preliminaries, Logistic S-Curve Financing Cost, differential markup spreader & non-destructive Client `.xlsx` BOQ rate write-back.
+- [bid-leveler](contractor/skills/bid-leveler/SKILL.md): Returned `RFQ_*.xlsx` quote extractor, stealth tampering detector, Engineer-confirmed plug rates & live-formula Bid Comparison Matrix.
+- [dry-cost-builder](contractor/skills/dry-cost-builder/SKILL.md): Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Pareto drivers (cut-off as a stated fact) & `Master_Dry_Cost_Workbook.xlsx`.
+- [commercial-closer](contractor/skills/commercial-closer/SKILL.md): Site Preliminaries, cash-flow financing cost from a cited cash profile, differential markup spreader & non-destructive Client `.xlsx` BOQ rate write-back.
 - [xlsx](contractor/skills/xlsx/SKILL.md): Landscape unclipped QS spreadsheet authoring & headless LibreOffice formula verification.
 - [pdf](contractor/skills/pdf/SKILL.md): Schema-bound PDF BOQ table extraction, 300-DPI Vision prep & OCR Decimal math verification.
 - [docx](contractor/skills/docx/SKILL.md): Tender Briefs, Cover Letters & OOXML Tracked-Change Contract Redlines.
 - [pptx](contractor/skills/pptx/SKILL.md): Executive Tender Adjudication slide deck builder.
 - [company-branding](contractor/skills/company-branding/SKILL.md): Corporate visual identity across tender deliverables.
 
-## 2. Consultant / PQS Skills (`consultant/skills/` - 4 Skills)
+## 2. Consultant / PQS Skills (`consultant/skills/` - 6 Skills)
 - [consultant-router](consultant/skills/consultant-router/SKILL.md): Cost Consultant / PQS workflow router.
 - [cost-plan-nrm](consultant/skills/cost-plan-nrm/SKILL.md): RICS NRM1 Elemental Cost Plan & `Cost / m2 GIFA` benchmark workbook builder.
-- [pte-and-boq-auditor](consultant/skills/pte-and-boq-auditor/SKILL.md): Pre-publication BOQ hygiene auditor & hidden-IPC / rate-leak sanitizer.
+- [pte-and-boq-auditor](consultant/skills/pte-and-boq-auditor/SKILL.md): Pre-publication BOQ hygiene auditor; removes hidden tabs and rates only as the Engineer decides.
 - [tender-evaluation-report](consultant/skills/tender-evaluation-report/SKILL.md): Multi-contractor arithmetic check, non-PS conditional discount math & Front-Loading detector.
+- [interim-valuation-certifier](consultant/skills/interim-valuation-certifier/SKILL.md): Interim Payment Certificate with retention rule and limit, advance recovery, materials on site and reconciled workbook.
+- [variation-and-final-account](consultant/skills/variation-and-final-account/SKILL.md): Variation valuation by method, remeasurement, provisional sums, Final Account and final balance.
 
-## 3. Subcontractor Skills (`subcontractor/skills/` - 3 Skills)
+## 3. Subcontractor Skills (`subcontractor/skills/` - 5 Skills)
 - [subcontractor-router](subcontractor/skills/subcontractor-router/SKILL.md): Trade Subcontractor & Supplier quotation router.
-- [scope-and-attendance-auditor](subcontractor/skills/scope-and-attendance-auditor/SKILL.md): Main Contractor RFQ Attendance Matrix & zero-qty risk auditor.
-- [trade-quotation-builder](subcontractor/skills/trade-quotation-builder/SKILL.md): Non-destructive Supply + Install + Brand populator into Main Contractor `RFQ_*.xlsx` files.
+- [scope-and-attendance-auditor](subcontractor/skills/scope-and-attendance-auditor/SKILL.md): Two-Pass Attendance Matrix & scope auditor (Excel schema or PDF tick-box schedules).
+- [trade-quotation-builder](subcontractor/skills/trade-quotation-builder/SKILL.md): Non-destructive, schema-bound Supply + Install quotation filler with tax basis, lump-sum, PS & percentage adjustments.
+- [subcontract-terms-risk-review](subcontractor/skills/subcontract-terms-risk-review/SKILL.md): Cited subcontract risk flags proposed for Engineer confirmation.
+- [subcontract-payment-application](subcontractor/skills/subcontract-payment-application/SKILL.md): Monthly interim payment application to the Main Contractor (retention, contra-charges, VAT, due dates).
 
-## 4. Client / Employer Skills (`client/skills/` - 3 Skills)
+## 4. Client / Employer Skills (`client/skills/` - 5 Skills)
 - [client-router](client/skills/client-router/SKILL.md): Employer / Developer CapEx & governance router.
-- [capex-feasibility-cashflow](client/skills/capex-feasibility-cashflow/SKILL.md): Development CapEx budget & penny-exact monthly funding drawdown S-Curve model.
+- [capex-feasibility-cashflow](client/skills/capex-feasibility-cashflow/SKILL.md): Development CapEx budget & penny-exact monthly funding drawdown from the contractor's programme (no built-in curve).
 - [award-governance-gate](client/skills/award-governance-gate/SKILL.md): Board Award Governance Gate checking budget, competition, bond security & FIDIC 14.2 unbalanced-bid safeguards.
+- [change-control-board](client/skills/change-control-board/SKILL.md): Delegated authority & escalation, contingency drawdown, contract growth cap, split-change detection.
+- [drawdown-and-retention-ledger](client/skills/drawdown-and-retention-ledger/SKILL.md): Certificate chain, retention limit, certified vs paid, lender funding draws.
+
+## 5. Claims & Disputes Skills (`claims/skills/` - 4 Skills)
+- [claims-router](claims/skills/claims-router/SKILL.md): Claims, Delay & Quantum expert router.
+- [delay-analysis-tia](claims/skills/delay-analysis-tia/SKILL.md): Primavera P6 Time Impact Analysis or windows analysis, with CPM verified against P6 stored dates.
+- [delay-quantum](claims/skills/delay-quantum/SKILL.md): Prolongation, head-office overhead methods & measured-mile disruption quantum.
+- [notice-time-bar-tracker](claims/skills/notice-time-bar-tracker/SKILL.md): Notice deadlines & time-bar register.
+
+## 6. Supplier / Manufacturer Skills (`supplier/skills/` - 4 Skills)
+- [supplier-router](supplier/skills/supplier-router/SKILL.md): Arabic/English supplier & manufacturer quotation router.
+- [supplier-quote-builder](supplier/skills/supplier-quote-builder/SKILL.md): Prices an RFQ schedule from the price list with definitional unit conversions and cited commercial terms.
+- [price-escalation-calculator](supplier/skills/price-escalation-calculator/SKILL.md): Index-linked contract price adjustment with cited coefficients and indices.
+- [delivery-schedule-from-programme](supplier/skills/delivery-schedule-from-programme/SKILL.md): Order-by and required-on-site dates from a P6 / MS Project programme and cited lead times.
+
+## 7. Lender / Funder Skills (`lender/skills/` - 4 Skills)
+- [lender-router](lender/skills/lender-router/SKILL.md): Lender's technical advisor / monitoring surveyor router.
+- [drawdown-verification](lender/skills/drawdown-verification/SKILL.md): Drawdown request vs certified payment certificates, retention, advance and amounts already funded.
+- [cost-to-complete-and-contingency-adequacy](lender/skills/cost-to-complete-and-contingency-adequacy/SKILL.md): Budget, committed, certified and forecast per line; contingency adequacy.
+- [programme-slippage-monitor](lender/skills/programme-slippage-monitor/SKILL.md): Key-date and float slippage between two programme updates.

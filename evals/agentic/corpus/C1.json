@@ -1,0 +1,226 @@
+[
+ {
+  "case_id": "C1-01-sars-contract-forms",
+  "role": "Main Contractor",
+  "skills": [
+   "tender-graph"
+  ],
+  "tier": "T4",
+  "source_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-08-Annexure-C-BOQ-for-Durban-State-Warehouse.zip",
+  "addendum_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-12-Amended-Bill-of-Quantities.pdf",
+  "retrieved": "2026-12-06",
+  "sha256": {
+   "Annexure C - BOQ for Durban State Warehouse.xls": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14",
+   "SARS-Tend-RFP32-2020-12-Amended-Bill-of-Quantities.pdf": "69b58cbc8097e9dac6d3df31e0d24367a86cc24b9e67b32cd1c5faed802854f5"
+  },
+  "local_path": "/home/user/qs-corpus/C1/c01",
+  "licence_note": "Public South African government tender document (SARS RFP 32/2020); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "oracle": "text read independently",
+   "xls_B10": "JBCC Series 2000 Principal Building Agreement, 6.2 Edition May 2018",
+   "pdf_page_1": "FIDIC Pland and Design Build 1999 Yellow book",
+   "pdf_page_16": "JBCC General Conditions"
+  },
+  "result": {
+   "verdict": "PASS",
+   "ask_now": "conditions_of_contract",
+   "impact": "DECISIVE",
+   "cited_values": 3
+  }
+ },
+ {
+  "case_id": "C1-02-sars-unit-families-duplicates",
+  "role": "Main Contractor",
+  "skills": [
+   "tender-graph",
+   "xlsx",
+   "boq-packager"
+  ],
+  "tier": "T2",
+  "source_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-08-Annexure-C-BOQ-for-Durban-State-Warehouse.zip",
+  "retrieved": "2026-12-06",
+  "sha256": {
+   "Annexure C - BOQ for Durban State Warehouse.xls": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14"
+  },
+  "local_path": "/home/user/qs-corpus/C1/c01",
+  "licence_note": "Public South African government tender document (SARS RFP 32/2020); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "oracle": "rows read by eye",
+   "unit_defect": "C1088 '10mm2 BCEW' in No among m siblings (C1080-C1084)",
+   "copy_paste_duplicate": "B1012 'Testing cold water supplies system' under HOT WATER SUPPLIES"
+  },
+  "result": {
+   "verdict": "PASS",
+   "unit_family_questions": 3,
+   "certain_defects_caught": 1,
+   "duplicate_groups_flagged": 8,
+   "real_duplicate_errors_caught": 1,
+   "legitimate_repeats_flagged": 7,
+   "false_questions": 0
+  }
+ },
+ {
+  "case_id": "C1-03-sars-stated-amounts",
+  "role": "Main Contractor",
+  "skills": [
+   "xlsx",
+   "tender-graph"
+  ],
+  "tier": "T5",
+  "source_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-08-Annexure-C-BOQ-for-Durban-State-Warehouse.zip",
+  "retrieved": "2026-12-06",
+  "sha256": {
+   "SARS_BOQ_REV01_injected.xlsx": "906b9477ad46b13327bd55bd2dfa161dcb81be9383309272a5ba2a107e8b5fda"
+  },
+  "local_path": "/home/user/qs-corpus/C1/t-c01-injected",
+  "licence_note": "Derivative of Public South African government tender document (SARS RFP 32/2020); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "negative": "R1932-R1956 state amount in words and figures equal to rate and amount (8 values)",
+   "injected": [
+    {
+     "cell": "F1940",
+     "value": 250000,
+     "document_states": 520000
+    },
+    {
+     "cell": "B1956",
+     "words": "Twenty Thousand",
+     "figures": "200 000.00"
+    }
+   ]
+  },
+  "result": {
+   "verdict": "PASS",
+   "false_conflicts_on_original": 0,
+   "injected_caught": "2/2",
+   "corpus_words_figures_pairs": 36,
+   "corpus_false_conflicts": 0
+  }
+ },
+ {
+  "case_id": "C1-04-pdf-overlays",
+  "role": "Main Contractor",
+  "skills": [
+   "pdf",
+   "tender-graph"
+  ],
+  "tier": "T5",
+  "source_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-12-Amended-Bill-of-Quantities.pdf",
+  "retrieved": "2026-12-06",
+  "sha256": {
+   "SARS_Amended_BOQ_whitebox.pdf": "39eb66daebec7a1bf91332c3efe48ff1c01814d3d17089fa52158deef53f49f0"
+  },
+  "local_path": "/home/user/qs-corpus/C1/t-c01-injected",
+  "licence_note": "Derivative of Public South African government tender document (SARS RFP 32/2020); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "injected": "page 85 amount '520 000.00' under a white box with '250 000.00' on top",
+   "real_overprint": "Griekwastad-BOQ-WWTW_October-2025.pdf page 12 (A1 raw1): two heading lines printed under items 8 and 9, verified on a 110-dpi render",
+   "scanned_corpus": "19 A1 PDFs"
+  },
+  "result": {
+   "verdict": "PASS",
+   "injected_caught": "1/1",
+   "real_overprints_found": 2,
+   "false_findings_after_fix": 0,
+   "false_findings_before_fix": 27
+  }
+ },
+ {
+  "case_id": "C1-05-sars-rev00-rev01",
+  "role": "Main Contractor",
+  "skills": [
+   "tender-graph"
+  ],
+  "tier": "T4",
+  "source_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-08-Annexure-C-BOQ-for-Durban-State-Warehouse.zip",
+  "retrieved": "2026-12-06",
+  "sha256": {
+   "SARS_BOQ_REV00.xls": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14",
+   "SARS_BOQ_REV01.xlsx": "c6fc16b8f8884fb3c0bb43d3d187848d07c6ca356184af2dec59b78be32b3ec8"
+  },
+  "local_path": "/home/user/qs-corpus/C1/t-c01-rev",
+  "licence_note": "Derivative of Public South African government tender document (SARS RFP 32/2020); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "injected": [
+    {
+     "cell": "D1070",
+     "from": 4,
+     "to": 40
+    },
+    {
+     "cell": "C2098",
+     "from": "m3",
+     "to": "m2"
+    }
+   ]
+  },
+  "result": {
+   "verdict": "PASS",
+   "paired": "539/539",
+   "differences_found": "2/2",
+   "same_tender": "governing_boq question",
+   "supersedes": "revision flags, no question"
+  }
+ },
+ {
+  "case_id": "C1-06-culvert-hidden-leak",
+  "role": "Main Contractor",
+  "skills": [
+   "xlsx",
+   "boq-packager"
+  ],
+  "tier": "T5",
+  "source_url": "derived from A1-C03 (https://iitbhu.ac.in/sites/default/files/institute/2026/tender/retender_boq_iwd_ct23_419_culvert.xls)",
+  "retrieved": "2026-12-06",
+  "sha256": {
+   "culvert_t5.xlsx": "2c4dd95033e53d16b1a529420b4307891e1daa07b2fdabb08cb826f7e55bf39e"
+  },
+  "local_path": "/home/user/qs-corpus/A1/T5-c03-injected",
+  "licence_note": "Derivative of a public CPPP tender document.",
+  "ground_truth": {
+   "oracle": "truth.json leaks_rates_rows 13; hidden sheet rows 2-14 read independently"
+  },
+  "result": {
+   "verdict": "PASS",
+   "leak_rows_matched": "13/13",
+   "round_02": "12/13"
+  }
+ },
+ {
+  "case_id": "C1-07-sars-rfq-chain",
+  "role": "Main Contractor",
+  "skills": [
+   "boq-packager",
+   "bid-leveler",
+   "dry-cost-builder",
+   "commercial-closer"
+  ],
+  "tier": "T5",
+  "source_url": "https://www.sars.gov.za/wp-content/uploads/Embargo/Tenders/2020/SARS-Tend-RFP32-2020-08-Annexure-C-BOQ-for-Durban-State-Warehouse.zip",
+  "retrieved": "2026-12-06",
+  "sha256": {
+   "sars.xls": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14"
+  },
+  "local_path": "/home/user/qs-corpus/C1/chain",
+  "licence_note": "Public South African government tender document (SARS RFP 32/2020); stored outside the repository; not redistributed.",
+  "inputs_note": "Bidder prices and commercial terms are simulated Engineer / quote facts marked 'simulated'; client quantities and descriptions are real.",
+  "ground_truth": {
+   "alpha_injected_changes": 6,
+   "beta_omitted_lines": 178,
+   "beta_layout": "own sheet and columns",
+   "seed_oracle": "every cited cell re-read with openpyxl and compared"
+  },
+  "result": {
+   "verdict": "PASS",
+   "packager_first_question": "unit_family (real defect)",
+   "alpha_changes_caught": "6/6",
+   "beta_layout_question": "rfq_layout[Beta_returned.xlsx]",
+   "beta_omissions_flagged": "178/178",
+   "leveler_turns": 91,
+   "fact_removals": "5/5 exit 3 naming the fact",
+   "seed_citations_verified": "1075/1075",
+   "round_02_seed_false_citations": 532,
+   "closer_ask_now": "risk_contingency_pct with bill row R2196 (10%) as candidate"
+  }
+ }
+]

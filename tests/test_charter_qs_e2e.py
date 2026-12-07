@@ -228,7 +228,9 @@ def test_repo_validation_and_sync_clean() -> None:
     res = json.loads(proc.stdout)
     assert res["status"] == "ok"
     assert res["version"] == "0.0.1"
-    assert res["skills_validated"] == 24
+    on_disk = len(list(REPO_ROOT.glob("*/skills/*/SKILL.md")))
+    assert on_disk >= 24
+    assert res["skills_validated"] == on_disk
 
 
 def test_tender_graph_two_pass_probe_ingest_cache_and_html_map(
@@ -297,94 +299,91 @@ def test_tender_brief_audit_and_zero_assumption_gonogo(
     assert any("soil report" in d.lower() for d in ra["potentially_missing_referenced_documents"])
     assert len(ra["scanned_pages_requiring_llm_vision"]) == 1
 
-    bad_json = tmp_path / "incomplete_eitl.json"
-    bad_json.write_text(json.dumps({"eitl_answers": {"eligibility_fit": "PASS"}}), encoding="utf-8")
+    # Strict EITL: the scorecard and thresholds are company bid-policy facts (cited), answers are Engineer facts.
+    pol = {"type": "document", "file": "Fixture_Bid_Policy.pdf", "locator": "Section 3, Table 2"}
+    eng = {"type": "engineer", "question": "Scorecard answer", "answer": "confirmed", "confirmed_at": "2026-12-06T09:00:00Z"}
+    criteria = [
+        {"key": "eligibility_fit", "options": {"PASS": {"points": 25}, "FAIL": {"points": 0, "hard_blocker": "Not eligible"}}},
+        {"key": "bonding_and_cashflow", "options": {"HEALTHY": {"points": 25},
+                                                    "TIGHT_FINANCING_COST": {"points": 15, "condition": "Price financing cost"}}},
+        {"key": "bidding_time_capacity", "options": {"ADEQUATE": {"points": 25},
+                                                     "EXTENSION_NEEDED": {"points": 15, "condition": "Request extension"}}},
+        {"key": "execution_and_client", "options": {"FAVORABLE": {"points": 25}, "ADVERSE": {"points": 0}}},
+    ]
+    policy = {"scorecard": {"value": {"criteria": criteria}, "source": pol},
+              "verdict_thresholds": {"value": {"go_min_score": 85, "conditional_go_min_score": 60,
+                                               "go_requires_no_conditions": True}, "source": pol}}
     score_script = SKILLS_DIR / "tender-brief" / "scripts" / "score_gonogo.py"
-    run_cli(score_script, ["--input-json", str(bad_json)], expect_code=3)
+
+    # No policy at all -> exit 3 asking for the scorecard first.
+    bad_json = tmp_path / "incomplete_eitl.json"
+    bad_json.write_text(json.dumps({"answers": {"eligibility_fit": {"value": "PASS", "source": eng}}}), encoding="utf-8")
+    env = json.loads(run_cli(score_script, ["--input-json", str(bad_json)], expect_code=3).stdout)
+    assert env["ask_now"]["field"] == "bid_policy.scorecard"
+
+    answers = {"eligibility_fit": "PASS", "bonding_and_cashflow": "TIGHT_FINANCING_COST",
+               "bidding_time_capacity": "EXTENSION_NEEDED", "execution_and_client": "FAVORABLE"}
+    # Policy present but one answer missing -> exit 3 naming exactly that answer.
+    partial = tmp_path / "partial_eitl.json"
+    partial.write_text(json.dumps({"bid_policy": policy, "answers": {
+        k: {"value": v, "source": eng} for k, v in answers.items() if k != "execution_and_client"}}), encoding="utf-8")
+    env = json.loads(run_cli(score_script, ["--input-json", str(partial)], expect_code=3).stdout)
+    assert env["ask_now"]["field"] == "answers.execution_and_client"
 
     ok_json = tmp_path / "confirmed_eitl.json"
-    ok_json.write_text(
-        json.dumps(
-            {
-                "eitl_answers": {
-                    "eligibility_fit": "PASS",
-                    "bonding_and_cashflow": "TIGHT_FINANCING_COST",
-                    "bidding_time_capacity": "EXTENSION_NEEDED",
-                    "execution_and_client": "FAVORABLE",
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    ps = run_cli(score_script, ["--input-json", str(ok_json)])
-    rs = json.loads(ps.stdout)
+    ok_json.write_text(json.dumps({"bid_policy": policy,
+                                   "answers": {k: {"value": v, "source": eng} for k, v in answers.items()}}),
+                       encoding="utf-8")
+    rs = json.loads(run_cli(score_script, ["--input-json", str(ok_json)]).stdout)
     assert rs["verdict"] == "CONDITIONAL GO"
-    assert rs["weighted_score_out_of_100"] == "80"
+    assert rs["total_score"] == "80"
+    assert {p["field"] for p in rs["provenance"]} >= {"bid_policy.scorecard", "bid_policy.verdict_thresholds"}
 
 
-def test_rfi_price_leak_guard_and_dual_logs(tmp_path: Path) -> None:
+def test_rfi_price_leak_guard_and_dual_logs(tmp_path: Path, recalc_status: str) -> None:
     rfi_script = SKILLS_DIR / "tender-rfi-hunter" / "scripts" / "export_rfi_logs.py"
+    eng = {"type": "engineer", "question": "Disposition?", "answer": "As triaged", "confirmed_at": "2026-12-06T09:00:00Z"}
+    est = {"type": "document", "file": "Internal_Estimate.xlsx", "locator": "Risk!C12"}
 
-    # 1. Must block Consultant RFI lacking agent_zero_leak_certified or leaking exposure number (exit 4)
+    # 1. Must block a Consultant RFI that carries a blocked commercial term (exit 4)
     leaky = tmp_path / "leaky_rfi.json"
-    leaky.write_text(
-        json.dumps(
-            {
-                "confidential_terms_to_block": ["profit margin"],
-                "findings": [
-                    {
-                        "id": "F-01",
-                        "eitl_disposition": "SEND_RFI",
-                        "agent_zero_leak_certified": True,
-                        "discipline": "Arch",
-                        "neutral_consultant_query": "Please confirm mineral fiber because it gives us higher profit margin.",
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
+    leaky.write_text(json.dumps({
+        "confidential_terms_to_block": ["profit margin"],
+        "findings": [{"id": "F-01", "eitl_disposition": {"value": "SEND_RFI", "source": eng},
+                      "agent_zero_leak_certified": True, "discipline": "Arch",
+                      "neutral_consultant_query": "Please confirm mineral fiber because it gives us higher profit margin."}],
+    }), encoding="utf-8")
     run_cli(rfi_script, ["--input-json", str(leaky), "--out-dir", str(tmp_path / "out1")], expect_code=4)
 
+    findings = [
+        {"id": "F-01", "eitl_disposition": {"value": "SEND_RFI", "source": eng}, "agent_zero_leak_certified": True,
+         "discipline": "Architectural", "doc_a_ref": "BOQ Item 01.01", "doc_b_ref": "Finish Schedule A-801",
+         "neutral_consultant_query": "Please confirm whether ceiling tile thickness is 15mm or 19mm per Section 09 51 00.",
+         "estimated_cost_exposure": {"value": 18500, "source": est},
+         "fallback_pricing_assumption": "Priced as 19mm acoustic tile pending reply.", "severity": "HIGH"},
+        {"id": "F-02", "eitl_disposition": {"value": "INTERNAL_NOTE", "source": eng}, "discipline": "MEP",
+         "internal_summary": "Ductwork weight understated vs layout; hold as internal variation note."},
+    ]
+    # 2. No default disposition: a finding without the Engineer's disposition stops the export (exit 3).
+    undecided = tmp_path / "undecided.json"
+    undecided.write_text(json.dumps({"findings": [findings[0], {k: v for k, v in findings[1].items()
+                                                                if k != "eitl_disposition"}]}), encoding="utf-8")
+    env = json.loads(run_cli(rfi_script, ["--input-json", str(undecided), "--out-dir", str(tmp_path / "u")],
+                             expect_code=3).stdout)
+    assert env["ask_now"]["field"] == "findings[F-02].eitl_disposition"
+
     clean = tmp_path / "clean_rfi.json"
-    clean.write_text(
-        json.dumps(
-            {
-                "findings": [
-                    {
-                        "id": "F-01",
-                        "eitl_disposition": "SEND_RFI",
-                        "agent_zero_leak_certified": True,
-                        "discipline": "Architectural",
-                        "doc_a_ref": "BOQ Item 01.01",
-                        "doc_b_ref": "Finish Schedule A-801",
-                        "neutral_consultant_query": "Please confirm whether ceiling tile thickness is 15mm or 19mm per Section 09 51 00.",
-                        "estimated_cost_exposure": 18500,
-                        "fallback_pricing_assumption": "Priced as 19mm acoustic tile pending reply.",
-                        "severity": "HIGH",
-                    },
-                    {
-                        "id": "F-02",
-                        "eitl_disposition": "INTERNAL_NOTE",
-                        "discipline": "MEP",
-                        "internal_summary": "Ductwork weight understated vs layout; hold as internal variation note.",
-                        "estimated_cost_exposure": 42000,
-                    },
-                ]
-            }
-        ),
-        encoding="utf-8",
-    )
+    clean.write_text(json.dumps({"findings": findings}), encoding="utf-8")
     out_dir = tmp_path / "rfi_out"
-    pr = run_cli(rfi_script, ["--input-json", str(clean), "--out-dir", str(out_dir)])
-    rr = json.loads(pr.stdout)
+    rr = json.loads(run_cli(rfi_script, ["--input-json", str(clean), "--out-dir", str(out_dir)]).stdout)
     assert rr["consultant_rfi_count"] == 1
     assert rr["total_findings_tracked"] == 2
-    assert rr["formula_verification"]["status"] == "ok"
+    assert rr["unquantified_findings"] == ["F-02"]  # blank exposure, never counted as 0
+    assert rr["formula_verification"]["status"] == recalc_status
 
 
 def test_boq_packager_leveler_and_dry_cost_end_to_end(
-    sample_tender_dir: Path, sample_schema_file: Path, tmp_path: Path
+    sample_tender_dir: Path, sample_schema_file: Path, tmp_path: Path, recalc_status: str
 ) -> None:
     boq_path = sample_tender_dir / "01_Client_BOQ.xlsx"
     parse_script = SKILLS_DIR / "boq-packager" / "scripts" / "parse_boq_hierarchy.py"
@@ -412,9 +411,16 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
     plan_file.write_text(
         json.dumps(
             {
+                # Row 8 of the bill is hidden (a consultant reserve line): the Engineer confirmed it is not scope.
+                "include_hidden_rows": {"value": False, "source": {"type": "engineer",
+                    "question": "Are the hidden rows of the client bill part of the tendered scope?",
+                    "answer": "No", "confirmed_at": "2026-12-06T10:00:00Z"}},
                 "attendance_matrix": {
-                    "Scaffolding": "By Subcontractor",
-                    "Temporary Power & Water": "At central point by Main Contractor",
+                    "value": {
+                        "Scaffolding": "By Subcontractor",
+                        "Temporary Power & Water": "At central point by Main Contractor",
+                    },
+                    "source": {"type": "engineer", "question": "Who provides each site attendance?", "answer": "as listed", "confirmed_at": "2026-12-06T10:00:00Z"},
                 },
                 "packages": [
                     {
@@ -454,14 +460,23 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
     )
     r_pkg = json.loads(p_pkg.stdout)
     assert r_pkg["conservation_check"] == "100%_MEASURED_ITEMS_ACCOUNTED"
-    assert r_pkg["formula_verification"]["status"] == "ok"
+    assert r_pkg["formula_verification"]["status"] == recalc_status
+
+    def fact(v, file, loc):
+        return {"value": v, "source": {"type": "document", "file": file, "locator": loc}}
+
+    def eng(v, q):
+        return {"value": v, "source": {"type": "engineer", "question": q, "answer": str(v), "confirmed_at": "2026-12-06T10:00:00Z"}}
 
     lvl_cfg = tmp_path / "leveling_wp23.json"
     lvl_cfg.write_text(
         json.dumps(
             {
                 "package_code": "WP-23",
-                "plug_rate_strategy": "MAX_PEER",
+                "base_currency": fact("SAR", "Form_of_Tender.pdf", "Page 1, tender currency"),
+                "plug_rate_strategy": eng("MAX_PEER", "How should unpriced lines be filled?"),
+                # Only CoolAir priced the ductwork: no peer rule applies, so the plug for that line is its own Fact.
+                "custom_plug_rates": {mep_ids[1]: eng(30, "Ductwork: only CoolAir priced it; what plug rate for the others?")},
                 "selected_winner": "CoolAir_MEP",
                 "boq_items": [
                     {"master_boq_id": mep_ids[0], "item_code": "02.01", "description": "FCU 3.5 TR", "unit": "Nr", "quantity": 8},
@@ -470,10 +485,12 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                 "bidders": [
                     {
                         "name": "CheapIncomplete_Co",
-                        "prices_include_vat": False,
+                        "currency": fact("SAR", "CheapIncomplete_quote.pdf", "Page 1 header"),
+                        "prices_include_vat": fact(False, "CheapIncomplete_quote.pdf", "Page 2, 'prices exclusive of VAT'"),
+                        "quote_units_match_boq": fact(True, "CheapIncomplete_quote.pdf", "Page 2 unit column"),
                         "avl_status": "NON_AVL_ALTERNATIVE",
-                        "confirmed_exclusions_loading": 18000,
-                        "confirmed_financing_loading": 4500,
+                        "confirmed_exclusions_loading": eng(18000, "Loading for excluded scaffolding and T&C?"),
+                        "confirmed_financing_loading": eng(4500, "Loading for payment terms?"),
                         "exclusions": ["Scaffolding", "T&C"],
                         "quoted_items": [
                             {"master_boq_id": mep_ids[0], "raw_rate": 4100, "quoted_qty": 8, "printed_amount": 32000}
@@ -481,11 +498,13 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                     },
                     {
                         "name": "CoolAir_MEP",
-                        "prices_include_vat": True,
-                        "vat_rate_pct": 15,
+                        "currency": fact("SAR", "CoolAir_quote.pdf", "Page 1 header"),
+                        "prices_include_vat": fact(True, "CoolAir_quote.pdf", "Page 3, 'prices include VAT'"),
+                        "vat_rate_pct": fact(15, "CoolAir_quote.pdf", "Page 3, 'VAT 15%'"),
+                        "quote_units_match_boq": fact(True, "CoolAir_quote.pdf", "Page 2 unit column"),
                         "avl_status": "AVL_COMPLIANT",
-                        "confirmed_exclusions_loading": 0,
-                        "confirmed_financing_loading": 0,
+                        "confirmed_exclusions_loading": eng(0, "Loading for excluded scope?"),
+                        "confirmed_financing_loading": eng(0, "Loading for payment terms?"),
                         "exclusions": [],
                         "quoted_items": [
                             {"master_boq_id": mep_ids[0], "raw_rate": 4830},
@@ -501,7 +520,7 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
     lvl_out = tmp_path / "Bid_Comparison_WP23.xlsx"
     p_lvl = run_cli(lvl_script, ["--input-json", str(lvl_cfg), "--out", str(lvl_out)])
     r_lvl = json.loads(p_lvl.stdout)
-    assert r_lvl["formula_verification"]["status"] == "ok"
+    assert r_lvl["formula_verification"]["status"] == recalc_status
     assert len(r_lvl["bidder_arithmetic_errors_caught"]) == 1
     assert r_lvl["leveled_ranking"][0]["bidder"] == "CoolAir_MEP"
 
@@ -524,6 +543,8 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                         "gang_daily_cost": 900.0,
                         "gang_daily_output": 30.0,
                         "plant_unit_rate": 4.0,
+                        "specific_other_rate": 0,
+                        "rate_card_source": eng("rate card RC-01", "Confirm rate card RC-01 for acoustic ceiling?")["source"],
                         "rfi_flag": "RFI-001 (19mm assumed)",
                     },
                     {
@@ -538,6 +559,8 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                         "wastage_pct": 8.0,
                         "labor_unit_rate": 32.0,
                         "plant_unit_rate": 4.0,
+                        "specific_other_rate": 0,
+                        "rate_card_source": eng("rate card RC-02", "Confirm rate card RC-02?")["source"],
                     },
                     {
                         "master_boq_id": arch_ids[2],
@@ -551,6 +574,8 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                         "wastage_pct": 10.0,
                         "labor_unit_rate": 45.0,
                         "plant_unit_rate": 5.0,
+                        "specific_other_rate": 0,
+                        "rate_card_source": eng("rate card RC-04", "Confirm rate card RC-04?")["source"],
                     },
                     {
                         "master_boq_id": mep_ids[0],
@@ -560,7 +585,7 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                         "cost_route": "SUBCONTRACT",
                         "unit": "Nr",
                         "quantity": 8,
-                        "unit_rate": 4200.0,
+                        "unit_rate": fact(4200.0, "Bid_Comparison_WP23.xlsx", "Commercial_Leveling, CoolAir_MEP net rate"),
                     },
                     {
                         "master_boq_id": mep_ids[1],
@@ -570,7 +595,7 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                         "cost_route": "SUBCONTRACT",
                         "unit": "kg",
                         "quantity": 1500,
-                        "unit_rate": 30.0,
+                        "unit_rate": fact(30.0, "Bid_Comparison_WP23.xlsx", "Commercial_Leveling, CoolAir_MEP net rate"),
                     },
                     {
                         "master_boq_id": ps_id,
@@ -580,7 +605,7 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
                         "cost_route": "PROVISIONAL_SUM",
                         "unit": "PS",
                         "quantity": 1,
-                        "unit_rate": 50000.0,
+                        "unit_rate": fact(50000.0, "01_Client_BOQ.xlsx", "Bill_01 item 01.03 provisional sum"),
                     },
                 ],
                 "pricing_assumptions": [
@@ -594,7 +619,8 @@ def test_boq_packager_leveler_and_dry_cost_end_to_end(
     dc_out = tmp_path / "Master_Dry_Cost_Workbook.xlsx"
     p_dc = run_cli(dc_script, ["--input-json", str(dc_cfg), "--out", str(dc_out)])
     r_dc = json.loads(p_dc.stdout)
-    assert r_dc["formula_verification"]["status"] == "ok"
+    assert r_dc["formula_verification"]["status"] == recalc_status
+    assert r_dc["pareto_cutoff_pct"] is None and r_dc["pareto_drivers_count"] == 6  # no cut-off fact: full ranking
     assert r_dc["formula_verification"]["total_errors"] == 0
 
 
@@ -630,6 +656,7 @@ def test_pdf_math_trap_docx_redlines_pptx_and_branding(tmp_path: Path) -> None:
         json.dumps(
             {
                 "title": "Commercial Qualifications & Contract Redlines",
+                "author": "Engineer-confirmed company name",
                 "sections": [
                     {
                         "heading": "Particular Conditions Amendments",

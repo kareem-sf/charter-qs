@@ -5,7 +5,7 @@
     "url": "https://github.com/kareem-sf/charter-qs"
   },
   "metadata": {
-    "description": "Chartered-grade Quantity Surveying & Construction Tendering Ecosystem across 4 Role Packs (Contractor, Consultant/PQS, Subcontractor, Client/Developer)",
+    "description": "Bilingual (Arabic/English) quantity surveying & construction tendering skills across 7 role packs: Contractor, Consultant/PQS, Subcontractor, Client/Developer, Claims & Disputes, Supplier/Manufacturer, Lender/Funder",
     "version": "0.0.1"
   },
   "plugins": [
@@ -19,21 +19,42 @@
     {
       "name": "consultant",
       "source": "./consultant",
-      "description": "Cost Consultant & PQS 4-Skill Suite (NRM1 Cost Plans, Pre-Issue BOQ Sanitizer & Tender Evaluation)",
+      "description": "Cost Consultant & PQS 6-Skill Suite (NRM1 Cost Plans, Pre-Issue BOQ Sanitizer, Tender Evaluation, Interim Payment Certificates, Variations & Final Account)",
       "version": "0.0.1",
       "category": "engineering"
     },
     {
       "name": "subcontractor",
       "source": "./subcontractor",
-      "description": "Specialist Trade Subcontractor 3-Skill Suite (Attendance Audit & Non-Destructive RFQ Quotation)",
+      "description": "Specialist Trade Subcontractor 5-Skill Suite (Terms Risk Review, Attendance Audit incl. PDF tick-box schedules, Non-Destructive RFQ Quotation & Interim Payment Applications)",
       "version": "0.0.1",
       "category": "engineering"
     },
     {
       "name": "client",
       "source": "./client",
-      "description": "Employer & Developer 3-Skill Commercial Governance & CapEx Drawdown Suite",
+      "description": "Employer & Developer 5-Skill Commercial Governance Suite (CapEx Drawdown, Award Gate, Change Control Board, Payment & Retention Ledger)",
+      "version": "0.0.1",
+      "category": "engineering"
+    },
+    {
+      "name": "claims",
+      "source": "./claims",
+      "description": "Claims & Disputes 4-Skill Suite (P6 Time Impact Analysis, Delay Quantum & Notice Time-Bar Register)",
+      "version": "0.0.1",
+      "category": "engineering"
+    },
+    {
+      "name": "supplier",
+      "source": "./supplier",
+      "description": "Material Supplier & Manufacturer 4-Skill Suite (RFQ Quotation Builder, Index-Linked Price Adjustment, Delivery Schedule from Programme)",
+      "version": "0.0.1",
+      "category": "engineering"
+    },
+    {
+      "name": "lender",
+      "source": "./lender",
+      "description": "Lender's Technical Advisor & Project Monitor 4-Skill Suite (Drawdown Verification, Cost to Complete & Contingency Adequacy, Programme Slippage Monitor)",
       "version": "0.0.1",
       "category": "engineering"
     }

@@ -1,0 +1,60 @@
+{
+  "summary": {
+    "states": 41,
+    "axe_states_clean": 41,
+    "axe_violations": [],
+    "max_overflow_px": 0,
+    "page_errors": [],
+    "remote_requests_from_tender_map": [],
+    "drawer_keyboard": [
+      {
+        "state": "hub-desktop-light-en-drawer",
+        "drawer_open": true,
+        "focus_in_drawer": true,
+        "focus_restored_to": "TR"
+      },
+      {
+        "state": "hub-desktop-light-ar-drawer",
+        "drawer_open": true,
+        "focus_in_drawer": true,
+        "focus_restored_to": "TR"
+      },
+      {
+        "state": "hub-desktop-dark-en-drawer",
+        "drawer_open": true,
+        "focus_in_drawer": true,
+        "focus_restored_to": "TR"
+      },
+      {
+        "state": "hub-desktop-dark-ar-drawer",
+        "drawer_open": true,
+        "focus_in_drawer": true,
+        "focus_restored_to": "TR"
+      },
+      {
+        "state": "hub-phone-light-en-drawer",
+        "drawer_open": true,
+        "focus_in_drawer": true,
+        "focus_restored_to": "TR"
+      },
+      {
+        "state": "hub-phone-light-ar-drawer",
+        "drawer_open": true,
+        "focus_in_drawer": true,
+        "focus_restored_to": "TR"
+      },
+      {
+        "state": "hub-phone-dark-en-drawer",
+        "drawer_open": true,
+        "focus_in_drawer": true,
+        "focus_restored_to": "TR"
+      },
+      {
+        "state": "hub-phone-dark-ar-drawer",
+        "drawer_open": true,
+        "focus_in_drawer": true,
+        "focus_restored_to": "TR"
+      }
+    ]
+  }
+}

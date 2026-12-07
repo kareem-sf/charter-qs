@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "charter-qs-contractor",
   "version": "0.0.1",
-  "description": "Chartered-grade Quantity Surveying & Main Contractor Tendering skills and deterministic Python tools.",
+  "description": "Main Contractor tendering & quantity surveying skills (Arabic/English) with deterministic Python tools.",
   "author": {
     "name": "Kareem Safwat",
     "url": "https://kareemsafwat.com"

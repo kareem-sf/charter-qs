@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -19,7 +20,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DESCRIPTION = (
-    "Chartered-grade Quantity Surveying & Construction Tendering Ecosystem for AI Agents "
+    "Every figure, traced to its source: bilingual Quantity Surveying & Construction Tendering skills for AI Agents "
     "(Zero-Hardcode BOQ, CAD/BIM QTO, Primavera P6 DCMA-14, RFQ, Bid Leveling & Dry Cost across 4 Role Packs)"
 )
 HOMEPAGE = "https://kareemsafwat.com"
@@ -37,7 +38,10 @@ TOPICS = [
 ]
 
 
-ROLES = ("contractor", "consultant", "subcontractor", "client")
+ROLES = tuple(
+    str(p["source"]).strip().removeprefix("./").strip("/")
+    for p in json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8")).get("plugins", [])
+)
 
 
 def build_role_bundle(role: str, out_dir: Path) -> Path:

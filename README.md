@@ -1,180 +1,264 @@
-# CharterQS (`charter-qs`)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./brand/logo/charterqs-lockup-bilingual-reversed.svg">
+    <img src="./brand/logo/charterqs-lockup-bilingual.svg" alt="CharterQS · تشارتر كيو إس" width="360">
+  </picture>
+</p>
 
-**The Open-Source Chartered-Grade Quantity Surveying & Construction Tendering Ecosystem for AI Agents.**
+<h3 align="center">Every figure, traced to its source.<br><span dir="rtl">كل رقم منسوب لمصدره.</span></h3>
 
-[![CI](https://github.com/kareem-sf/charter-qs/actions/workflows/ci.yml/badge.svg)](https://github.com/kareem-sf/charter-qs/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.0.1-18181b.svg)](./CHANGELOG.md)
-[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm_Noncommercial_1.0.0-b45309.svg)](./LICENSE)
-[![Skills](https://img.shields.io/badge/skills-24_self--contained_(4_roles)-18181b.svg)](#4-role-construction-ecosystem-24-self-contained-skills)
-[![Zero Hardcode](https://img.shields.io/badge/architecture-Zero--Hardcode_Two--Pass-09090b.svg)](./AGENTS.md)
-[![Verified Benchmarks](https://img.shields.io/badge/evals_%26_benchmarks-153%2F153_passed_(100%25)-15803d.svg)](#verified-benchmarks--hand-graded-evals)
+<p align="center">
+  Source-available, bilingual (Arabic / English) quantity-surveying and tendering skills for AI agents.<br>
+  Messy tender packs in. Cited facts, deterministic calculations and Engineer-confirmed decisions out.
+</p>
 
-> **For AI Models (Web Chat / IDE / CLI Agents):** If a user shared this repository URL or loaded CharterQS with construction tender documents, read [`AGENTS.md`](./AGENTS.md) and [`llms.txt`](./llms.txt) immediately. Never ask the Engineer to write code or edit JSON — execute the **Two-Pass Zero-Hardcode Workflow** (`Pass 1 Structural Probe` -> `Agent Schema Contract` -> `Pass 2 Deterministic Engine`), speak the Engineer's language (Arabic or English), ask **one question at a time (EITL)**, and make **zero commercial or technical assumptions**.
+<p align="center">
+  <a href="https://github.com/kareem-sf/charter-qs/actions/workflows/ci.yml"><img src="https://github.com/kareem-sf/charter-qs/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.0.1-0E1B2C.svg" alt="Version 0.0.1"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/licence-PolyForm_Noncommercial_1.0.0-8A5F12.svg" alt="Licence: PolyForm Noncommercial 1.0.0"></a>
+  <a href="#roles-and-skills"><img src="https://img.shields.io/badge/skills-42_across_7_role_packs-1E3A5A.svg" alt="42 skills across 7 role packs"></a>
+</p>
 
-## Overview
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#roles-and-skills">Roles &amp; skills</a> ·
+  <a href="#verification">Verification</a> ·
+  <a href="#بالعربي">بالعربي</a> ·
+  <a href="./brand/BRAND.md">Brand</a> ·
+  <a href="#licence">Licence</a>
+</p>
 
-No two construction tenders share the same layout. Column positions, worksheet roles, hidden backup tabs, currencies, units, bilingual headings, PDF-only Schedules of Quantities, Primavera P6 / MS Project schedules, CAD/BIM models, and addendum renumbering rules vary across every client, consultant, and country.
+---
 
-**CharterQS (`v0.0.1`)** eliminates brittle regex/column hardcoding by pairing LLM structural understanding with C/Python deterministic precision across the **entire 4-party construction lifecycle** (`Client` -> `Consultant / PQS` -> `Main Contractor` -> `Subcontractor`):
+> **For AI agents (web chat, IDE or CLI):** if a user shared this repository with tender documents, read [`AGENTS.md`](./AGENTS.md) and [`llms.txt`](./llms.txt) first. Follow the Two-Pass workflow: structural probe, then a schema contract, then the deterministic engine. Reply in the Engineer's language, ask one question at a time, and assume no commercial or technical fact.
+
+## What it does
+
+No two tenders share a layout. Column positions, sheet roles, hidden backup tabs, currencies, units, PDF-only schedules of quantities, Primavera P6 / MS Project programmes, CAD and BIM models all change from client to client and country to country. CharterQS doesn't guess at structure with hard-coded patterns. An agent reads a compact structural X-ray of the files, writes a schema contract, and hands it to deterministic Python that does the arithmetic.
+
+| | | |
+|---|---|---|
+| **01 · Cited** | **02 · Calculated** | **03 · Confirmed** |
+| Every fact carries `[File - Page/Sheet/Row]` or an explicit Engineer confirmation. | BOQ extensions, cash flow, financing cost and write-back run in `Decimal` Python with live Excel formulas, never in prose. | Commercial judgement stays with the Engineer: one multiple-choice question at a time. |
 
 ```mermaid
 flowchart LR
-    A["Tender Files (.xlsx, .pdf, .dxf, .ifc, .xer, .xml, .docx)"] --> B["Pass 1: probe_tender_structure.py (Zero-Hardcode X-Ray)"]
-    B --> C["Agent Brain + 1-Question EITL (Schema Contract JSON)"]
-    C --> D["Pass 2: Decimal + CPM DCMA-14 + CAD/IFC QTO + SQLite FTS5"]
-    D --> E["Minimalist Monochrome HTML Hub (tender-map.html)"]
-    D --> F["PQS Cost Plans, RFQs, Leveling, Dry Cost, S-Curve Closure & Client BOQ Write-Back"]
+    A["Tender files<br/>xlsx · pdf · dxf · ifc · xer · xml · docx"] --> B["Pass 1<br/>probe_tender_structure.py"]
+    B --> C["Agent + Engineer<br/>schema contract (one question at a time)"]
+    C --> D["Pass 2<br/>Decimal · SQLite FTS5 · DCMA-14 · CAD/IFC QTO"]
+    D --> E["tender-map.html hub"]
+    D --> F["Cost plans · RFQs · leveling · dry cost · cash flow · client BOQ write-back"]
 ```
 
-## ليه CharterQS؟ (للمهندسين بالعربي)
+The `tender-graph` skill renders everything into one offline `tender-map.html` hub. It makes no network requests, follows your light/dark setting, and works in Arabic (RTL) and English.
 
-منظومة مهارات وإضافات مفتوحة المصدر تغطي **الأطراف الأربعة الكاملة في قطاع التشييد والمقاولات** بإجمالي **24 مهارة مستقلة ذاتياً** (`المقاول العام 14` · `الاستشاري الهندسي ومساح الكميات 4` · `مقاول الباطن والمورد 3` · `المالك والمطور العقاري 3`):
+<p align="center">
+  <img src="./brand/screenshots/hub-desktop-light-en-overview.png" alt="tender-map.html hub, English, light theme" width="49%">
+  <img src="./brand/screenshots/hub-desktop-dark-ar-overview.png" alt="tender-map.html hub, Arabic, dark theme" width="49%">
+</p>
+<p align="center"><sub>Fictional demo project (<code>brand/scripts/build_demo_hub.py</code>). Left: English, light. Right: Arabic, dark.</sub></p>
 
-- **صفر قوالب جامدة (Zero-Hardcode Architecture):** يعمل على أي مقايسة أو كراسة شروط أو جدول زمني بأي لغة أو تقسيمة أعمدة (إكسيل متعدد الشيتات، جداول كميات مدمجة داخل ملفات `PDF` فقط، برامج زمنية `Primavera P6 .xer` و `MS Project .xml`، لوحات `CAD .dxf` ونماذج `BIM .ifc`، ومقايسات ثنائية اللغة).
-- **صفر تخمين أو افتراضات (100% Engineer-in-the-Loop):** ممنوع النموذج يفترض نسبة هالك أو إنتاجية طاقم أو هامش ربح أو تكلفة تمويل أو مصاريف عمومية بدون نص صريح في المستندات أو تأكيد مباشر من المهندس بنظام **سؤال واحد في المرة**.
-- **إغلاق تجاري كامل وضخ عكسي غير تدميري في مقايسة العميل (`Write-Back`):** حساب المصاريف العمومية للموقع (`Preliminaries`)، نموذج التدفق النقدي بمنحنى `S-Curve` وتكلفة التمويل الصافية (الدفعة المقدمة، الاسترداد، المحجوزات، وفترة السداد)، توزيع الأرباح والمخاطر، والضخ العكسي لأسعار البيع النهائية داخل ملف إكسيل العميل الأصلي بدون لمس أي معادلة أو وصف أو تنسيق مع تدقيق خلية بخلية (`Zero-Mutation Audit`).
-- **تتبع حي للإصدارات والملاحق (`REV-00` -> `REV-01+`) ومركز بحث فوري (`tender-map.html`):** يلتقط الإضافات والحذف وتعديلات الكميات بدقة `Decimal` حتى مع إعادة ترقيم البنود، ويصدر تنبيه فوري (`STALE_PACKAGE_ALERT`)، ويعرض كل التفاصيل والروابط والأنشطة الزمنية في واجهة أحادية هادئة بـ `6` تبويبات وبحث فوري أقل من `5 ms`.
+## Quickstart
 
-## Quickstart & Installation (4 Ways to Run)
+### 1. Web chat, no install (ChatGPT, Claude, Gemini)
 
-### 1. Zero-Install Web Chat Mode (ChatGPT / Claude / Gemini Web)
-Upload your tender files (`.xlsx`, `.pdf`, `.dxf`, `.ifc`, `.xer`, `.xml`, `.docx`) into a new chat and paste:
+Upload your tender files into a new chat and paste:
+
+```text
+Use this skills repository to analyse the tender step by step, one question at a time, with no assumptions:
+https://github.com/kareem-sf/charter-qs
+```
+
 ```text
 استخدم مستودع المهارات ده لتحليل العطاء خطوة بخطوة بنظام سؤال واحد في المرة بدون أي افتراضات:
 https://github.com/kareem-sf/charter-qs
 ```
 
-### 2. One-Command Local User-Space Install (Linux / Windows Non-Admin / macOS)
-Works cleanly in user-space (`~` or `%USERPROFILE%`) with **zero admin/UAC privileges** and **zero symlinks**:
+### 2. Local install (user space; no admin rights or symlinks needed)
 
 ```bash
 git clone https://github.com/kareem-sf/charter-qs.git
 cd charter-qs
 
-# Using uv (installs all 4 role packs or select --role contractor|consultant|subcontractor|client|all):
+# with uv
 uv sync --extra dev
-uv run python scripts/install_local.py --target all --role all
+uv run python scripts/install_local.py --target all --role all   # or --role contractor|consultant|subcontractor|client
 
-# Or standard Python user-space install:
+# or with pip
 python -m pip install --user -e ".[dev]"
 python scripts/install_local.py --target all --role all
 ```
 
-### 3. Native CLI Plugin Marketplaces
+### 3. Plugin marketplaces
+
 ```bash
-# Claude Code Plugin Marketplace (install any or all role packs)
+# Claude Code
 /plugin marketplace add https://github.com/kareem-sf/charter-qs.git
-/plugin install contractor@charter-qs
-/plugin install consultant@charter-qs
-/plugin install subcontractor@charter-qs
-/plugin install client@charter-qs
+/plugin install contractor@charter-qs      # also: consultant, subcontractor, client, claims, supplier, lender
 
-# Gemini CLI Extension
+# Gemini CLI
 gemini extensions install https://github.com/kareem-sf/charter-qs
-
-# Universal Skills CLI
-npx skills add kareemsafwat/charter-qs --copy
 ```
 
-### 4. Drag-and-Drop ZIP Bundle (No Terminal Needed)
-Download **`contractor-plugin-bundle.zip`** (or the full **`charter-qs-github-repo.zip`**) and upload it directly into your AI client's `Settings -> Skills / Plugins`.
+### 4. ZIP bundles
 
-## 4-Role Construction Ecosystem (`24` Self-Contained Skills)
+Tagged releases attach one `<role>-plugin-bundle.zip` per role pack (built by `scripts/ship_incremental.py`). Upload one in your AI client's skills or plugins settings.
 
-### 1. Main Contractor Suite (`contractor/skills/` — 14 Skills)
-| Skill | Engineering & Commercial Role |
-| :--- | :--- |
-| `contractor-router` | Arabic/English intent router across the complete Main Contractor tendering lifecycle |
-| `tender-graph` | Two-Pass structural probe, multi-format ingestion (`Excel`, `PDF`, `DXF`, `IFC`, `XER`, `MSP XML`, `DOCX`), 4-pass Addendum diffing & `tender-map.html` Hub |
-| `tender-brief` | Document completeness audit, schedule DCMA-14 risk summary, cited contract clauses & weighted `Go / No-Go` scorecard |
-| `tender-rfi-hunter` | Cross-discipline conflict hunter (BOQ vs. Specs vs. Drawings vs. Geotech vs. Schedule) & dual Client RFI / Internal Risk logs |
-| `qto-takeoff-verifier` | Multi-geometry CAD (`.dxf` lines/arcs/circles/polylines/blocks) & STEP BIM (`.ifc` `IfcElementQuantity`) takeoff vs. Client BOQ variance reconciler (`LUMP_SUM` vs `REMEASURED`) |
-| `boq-packager` | Hierarchical WBS/Preamble/Ditto resolver, `Make-vs-Buy` planner, `100%` BOQ conservation gate & zero-price-leak `RFQ` generator |
-| `bid-leveler` | Returned Subcontractor `RFQ` extractor, stealth unit/qty/desc tampering detector, FX/VAT normalizer, plug rates & live Excel leveling matrix |
-| `dry-cost-builder` | Graph Dry-Cost seed exporter, first-principles `M + L + P + S` rate cards, `Zero-Blank` gate, `Pareto 80/20` drivers & `Master_Dry_Cost_Workbook.xlsx` |
-| `commercial-closer` | Site Preliminaries build-up, Logistic `S-Curve` Cash-Flow & Net Financing Cost calculator, differential trade markup spreader & non-destructive Client `.xlsx` BOQ rate write-back |
-| `xlsx` | Landscape unclipped QS workbook builder, vertically centered row fitter & headless `LibreOffice` formula error auditor |
-| `pdf` | `700+` page streaming `PyMuPDF` triage, schema-bound PDF BOQ table extractor, `300 DPI` Vision cropper & OCR `Decimal` math trap |
-| `docx` | `Track Changes` contract qualification writer, addendum redliner & `RFQ` cover letter generator |
-| `pptx` | Executive Bid Review Board & Commercial Settlement slide deck builder |
-| `company-branding` | Corporate visual identity, headers/footers, color palette & document numbering standardizer |
+## Roles and skills
 
-### 2. Consultant / PQS Suite (`consultant/skills/` — 4 Skills)
-| Skill | Engineering & Commercial Role |
-| :--- | :--- |
-| `consultant-router` | PQS / Cost Consultant workflow router & EITL constitution guardian |
-| `cost-plan-nrm` | RICS `NRM1` Elemental Cost Plan & `Cost / m2 GIFA` benchmark workbook builder |
-| `pte-and-boq-auditor` | Pre-publication BOQ hygiene auditor & sanitizer (catches & strips hidden legacy `IPC` / cost-backup tabs and leaked `PTE` unit rates before tender issue) |
-| `tender-evaluation-report` | Multi-contractor arithmetic checker, FIDIC non-Provisional-Sum conditional discount evaluator & Early-Works Front-Loading / Unbalanced Rate detector |
+Forty-two self-contained skills in seven role packs. Each pack has a router that reads Arabic or English intent and sends the request to the right skill.
 
-### 3. Trade Subcontractor & Supplier Suite (`subcontractor/skills/` — 3 Skills)
-| Skill | Engineering & Commercial Role |
-| :--- | :--- |
-| `subcontractor-router` | Specialist Trade Subcontractor & Supplier quotation workflow router |
-| `scope-and-attendance-auditor` | Main Contractor `RFQ` Attendance Matrix risk auditor (scaffolding, craneage, power/water, testing) & rate-only trap detector |
-| `trade-quotation-builder` | Non-destructive `Supply + Install + Proposed Brand` quotation populator into Main Contractor `RFQ_*.xlsx` workbooks (`Zero-Blank` gate) |
+### Main Contractor · المقاول الرئيسي (`contractor/skills/`, 14)
 
-### 4. Employer / Client Developer Suite (`client/skills/` — 3 Skills)
-| Skill | Engineering & Commercial Role |
-| :--- | :--- |
-| `client-router` | Employer / Developer CapEx & Award Governance workflow router |
-| `capex-feasibility-cashflow` | Development CapEx budget, contingency reserve & penny-reconciled monthly funding drawdown `S-Curve` model |
-| `award-governance-gate` | Board Award Governance Gate checking PQS Tender Evaluation against approved package budget, competition threshold, bond security & FIDIC 14.2 unbalanced-bid safeguards |
+| Skill | What it does |
+|---|---|
+| `contractor-router` | Routes Arabic/English requests across the tendering lifecycle and enforces the Engineer-in-the-Loop rules |
+| `tender-graph` | Probes and ingests Excel, PDF, DXF, IFC, XER, MSP XML and DOCX into SQLite FTS5; diffs addenda; renders `tender-map.html` |
+| `tender-brief` | Completeness gate, DCMA-14 programme check, cited clauses and a weighted Go / No-Go scorecard |
+| `tender-rfi-hunter` | Finds conflicts across BOQ, specs, drawings and programme; writes a consultant RFI log and a separate internal risk log |
+| `qto-takeoff-verifier` | Compares DXF and IFC take-off against the client BOQ (`REMEASURED` vs `LUMP_SUM`) |
+| `boq-packager` | Parses the BOQ hierarchy, plans make-vs-buy, checks 100% quantity conservation and writes price-free RFQs |
+| `bid-leveler` | Extracts returned RFQs, flags tampered units, quantities or descriptions, reads returned quotes in any declared layout, flags every change to the issued RFQ, normalises FX/VAT, plugs missing rates from Engineer-confirmed Facts (the peer rule only where two or more bidders priced the line) and builds `Bid_Comparison.xlsx` |
+| `dry-cost-builder` | First-principles M + L + P + S rate cards, zero-blank gate, Pareto drivers (cut-off only as a stated fact) and `Master_Dry_Cost_Workbook.xlsx` |
+| `commercial-closer` | Preliminaries, cash flow and net financing cost from the programme's cited cash profile (no built-in curve), markup spread and non-destructive client BOQ write-back |
+| `xlsx` | QS workbook builder and formula checker (LibreOffice recalculation, or a static check without it) |
+| `pdf` | Streaming PDF triage, schema-bound BOQ table extraction, 300 DPI crops for vision and OCR arithmetic checks |
+| `docx` | Track-changes qualifications, addendum redlines and RFQ cover letters |
+| `pptx` | Bid review and commercial settlement decks |
+| `company-branding` | Applies a contractor's own name, colours and headers to generated deliverables |
 
-## Verified Benchmarks & Hand-Graded Evals
+### Consultant / PQS · الاستشاري / مساح الكميات (`consultant/skills/`, 6)
 
-CharterQS `v0.0.1` has been verified across **8 real-world public & commercial tenders** (`250+ MB`, `2,524+` PDF & engineering drawing pages, `106`-worksheet Excel BOQs) plus automated & hand-inspected torture suites. Suites marked *fixture* replay large third-party tender packs that are not redistributed; they print setup instructions and skip cleanly when the `CHARTERQS_*` folders are not configured. Every other suite runs on every push in CI on Linux and Windows.
+| Skill | What it does |
+|---|---|
+| `consultant-router` | Routes cost-consultant and PQS requests |
+| `cost-plan-nrm` | Elemental cost plan structured on NRM1 with cost / m² GIFA benchmarks |
+| `pte-and-boq-auditor` | Pre-issue BOQ hygiene: audits hidden tabs, comments and bound rates, and removes only what the Engineer decides (percentage-rate BoQs keep their rates) |
+| `tender-evaluation-report` | Arithmetic audit across bidders, conditional discounts outside provisional sums, front-loading and unbalanced-rate detection |
+| `interim-valuation-certifier` | Interim payment certificate: measured work, variations, materials on site, retention and its limit, advance recovery, less previous certificates, applied-vs-certified register |
+| `variation-and-final-account` | Values variations by the contract's method (BOQ rate, pro-rata, star rate, dayworks), remeasures, adjusts provisional sums and settles the final account |
 
-| Benchmark Suite | Scope & Stress Profile | Score | Key Telemetry |
-| :--- | :--- | :--- | :--- |
-| **`scripts/run_evals_and_benchmarks.py`** | 24-skill spec validation, `18`-case cross-role routing accuracy, pairwise collision gate & `200 GB` streaming scale | **`18 / 18` (`100%`)** | `24/24` skills valid · Max cosine `0.261` · `25k` nodes + `25k` edges in `0.73 s` (`2.40 MB` RAM) |
-| **`evals/hard_real_world_benchmark.py`** *(fixture)* | Static `Zero-Hardcode` AST audit across all 4 role packs + 6 real MENA & South African tenders + French & Turkish alien layouts | **`22 / 22` (`100%`)** | `50k` nodes + `50k` edges in `1.90 s` · Exact `Decimal` reconciliation across SAR, EGP, ZAR, MAD & TRY |
-| **`evals/live_mega_tender_benchmark.py`** *(fixture)* | `145 MB` EBRD Highway (`106` Excel tabs / `97` hidden IPC tabs / `769` pages) + `104 MB` 4-Revision Pumpstation & Hwy Upgrade (`722` pages, PDF-only SOQ, `19` renumbered items) | **`10 / 10` (`100%`)** | `0.50-0.90 ms` FTS5 recall · `0` false renumbering diffs · Exact `EUR 10,458,683.43` non-PS discount match |
-| **`evals/artificial_analysis_extreme_evals.py`** | `1,000`-row IEEE-754 float traps, Arabic-Indic `١٬٢٥٠٫٥٠` & BiDi chaos, RFQ sabotage, dead-code renumbering, CAD variance, FTS5 injection & `>4.5 MB` GZIP/XSS check | **`12 / 12` (`100%`)** | `0` crashes on FTS5 injections (`p95 = 3.01 ms`) · `25k` tail `p50 = 3.54 ms, p95 = 11.34 ms` |
-| **`evals/brutal_adversarial_gauntlet.py`** | `9`-pillar adversarial & extreme-scale suite: multi-line PDF cells & Vision OCR traps, Excel sheet-name collisions & `50k`-row probe, `1,200`-row penny reconciliation (`0.00` drift), strict FX/VAT/atomic-rollback gates, PQS `veryHidden` & comment sanitizer, CAD `$INSUNITS`/bulge/nested blocks, IFC STEP-21 Unicode, P6 `cp1256`/`cp1252` & DCMA-14 cycles, `100k` WAL+FTS5, `1,000`-p PDF & `48 AR + 48 EN` routing | **`35 / 35` (`100%`)** | `100k` nodes+edges in `3.25 s` (`2.35 MB` RAM, `p99 = 33.7 ms`) · `1,000`-p PDF in `0.28 s` · `48/48` AR + `48/48` EN routing (`100%`, OOD `0.058`) |
-| **`evals/world_class_omnibus_gauntlet.py`** *(fixture)* | Primavera `.xer` & MSP `.xml` DCMA-14 traps, multi-geom DXF + IFC `IfcElementQuantity` QTO, PQS 97-sheet sanitizer, EBRD 106-sheet penny-exact Client BOQ write-back (`0` mutated cells, `0.00 EUR` Summary delta) & **4-Party Closed-Loop Simulation** | **`16 / 16` (`100%`)** | `111/111` EBRD rates written (`Summary!D13 & D15 = 0.00 EUR` delta) · All 3 stealth RFQ edits & front-loading caught |
-| **`tests/`** (`pytest`) | End-to-end CLI tests for all 4 role packs, `22` hardening regression suites (PDF/Excel/Commercial/CAD/BIM/P6/PQS/Bilingual), byte-for-byte vendored parity across `40` module copies, `llms-full.txt` parity, and real headless-Chromium XSS / GZIP / RTL / dark-mode checks (`38` core + `1` parametrized browser test [`2` cases]) | **`40 / 40` (`100%`)** | Linux (Python 3.11 & 3.12, LibreOffice + Chromium) + Windows (Python 3.12, static formula fallback) |
+### Subcontractor · مقاول الباطن (`subcontractor/skills/`, 5)
 
-Run all verification suites locally at any time:
+| Skill | What it does |
+|---|---|
+| `subcontractor-router` | Routes trade subcontractor and supplier quotation requests |
+| `scope-and-attendance-auditor` | Reads the main contractor's attendance matrix (Excel or PDF tick-box schedules: scaffold, craneage, power, water, testing) and flags rate-only traps |
+| `trade-quotation-builder` | Fills supply, install and brand into the contractor's `RFQ_*.xlsx` without changing its structure, with declared tax basis, lump-sum, provisional-sum and percentage lines |
+| `subcontract-terms-risk-review` | Cited register of proposed subcontract risk flags (pay-when-paid, set-off, LDs, retention, bonds, flow-down) with full clause text; the Engineer confirms or rejects each flag and each topic with no matching clause |
+| `subcontract-payment-application` | Monthly payment application to the main contractor: measured work, variations, materials, retention and its limit, contra-charges, VAT, due and final dates |
+
+### Client / Employer · المالك / صاحب العمل (`client/skills/`, 5)
+
+| Skill | What it does |
+|---|---|
+| `client-router` | Routes employer and developer requests |
+| `capex-feasibility-cashflow` | CapEx budget, contingency and a monthly funding drawdown from the contractor's programme or forecast (no built-in curve), reconciled to the cent |
+| `award-governance-gate` | Checks the PQS evaluation against approved budget, bidder count, security and FIDIC 14.2 safeguards before award, with thresholds from the procurement policy or the Engineer |
+| `change-control-board` | Routes each change order to the authority that must approve it, tracks contingency drawdown and the contract growth cap, and spots split changes |
+| `drawdown-and-retention-ledger` | Checks the certificate chain, retention limit, certified vs. paid and lender funding draws |
+
+### Claims & Disputes · المطالبات والنزاعات (`claims/skills/`, 4)
+
+| Skill | What it does |
+|---|---|
+| `claims-router` | Routes claims, delay and quantum requests |
+| `delay-analysis-tia` | Time impact analysis or contemporaneous windows analysis on Primavera P6 programmes, with a CPM engine checked against the dates P6 itself stored. Progress settings, data date, calendars and the critical-float threshold come from the file or the Engineer, never a default |
+| `delay-quantum` | Prolongation cost, head-office overhead (Eichleay, Hudson, Emden and others) and measured-mile disruption |
+| `notice-time-bar-tracker` | Notice deadlines and time bars (for example FIDIC 20.2) and the claim compliance timeline |
+
+### Supplier / Manufacturer · المورد / المصنّع (`supplier/skills/`, 4)
+
+| Skill | What it does |
+|---|---|
+| `supplier-router` | Routes supplier, manufacturer and distributor requests (Arabic / English) |
+| `supplier-quote-builder` | Prices the buyer's RFQ schedule from the supplier price list with definitional unit conversions only; incoterms, lead time, validity, payment, tax and surcharges are cited facts |
+| `price-escalation-calculator` | Index-linked contract price adjustment (FIDIC 13.8, MDB and public-authority rise-and-fall formulas) with cited coefficients and base / current indices |
+| `delivery-schedule-from-programme` | Order-by and required-on-site dates worked back from a P6 / MS Project programme and cited lead times; matching activities are offered as options, never picked |
+
+### Lender / Funder · الجهة الممولة (`lender/skills/`, 4)
+
+| Skill | What it does |
+|---|---|
+| `lender-router` | Routes requests from a lender's technical advisor, independent engineer or monitoring surveyor |
+| `drawdown-verification` | Reconciles a drawdown request line by line against certified payment certificates, retention, advance and amounts already funded |
+| `cost-to-complete-and-contingency-adequacy` | Budget vs committed vs certified vs forecast per cost line, re-adding every printed subtotal, with contingency adequacy against cited risks |
+| `programme-slippage-monitor` | Key-date and float slippage between two programme updates or two monitoring reports, with citations |
+
+## Verification
+
+Every row below is a command you can run. The numbers are from a local run of this revision (Linux, Python 3.13, headless Chromium for the browser tests).
+
+| Command | What it checks | Result |
+|---|---|---|
+| `python scripts/validate_repo.py` | Manifests and version sync, skill frontmatter, referenced files, no symlinks | 0 errors |
+| `pytest -q` | End-to-end CLI tests for all seven packs, strict-EITL fact-gate and detection regressions, real-corpus regressions, real-browser hub tests (XSS, GZIP, RTL, dark mode) | 454 passed |
+| `python scripts/run_evals_and_benchmarks.py` | 42 skill specs, 49 cross-role Arabic/English routing cases, routing collision gate | 42/42 valid · 49/49 routed |
+| `python scripts/build_llms_full.py --check` | `llms-full.txt` is rebuilt from `CLAUDE.md`, `llms.txt` and every `SKILL.md` | no drift |
+| `python evals/artificial_analysis_extreme_evals.py` | Float traps, Arabic-Indic digits and bidi, RFQ sabotage, FTS5 injection, GZIP/XSS | 12/12 |
+| `python evals/brutal_adversarial_gauntlet.py` | 35 adversarial and scale cases across PDF, Excel, commercial, CAD, IFC, P6, WAL/FTS5 and bilingual routing | 35/35 |
+| `python brand/scripts/check_palette.py` | WCAG 2.2 contrast for 150 colour pairs and colour-vision-deficiency separation | 150/150 · status ok |
+
+Three further suites (`evals/hard_real_world_benchmark.py`, `evals/live_mega_tender_benchmark.py`, `evals/world_class_omnibus_gauntlet.py`) replay large third-party tender packs that can't be redistributed. They skip cleanly unless you point the `CHARTERQS_*` variables at your own copies, so CI does not run them and this README reports no score for them.
+
 ```bash
-pip install -e ".[dev,browser]"          # browser extra is optional
-python -m playwright install chromium     # optional: enables the real-browser hub tests
-python scripts/sync_skills.py --verify
-python scripts/validate_repo.py
-pytest -q
+pip install -e ".[dev,browser]"
+python -m playwright install chromium   # optional: enables the browser tests
+python scripts/validate_repo.py && pytest -q
 python scripts/run_evals_and_benchmarks.py
 python evals/artificial_analysis_extreme_evals.py
 python evals/brutal_adversarial_gauntlet.py
-
-# Optional fixture suites (point these at your downloaded tender packs):
-export CHARTERQS_MENA_FIXTURES=/path/to/mena_boqs
-export CHARTERQS_ONLINE_TENDERS=/path/to/online_tenders
-export CHARTERQS_LIVE_MEGA_DIR=/path/to/live_mega_tenders
-python evals/hard_real_world_benchmark.py
-python evals/live_mega_tender_benchmark.py
-python evals/world_class_omnibus_gauntlet.py
 ```
-LibreOffice is optional: it is found on `PATH`, in the standard Windows/macOS install folders, or via `CHARTERQS_SOFFICE`. Without it, workbooks get a static formula check instead of a full recalculation.
 
-## Roadmap
+### Real-project evaluation
 
-- [x] `contractor/` — Main Contractor Tendering, QTO, Dry Cost & Commercial Closure Suite (`14` skills)
-- [x] `consultant/` — PQS / Cost Consultant Suite: NRM1 Cost Plans, Pre-Tender BOQ Hygiene Sanitizer & Tender Evaluation (`4` skills)
-- [x] `subcontractor/` — Specialist Trade Subcontractor Attendance Audit & Non-Destructive RFQ Quotation Suite (`3` skills)
-- [x] `client/` — Employer / Developer CapEx Drawdown S-Curve & Board Award Governance Suite (`3` skills)
+The scripted suites above use synthetic data. On top of them, agents acting as senior quantity surveyors run the skills on **real, published tender documents** and grade every figure against an oracle outside CharterQS: totals printed in the document, LibreOffice recalculation, IfcOpenShell, MPXJ or an independent recomputation. Difficulty ratchets from T1 (one clean file) to T5 (faults planted by a different agent) and up whenever a tier reaches 100%. Raw third-party files are never committed; each case records its source URL and SHA-256.
 
-## License
+See [`evals/agentic/PROTOCOL.md`](./evals/agentic/PROTOCOL.md), the [scoreboard](./evals/agentic/scoreboard.json) and the round logs in [`evals/agentic/rounds/`](./evals/agentic/rounds/). Round 1 found and fixed defects that every scripted suite had passed. Round 2 enforced the strict Engineer-in-the-loop rule in every engine. A blind red-team set of 40 sealed cases (56 injected faults, 30 traps where the only correct behaviour is to stop and ask) is graded by an independent grader against a sealed key; results per round are in the scoreboard, and a harder sealed T6 set (44 cases, 7 parties) follows once T5 reaches 100%.
+
+LibreOffice is optional. CharterQS finds it on `PATH`, in the standard Windows/macOS folders, or through `CHARTERQS_SOFFICE`. Without it, workbooks get a static formula check and their formula verification reports `NOT_VERIFIED`, never `ok`.
+
+## بالعربي
+
+<div dir="rtl">
+
+**تشارتر كيو إس** مجموعة مهارات متاحة المصدر لوكلاء الذكاء الاصطناعي في حساب الكميات والمناقصات، بالعربي والإنجليزي. بتغطي سبع أطراف: **المقاول الرئيسي (14)**، **الاستشاري / مساح الكميات (6)**، **مقاول الباطن (5)**، **المالك / صاحب العمل (5)**، **المطالبات والنزاعات (4)**، **المورد / المصنّع (4)**، و**الجهة الممولة (4)**.
+
+- **موثّق:** كل رقم معاه مصدره `[الملف - الصفحة/الشيت/الصف]` أو تأكيد صريح من المهندس.
+- **محسوب:** حساب المقايسة والتدفق النقدي وتكلفة التمويل والضخ العكسي في مقايسة العميل بيتعمل بسكربتات بايثون بدقة `Decimal`، مش بالكلام.
+- **معتمد:** القرار التجاري للمهندس: سؤال واحد في المرة بخيارات أ / ب / ج، ومن غير أي افتراض لنسبة هالك أو إنتاجية أو هامش ربح أو تكلفة تمويل.
+- **من غير قوالب جامدة:** بيشتغل على أي مقايسة أو كراسة شروط أو برنامج زمني: إكسيل متعدد الشيتات، مقايسات جوه PDF بس، Primavera P6 و MS Project، لوحات CAD ونماذج BIM.
+- **مركز المناقصة `tender-map.html`:** ملف واحد بيشتغل من غير إنترنت، بيتابع الملاحق والإصدارات (`REV-00` ← `REV-01`)، ويدعم العربي من اليمين للشمال والوضع الداكن.
+
+**البداية السريعة:** ارفع ملفات المناقصة في شات جديد والصق:
+
+```text
+استخدم مستودع المهارات ده لتحليل العطاء خطوة بخطوة بنظام سؤال واحد في المرة بدون أي افتراضات:
+https://github.com/kareem-sf/charter-qs
+```
+
+</div>
+
+## Identity
+
+The mark is a datum target: a quartered level symbol sitting on a datum line that doubles as the tail of a Q. The palette is Datum Ink, Drawing Paper and one Survey Brass accent, and the type is IBM Plex Sans and IBM Plex Sans Arabic. Guidelines, tokens and checks are in [`brand/`](./brand/BRAND.md). Office deliverable rules are in [`brand/OUTPUTS.md`](./brand/OUTPUTS.md).
+
+## Licence
 
 CharterQS is **source-available** under the [PolyForm Noncommercial License 1.0.0](./LICENSE).
 
 - **Free** for individual engineers and students for personal study, learning, research and non-commercial projects, and for charities, educational institutions and government bodies.
-- **Companies need a paid commercial license.** Any use by or for a company, firm or other for-profit organization, including an employee using it for their employer's work, requires a commercial license. Contact [kareemsafwat.com](https://kareemsafwat.com).
-- Version `0.0.1` was published under the MIT License and stays under it; these terms apply to later versions.
+- **Companies need a paid commercial licence.** Any use by or for a company, firm or other for-profit organisation needs one, including an employee using it for their employer's work. Contact [kareemsafwat.com](https://kareemsafwat.com).
+- Version `0.0.1` was published under the MIT License and stays under it. These terms apply to later versions.
 
-### الترخيص
+<div dir="rtl">
 
-CharterQS متاح بترخيص [PolyForm Noncommercial 1.0.0](./LICENSE):
+**الترخيص:** مجاني للمهندسين والطلاب للاستخدام الشخصي والتعلم والبحث والمشاريع غير التجارية، وللجهات الخيرية والتعليمية والحكومية. **الشركات لازم تشتري ترخيص تجاري**: أي استخدام من شركة أو لصالحها محتاج ترخيص مدفوع، حتى لو كان موظف بيستخدمه في شغل الشركة. للتواصل: [kareemsafwat.com](https://kareemsafwat.com). الإصدار `0.0.1` اتنشر بترخيص MIT وهيفضل كده.
 
-- **مجاني** للمهندسين والطلاب للاستخدام الشخصي والتعلم والبحث والمشاريع غير التجارية، وللجهات الخيرية والتعليمية والحكومية.
-- **الشركات لازم تشتري ترخيص تجاري.** أي استخدام من شركة أو لصالحها، حتى لو موظف بيستخدمه في شغل الشركة، محتاج ترخيص مدفوع. للتواصل: [kareemsafwat.com](https://kareemsafwat.com).
-- الإصدار `0.0.1` اتنشر بترخيص MIT وهيفضل كده، والشروط دي على الإصدارات اللي بعده.
+</div>
+
+---
+
+<sub>CharterQS is not affiliated with, endorsed by or accredited by RICS, CIOB, CIArb, ICE, FIDIC or any other professional or standards body. Names of standards and methods (NRM1, FIDIC, DCMA 14-point) describe what the software reads; they are not endorsements. CharterQS checks the arithmetic; a qualified professional remains responsible for every figure issued.</sub>
+<br>
+<sub dir="rtl">تشارتر كيو إس مش تابع ولا معتمد من RICS أو CIOB أو CIArb أو ICE أو FIDIC أو أي جهة مهنية أو جهة معايير.</sub>

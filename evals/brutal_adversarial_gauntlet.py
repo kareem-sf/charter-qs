@@ -48,6 +48,7 @@ sys.path.insert(0, str(REPO_ROOT / "_shared"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from qs_excel_engine import (  # noqa: E402
+    find_soffice,
     parse_boq_with_schema,
     probe_workbook_structure,
     to_decimal,
@@ -62,6 +63,9 @@ from qs_graph_db import (  # noqa: E402
     probe_ifc_structure,
     stream_parse_ifc,
 )
+# Without LibreOffice nothing is recalculated, so the only honest status is NOT_VERIFIED (never "ok").
+RECALC_STATUS = "ok" if find_soffice() else "NOT_VERIFIED"
+
 from qs_pdf_vision import (  # noqa: E402
     PDFBOQParseResult,
     parse_pdf_boq_with_schema,
@@ -70,6 +74,7 @@ from qs_pdf_vision import (  # noqa: E402
     verify_vision_quote_math,
 )
 from qs_schedule_engine import (  # noqa: E402
+    assess_schedule_quality,
     parse_msp_xml_file,
     parse_xer_file,
 )
@@ -473,28 +478,30 @@ def run_pillar_2_excel_engine(runner: GauntletRunner, tmp: Path) -> None:
 
     # P2.04: to_decimal Currency / TrailingMinus / Percent / Scientific / Prose Rejection
     t0 = time.perf_counter()
-    accepted = {
-        "$1,250.50": Decimal("1250.50"),
-        "€3.450,25": Decimal("3450.25"),
-        "£999.99": Decimal("999.99"),
-        "US$ 4,200.00": Decimal("4200.00"),
-        "SAR 45,000.00": Decimal("45000.00"),
-        "12,500.75 EGP": Decimal("12500.75"),
-        "AED 8,750.50": Decimal("8750.50"),
-        "KWD 1,234.567": Decimal("1234.567"),
-        "ر.س 980.25": Decimal("980.25"),
-        "ج.م 15,000": Decimal("15000"),
-        "(1,250.50)": Decimal("-1250.50"),
-        "($2,500.00)": Decimal("-2500.00"),
-        "(SAR 3,000.00)": Decimal("-3000.00"),
-        "1250.50-": Decimal("-1250.50"),
-        "SAR 1,250.50-": Decimal("-1250.50"),
-        "1,250.50- EGP": Decimal("-1250.50"),
-        "15%": Decimal("15"),
-        "12.5%": Decimal("12.5"),
-        "1.5e6": Decimal("1500000"),
-        "-2.5E-2": Decimal("-0.025"),
-    }
+    # Each accepted case carries the currency token(s) and decimal mark the Agent read from that document (the
+    # engine keeps no built-in currency list). The same text with the token undeclared must be refused.
+    accepted = [
+        ("$1,250.50", ["$"], "auto", Decimal("1250.50")),
+        ("€3.450,25", ["€"], "auto", Decimal("3450.25")),
+        ("£999.99", ["£"], "auto", Decimal("999.99")),
+        ("US$ 4,200.00", ["US$"], "auto", Decimal("4200.00")),
+        ("SAR 45,000.00", ["SAR"], "auto", Decimal("45000.00")),
+        ("12,500.75 EGP", ["EGP"], "auto", Decimal("12500.75")),
+        ("AED 8,750.50", ["AED"], "auto", Decimal("8750.50")),
+        ("KWD 1,234.567", ["KWD"], "auto", Decimal("1234.567")),
+        ("ر.س 980.25", ["ر.س"], "auto", Decimal("980.25")),
+        ("ج.م 15,000", ["ج.م"], "false", Decimal("15000")),
+        ("(1,250.50)", [], "auto", Decimal("-1250.50")),
+        ("($2,500.00)", ["$"], "auto", Decimal("-2500.00")),
+        ("(SAR 3,000.00)", ["SAR"], "auto", Decimal("-3000.00")),
+        ("1250.50-", [], "auto", Decimal("-1250.50")),
+        ("SAR 1,250.50-", ["SAR"], "auto", Decimal("-1250.50")),
+        ("1,250.50- EGP", ["EGP"], "auto", Decimal("-1250.50")),
+        ("15%", [], "auto", Decimal("15")),
+        ("12.5%", [], "auto", Decimal("12.5")),
+        ("1.5e6", [], "auto", Decimal("1500000")),
+        ("-2.5E-2", [], "auto", Decimal("-0.025")),
+    ]
     rejected = [
         "Pour Mémoire",
         "100m2",
@@ -512,8 +519,18 @@ def run_pillar_2_excel_engine(runner: GauntletRunner, tmp: Path) -> None:
         "N/A",
         "TBD",
     ]
-    bad_acc = {k: str(to_decimal(k)) for k, v in accepted.items() if to_decimal(k) != v}
-    bad_rej = {k: str(to_decimal(k)) for k in rejected if to_decimal(k) is not None}
+    bad_acc = {}
+    for raw, toks, mode, want in accepted:
+        got = to_decimal(raw, decimal_comma_mode=mode, currency_tokens=toks)
+        if got != want:
+            bad_acc[raw] = str(got)
+        elif toks and to_decimal(raw, decimal_comma_mode=mode) is not None:
+            bad_acc[raw] = "undeclared token was stripped"
+    bad_rej = {
+        k: str(to_decimal(k, decimal_comma_mode="auto", currency_tokens=["SAR", "$"]))
+        for k in rejected
+        if to_decimal(k, decimal_comma_mode="auto", currency_tokens=["SAR", "$"]) is not None
+    }
     runner.record(
         pillar,
         "P2.04",
@@ -607,6 +624,61 @@ def run_pillar_2_excel_engine(runner: GauntletRunner, tmp: Path) -> None:
 # Pillar 3: Commercial Closer Penny-Exact Reconciliation & Edge Cases
 # ---------------------------------------------------------------------------
 
+def _src(value, locator="Appendix to Tender"):
+    """A document-cited Fact (the closer accepts nothing else)."""
+    return {"value": value, "source": {"type": "document", "file": "Tender.pdf", "locator": locator}}
+
+
+def _closer_facts(duration: int, profile: list[str], *, ohp: str, risk: str, adv: str, ret: str, lag: int,
+                  coc: str, prelims: list[dict], items: list[dict]) -> dict:
+    terms = {
+        "progress_profile_pct": _src(profile, "Programme cash-flow forecast"),
+        "cost_payment_lag_months": _src(0, "Engineer: costs paid in the month incurred"),
+        "advance_payment_pct": _src(adv, "Clause 14.2"),
+        "retention_pct": _src(ret, "Clause 14.3(c)"),
+        "payment_lag_months": _src(lag, "Clause 14.7"),
+        "annual_cost_of_capital_pct": _src(coc, "Engineer: finance cost"),
+        "interest_method": _src("nominal_annual_div_12_simple", "Engineer: finance cost"),
+    }
+    if prelims:
+        terms["preliminaries_outflow_profile"] = _src("uniform_over_duration", "Engineer")
+    if Decimal(risk) > 0:
+        terms["risk_contingency_in_cost_outflow"] = _src(True, "Engineer")
+    if Decimal(adv) > 0:
+        terms.update({
+            "advance_payment_base": _src("tender_sum_incl_ps", "Clause 14.2"),
+            "advance_payment_month": _src(0, "Clause 14.2"),
+            "advance_recovery_pct_of_certificate": _src("25", "Clause 14.2"),
+            "advance_recovery_starts_after_certified_pct": _src("10", "Clause 14.2"),
+        })
+    if Decimal(ret) > 0:
+        terms.update({
+            "retention_limit_pct_of_tender_sum": _src("no_limit", "Clause 14.3(c)"),
+            "retention_release_schedule": _src([{"months_after_completion": 0, "pct_of_retention": "50"},
+                                                {"months_after_completion": duration, "pct_of_retention": "50"}],
+                                               "Clause 14.9"),
+        })
+    cfg = {
+        "duration_months": _src(duration, "Clause 8.2"),
+        "ohp_markup_pct": _src(ohp, "Engineer"),
+        "risk_contingency_pct": _src(risk, "Engineer"),
+        "markup_spread_method": _src("uniform", "Engineer"),
+        "cashflow_terms": terms,
+        "preliminaries": _src(prelims, "Preliminaries build-up"),
+        "dry_cost_items": _src(items, "Master_Dry_Cost_Workbook.xlsx Dry_Cost"),
+        "rate_rounding_decimals": _src(2, "Form of Tender"),
+        "rate_rounding_mode": _src("ROUND_HALF_UP", "Form of Tender"),
+        "amount_rounding_mode": _src("ROUND_HALF_UP", "Bill =ROUND(D*E,2)"),
+        "amount_rounding_decimals": _src(2, "Bill =ROUND(D*E,2)"),
+        "rounding_drift_policy": _src("absorb_by_rate_adjustment", "Engineer"),
+    }
+    if Decimal(ohp) > 0:
+        cfg["ohp_base"] = _src("cost_incl_financing", "Engineer")
+    if Decimal(risk) > 0:
+        cfg["risk_base"] = _src("dry_plus_preliminaries", "Engineer")
+    return cfg
+
+
 def run_pillar_3_commercial_closer(runner: GauntletRunner, tmp: Path) -> None:
     pillar = "P3_Commercial_Closer_Penny_Reconciliation"
     closer = "contractor/skills/commercial-closer/scripts/close_tender_and_writeback.py"
@@ -627,27 +699,19 @@ def run_pillar_3_commercial_closer(runner: GauntletRunner, tmp: Path) -> None:
         }
         for i in range(1, 1201)
     ]
-    cfg = {
-        "project_name": "Gauntlet 1200 Fractional",
-        "duration_months": 12,
-        "ohp_markup_pct": "11.25",
-        "risk_contingency_pct": "3.5",
-        "cashflow_terms": {
-            "advance_payment_pct": "10",
-            "retention_pct": "5",
-            "payment_lag_months": 2,
-            "annual_cost_of_capital_pct": "9.5",
-        },
-        "preliminaries": [{"code": "P-01", "description": "Site Staff", "unit": "mth", "quantity": "12", "unit_rate": "8500"}],
-        "dry_cost_items": items,
-    }
+    cfg = _closer_facts(
+        12, ["4", "6", "8", "9", "10", "11", "11", "10", "9", "8", "8", "6"], ohp="11.25", risk="3.5", adv="10",
+        ret="5", lag=2, coc="9.5",
+        prelims=[{"code": "P-01", "description": "Site Staff", "unit": "mth", "quantity": "12", "unit_rate": "8500"}],
+        items=items,
+    )
     p1 = _cli(closer, ["--config-json", str(_write_json(tmp / "p3_1200.json", cfg)), "--out-settlement", str(tmp / "p3_1200.xlsx")])
     r1 = json.loads(p1.stdout) if p1.returncode == 0 else {}
     ok_1 = (
         p1.returncode == 0
         and Decimal(r1["rounding_variance"]) == Decimal("0.00")
         and r1["rounded_measured_selling_sum"] == r1["target_measured_selling_sum"]
-        and r1["settlement_formula_verification"]["status"] == "ok"
+        and r1["settlement_formula_verification"]["status"] == RECALC_STATUS
     )
     runner.record(
         pillar,
@@ -661,31 +725,20 @@ def run_pillar_3_commercial_closer(runner: GauntletRunner, tmp: Path) -> None:
 
     # P3.02: Zero-markup + payment_lag_months > duration_months edge case
     t0 = time.perf_counter()
-    cfg_lag = {
-        "project_name": "Zero Markup Payment Lag > Duration",
-        "duration_months": 3,
-        "ohp_markup_pct": "0",
-        "risk_contingency_pct": "0",
-        "cashflow_terms": {
-            "advance_payment_pct": "0",
-            "retention_pct": "10",
-            "payment_lag_months": 6,
-            "annual_cost_of_capital_pct": "12",
-        },
-        "preliminaries": [],
-        "dry_cost_items": [
-            {"master_boq_id": "L1", "item_code": "01", "description": "Concrete", "discipline": "Civil", "unit": "m3", "quantity": "10", "dry_unit_rate": "250.00"},
-            {"master_boq_id": "L2", "item_code": "02", "description": "Rebar", "discipline": "Civil", "unit": "t", "quantity": "7", "dry_unit_rate": "3100.00"},
-            {"master_boq_id": "L3", "item_code": "03", "description": "Mobilization", "discipline": "Civil", "unit": "LS", "quantity": "1", "dry_unit_rate": "1500.00"},
-        ],
-    }
+    lag_items = [
+        {"master_boq_id": "L1", "item_code": "01", "description": "Concrete", "discipline": "Civil", "unit": "m3", "quantity": "10", "dry_unit_rate": "250.00", "row_kind": "MEASURED_ITEM"},
+        {"master_boq_id": "L2", "item_code": "02", "description": "Rebar", "discipline": "Civil", "unit": "t", "quantity": "7", "dry_unit_rate": "3100.00", "row_kind": "MEASURED_ITEM"},
+        {"master_boq_id": "L3", "item_code": "03", "description": "Mobilization", "discipline": "Civil", "unit": "LS", "quantity": "1", "dry_unit_rate": "1500.00", "row_kind": "MEASURED_ITEM"},
+    ]
+    cfg_lag = _closer_facts(3, ["30", "40", "30"], ohp="0", risk="0", adv="0", ret="10", lag=6, coc="12",
+                            prelims=[], items=lag_items)
     p2 = _cli(closer, ["--config-json", str(_write_json(tmp / "p3_lag.json", cfg_lag)), "--out-settlement", str(tmp / "p3_lag.xlsx")])
     r2 = json.loads(p2.stdout) if p2.returncode == 0 else {}
     ok_2 = (
         p2.returncode == 0
         and Decimal(r2["rounding_variance"]) == Decimal("0.00")
         and Decimal(r2["net_financing_cost"]) > Decimal("0.00")
-        and r2["settlement_formula_verification"]["status"] == "ok"
+        and r2["settlement_formula_verification"]["status"] == RECALC_STATUS
     )
     runner.record(
         pillar,
@@ -724,16 +777,12 @@ def run_pillar_3_commercial_closer(runner: GauntletRunner, tmp: Path) -> None:
     }
     rep_c = parse_boq_with_schema(cboq, sc)
     mids = [r.master_boq_id for r in rep_c.rows if r.row_kind == "MEASURED_ITEM"]
-    cfg_wb = {
-        **cfg_lag,
-        "ohp_markup_pct": "8.75",
-        "risk_contingency_pct": "2.5",
-        "dry_cost_items": [
-            {"master_boq_id": mids[0], "item_code": "01", "description": "Concrete slab", "discipline": "Civil", "unit": "m3", "quantity": "10", "dry_unit_rate": "312.33"},
-            {"master_boq_id": mids[1], "item_code": "02", "description": "Steel frame", "discipline": "Civil", "unit": "t", "quantity": "7", "dry_unit_rate": "2841.17"},
-            {"master_boq_id": mids[2], "item_code": "03", "description": "Site setup", "discipline": "Civil", "unit": "LS", "quantity": "1", "dry_unit_rate": "4500.00"},
-        ],
-    }
+    cfg_wb = _closer_facts(3, ["30", "40", "30"], ohp="8.75", risk="2.5", adv="0", ret="10", lag=6, coc="12",
+                           prelims=[], items=[
+        {"master_boq_id": mids[0], "item_code": "01", "description": "Concrete slab", "discipline": "Civil", "unit": "m3", "quantity": "10", "dry_unit_rate": "312.33", "row_kind": "MEASURED_ITEM"},
+        {"master_boq_id": mids[1], "item_code": "02", "description": "Steel frame", "discipline": "Civil", "unit": "t", "quantity": "7", "dry_unit_rate": "2841.17", "row_kind": "MEASURED_ITEM"},
+        {"master_boq_id": mids[2], "item_code": "03", "description": "Site setup", "discipline": "Civil", "unit": "LS", "quantity": "1", "dry_unit_rate": "4500.00", "row_kind": "MEASURED_ITEM"},
+    ])
     p3 = _cli(
         closer,
         [
@@ -767,6 +816,31 @@ def run_pillar_3_commercial_closer(runner: GauntletRunner, tmp: Path) -> None:
 # Pillar 4: Bid Leveler Strict Zero-Assumption Gates
 # ---------------------------------------------------------------------------
 
+def _lv_facts(bidder: dict) -> dict:
+    """Wrap a bidder's commercial basis as Facts cited from its own quotation (values kept as given, even invalid)."""
+    out = {"name": bidder["name"], "quoted_items": bidder["quoted_items"],
+           "confirmed_exclusions_loading": _src("0", "Engineer: no excluded scope"),
+           "confirmed_financing_loading": _src("0", "Engineer: terms as tender"),
+           "quote_units_match_boq": _src(True, f"{bidder['name']} quote, unit column")}
+    for k in ("currency", "fx_to_base", "prices_include_vat", "vat_rate_pct"):
+        if k in bidder:
+            out[k] = _src(bidder[k], f"{bidder['name']} quote, cover page")
+    return out
+
+
+def _lv_cfg(pkg: str, items: list, bidders: list, strategy: str = "MAX_PEER", **extra) -> dict:
+    return {"package_code": pkg, "base_currency": _src("SAR", "Form of Tender"),
+            "plug_rate_strategy": _src(strategy, "Engineer"), "boq_items": items,
+            "bidders": [_lv_facts(b) for b in bidders], **extra}
+
+
+def _ask(proc: subprocess.CompletedProcess) -> str | None:
+    try:
+        return json.loads(proc.stdout)["ask_now"]["field"] if proc.returncode == 3 else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def run_pillar_4_bid_leveler(runner: GauntletRunner, tmp: Path) -> None:
     pillar = "P4_Bid_Leveler_Zero_Assumption_Gates"
     leveler = "contractor/skills/bid-leveler/scripts/audit_and_level_bids.py"
@@ -779,22 +853,22 @@ def run_pillar_4_bid_leveler(runner: GauntletRunner, tmp: Path) -> None:
     t0 = time.perf_counter()
     fx_cases = [
         ("missing_non_base", {"name": "EU", "currency": "EUR", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "100"}, {"master_boq_id": "X2", "raw_rate": "50"}]}),
-        ("explicit_null", {"name": "NL", "currency": "SAR", "fx_to_base": None, "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "100"}, {"master_boq_id": "X2", "raw_rate": "50"}]}),
+        ("explicit_null", {"name": "NL", "currency": "USD", "fx_to_base": None, "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "100"}, {"master_boq_id": "X2", "raw_rate": "50"}]}),
         ("zero_fx", {"name": "ZR", "currency": "USD", "fx_to_base": "0", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "100"}, {"master_boq_id": "X2", "raw_rate": "50"}]}),
         ("neg_fx", {"name": "NG", "currency": "USD", "fx_to_base": "-3.75", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "100"}, {"master_boq_id": "X2", "raw_rate": "50"}]}),
     ]
     rcs = {}
     for tag, bidder in fx_cases:
-        cfg = {"package_code": "WP-FX", "base_currency": "SAR", "plug_rate_strategy": "MAX_PEER", "boq_items": items, "bidders": [bidder]}
+        cfg = _lv_cfg("WP-FX", items, [bidder])
         p = _cli(leveler, ["--input-json", str(_write_json(tmp / f"p4_fx_{tag}.json", cfg)), "--out", str(tmp / f"p4_fx_{tag}.xlsx")])
-        rcs[tag] = p.returncode
+        rcs[tag] = _ask(p)
     runner.record(
         pillar,
         "P4.01",
-        "Bid Leveler rejects missing/null/zero/negative FX on non-base currency (exit 3)",
-        all(rc == 3 for rc in rcs.values()),
+        "Bid Leveler rejects missing/null/zero/negative FX on non-base currency (exit 3, one question naming that FX)",
+        all(f is not None and f.endswith("].fx_to_base") for f in rcs.values()),
         rcs,
-        {k: 3 for k in rcs},
+        {k: "bidders[<name>].fx_to_base" for k in rcs},
         (time.perf_counter() - t0) * 1000,
     )
 
@@ -808,35 +882,29 @@ def run_pillar_4_bid_leveler(runner: GauntletRunner, tmp: Path) -> None:
     ]
     vrcs = {}
     for tag, bidder in vat_cases:
-        cfg = {"package_code": "WP-VAT", "base_currency": "SAR", "plug_rate_strategy": "MAX_PEER", "boq_items": items, "bidders": [bidder]}
+        cfg = _lv_cfg("WP-VAT", items, [bidder])
         p = _cli(leveler, ["--input-json", str(_write_json(tmp / f"p4_{tag}.json", cfg)), "--out", str(tmp / f"p4_{tag}.xlsx")])
-        vrcs[tag] = p.returncode
+        vrcs[tag] = _ask(p)
     runner.record(
         pillar,
         "P4.02",
-        "Bid Leveler rejects missing/null/invalid vat_rate_pct when prices_include_vat=True (exit 3)",
-        all(rc == 3 for rc in vrcs.values()),
+        "Bid Leveler rejects missing/null/invalid vat_rate_pct when prices_include_vat=True (exit 3, one question)",
+        all(f is not None and f.endswith("].vat_rate_pct") for f in vrcs.values()),
         vrcs,
-        {k: 3 for k in vrcs},
+        {k: "bidders[<name>].vat_rate_pct" for k in vrcs},
         (time.perf_counter() - t0) * 1000,
     )
 
     # P4.03: Confirmed 0 / "0" rate accepted without plugging
     t0 = time.perf_counter()
-    cfg_zero = {
-        "package_code": "WP-ZERO",
-        "base_currency": "SAR",
-        "plug_rate_strategy": "MAX_PEER",
-        "boq_items": items,
-        "bidders": [
-            {"name": "ZeroValid", "currency": "SAR", "fx_to_base": "1", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "500"}, {"master_boq_id": "X2", "raw_rate": 0}]},
-            {"name": "PeerHigh", "currency": "SAR", "fx_to_base": "1", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "550"}, {"master_boq_id": "X2", "raw_rate": "2000"}]},
-        ],
-    }
+    cfg_zero = _lv_cfg("WP-ZERO", items, [
+        {"name": "ZeroValid", "currency": "SAR", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "500"}, {"master_boq_id": "X2", "raw_rate": 0}]},
+        {"name": "PeerHigh", "currency": "SAR", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "550"}, {"master_boq_id": "X2", "raw_rate": "2000"}]},
+    ])
     pz = _cli(leveler, ["--input-json", str(_write_json(tmp / "p4_zero.json", cfg_zero)), "--out", str(tmp / "p4_zero.xlsx")])
     rz = json.loads(pz.stdout) if pz.returncode == 0 else {}
     zv = next((b for b in rz.get("leveled_ranking", []) if b["bidder"] == "ZeroValid"), {})
-    ok_3 = pz.returncode == 0 and rz.get("plugged_items_log") == [] and Decimal(zv.get("base_with_plugs", "-1")) == Decimal("5000.00")
+    ok_3 = pz.returncode == 0 and rz.get("plugged_items_log") == [] and Decimal(zv.get("base_with_plugs", "-1")) == Decimal("5000")
     runner.record(
         pillar,
         "P4.03",
@@ -850,24 +918,19 @@ def run_pillar_4_bid_leveler(runner: GauntletRunner, tmp: Path) -> None:
     # P4.04: Invalid / negative / null custom_plug_rates -> exit 3
     t0 = time.perf_counter()
     prcs = {}
-    for tag, bad_val in [("negative", "-10"), ("null", None), ("text", "TBA")]:
-        cfg = {
-            "package_code": "WP-CP",
-            "base_currency": "SAR",
-            "plug_rate_strategy": "CUSTOM",
-            "custom_plug_rates": {"X2": bad_val},
-            "boq_items": items,
-            "bidders": [{"name": "A", "currency": "SAR", "fx_to_base": "1", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "100"}]}],
-        }
+    for tag, bad_val in [("negative", "-10"), ("null", None), ("text", "TBA"), ("bare", "25")]:
+        plug = bad_val if tag == "bare" else _src(bad_val, "Engineer plug rate")
+        cfg = _lv_cfg("WP-CP", items, [{"name": "A", "currency": "SAR", "prices_include_vat": False, "quoted_items": [{"master_boq_id": "X1", "raw_rate": "100"}]}],
+                      "CUSTOM", custom_plug_rates={"X2": plug})
         p = _cli(leveler, ["--input-json", str(_write_json(tmp / f"p4_cp_{tag}.json", cfg)), "--out", str(tmp / f"p4_cp_{tag}.xlsx")])
-        prcs[tag] = p.returncode
+        prcs[tag] = _ask(p)
     runner.record(
         pillar,
         "P4.04",
-        "Bid Leveler rejects negative/null/non-numeric custom_plug_rates (exit 3)",
-        all(rc == 3 for rc in prcs.values()),
+        "Bid Leveler rejects negative/null/non-numeric/unsourced custom_plug_rates (exit 3, one question)",
+        all(f == "custom_plug_rates.X2" for f in prcs.values()),
         prcs,
-        {k: 3 for k in prcs},
+        {k: "custom_plug_rates.X2" for k in prcs},
         (time.perf_counter() - t0) * 1000,
     )
 
@@ -905,19 +968,19 @@ def run_pillar_5_boq_packager(runner: GauntletRunner, tmp: Path) -> None:
     rep = parse_boq_with_schema(boq_path, sc)
     id1, id2 = [r.master_boq_id for r in rep.rows if r.row_kind == "MEASURED_ITEM"]
     sc_path = _write_json(tmp / "p5_sc.json", sc)
-    att = {"Temporary power": "By Main Contractor"}
+    att = {"value": {"Temporary power": "By Main Contractor"}, "source": {"type": "engineer", "question": "Who provides each site attendance?", "answer": "as listed", "confirmed_at": "2026-12-06T10:00:00Z"}}
 
     specs = [
         ("P5.01", "Package 2 unknown master_boq_id atomic rollback (0 files leaked)", 3, [
-            {"package_code": "WP-01", "package_name": "Earth", "procurement_mode": "SUBCONTRACT_SUPPLY_AND_APPLY", "master_boq_ids": [id1]},
-            {"package_code": "WP-02", "package_name": "Conc", "procurement_mode": "SUBCONTRACT_SUPPLY_AND_APPLY", "master_boq_ids": [id2, "BOQ-GHOST-R9999"]},
+            {"package_code": "WP-01", "package_name": "Earth", "procurement_mode": "SUBCONTRACT_SUPPLY_APPLY", "master_boq_ids": [id1]},
+            {"package_code": "WP-02", "package_name": "Conc", "procurement_mode": "SUBCONTRACT_SUPPLY_APPLY", "master_boq_ids": [id2, "BOQ-GHOST-R9999"]},
         ]),
         ("P5.02", "Package 2 duplicate master_boq_id atomic rollback (0 files leaked)", 3, [
-            {"package_code": "WP-01", "package_name": "Earth", "procurement_mode": "SUBCONTRACT_SUPPLY_AND_APPLY", "master_boq_ids": [id1]},
-            {"package_code": "WP-02", "package_name": "Conc", "procurement_mode": "SUBCONTRACT_SUPPLY_AND_APPLY", "master_boq_ids": [id1, id2]},
+            {"package_code": "WP-01", "package_name": "Earth", "procurement_mode": "SUBCONTRACT_SUPPLY_APPLY", "master_boq_ids": [id1]},
+            {"package_code": "WP-02", "package_name": "Conc", "procurement_mode": "SUBCONTRACT_SUPPLY_APPLY", "master_boq_ids": [id1, id2]},
         ]),
-        ("P5.03", "Incomplete coverage conservation failure atomic rollback (0 files leaked)", 4, [
-            {"package_code": "WP-01", "package_name": "Earth", "procurement_mode": "SUBCONTRACT_SUPPLY_AND_APPLY", "master_boq_ids": [id1]},
+        ("P5.03", "Incomplete coverage conservation failure: exit 3 Make-vs-Buy question, atomic rollback (0 files leaked)", 3, [
+            {"package_code": "WP-01", "package_name": "Earth", "procurement_mode": "SUBCONTRACT_SUPPLY_APPLY", "master_boq_ids": [id1]},
         ]),
     ]
     for cid, title, exp_rc, pkgs in specs:
@@ -977,12 +1040,21 @@ def run_pillar_6_pqs_and_ter(runner: GauntletRunner, tmp: Path) -> None:
         ]
     }
     clean_out = tmp / "p6_sanitized.xlsx"
-    p = _cli(pqs, ["--boq", str(boq), "--schema-json", str(_write_json(tmp / "p6_sc.json", sc)), "--export-clean-unpriced", str(clean_out)])
+    sc_path = str(_write_json(tmp / "p6_sc.json", sc))
+    # EITL: removing a hidden sheet is the Engineer's decision. Without it the auditor must stop (exit 3) and write nothing.
+    p_ask = _cli(pqs, ["--boq", str(boq), "--schema-json", sc_path, "--export-clean-unpriced", str(clean_out)])
+    asked = p_ask.returncode == 3 and json.loads(p_ask.stdout).get("ask_now", {}).get("field") == "hidden_sheet_decisions" and not clean_out.exists()
+    eng = {"type": "engineer", "question": "Remove hidden sheet VeryHidden_PTE_Cost before issue?", "answer": "remove",
+           "confirmed_at": "2026-12-06T10:00:00Z"}
+    facts = _write_json(tmp / "p6_facts.json", {"hidden_sheet_decisions": {"value": {"VeryHidden_PTE_Cost": "remove"}, "source": eng},
+                                                 "clear_bound_rate_and_amount_values": {"value": True, "source": eng}})
+    p = _cli(pqs, ["--boq", str(boq), "--schema-json", sc_path, "--export-clean-unpriced", str(clean_out), "--facts-json", str(facts)])
     r = json.loads(p.stdout) if p.returncode == 0 else {}
     wb_c = openpyxl.load_workbook(clean_out, data_only=False)
     wsc = wb_c["Bill_1"]
     ok_1 = (
-        p.returncode == 0
+        asked
+        and p.returncode == 0
         and r.get("publication_ready_as_is") is False
         and r.get("removed_hidden_sheets_count") == 1
         and r.get("leaked_pte_amounts_detected") == 2
@@ -997,7 +1069,7 @@ def run_pillar_6_pqs_and_ter(runner: GauntletRunner, tmp: Path) -> None:
     runner.record(
         pillar,
         "P6.01",
-        "PQS Auditor strips veryHidden sheet + hardcoded leaked PTE amounts while preserving formulas & PS",
+        "PQS Auditor asks before removing a veryHidden sheet, then strips it + hardcoded leaked PTE amounts while preserving formulas & PS",
         ok_1,
         {"sheets_after": wb_c.sheetnames, "leaked_amounts": r.get("leaked_pte_amounts_detected"), "F3": wsc["F3"].value, "F4": wsc["F4"].value, "F5": wsc["F5"].value},
         {"sheets_after": ["Bill_1"], "leaked_amounts": 2, "F3": None, "F4": "=ROUND(D4*E4,2)", "F5": 50000},
@@ -1006,15 +1078,29 @@ def run_pillar_6_pqs_and_ter(runner: GauntletRunner, tmp: Path) -> None:
 
     # P6.02: Tender Evaluation rejects 110%, 100%, negative discount_pct -> exit 3
     t0 = time.perf_counter()
+    # Every commercial parameter is a sourced Fact (strict EITL rule): no built-in rounding, thresholds or reference.
+    doc = {"type": "document", "file": "Tender_Docs.pdf", "locator": "Form of Tender"}
+    na = {"value": "not_applied", "source": {"type": "engineer", "question": "Apply an unbalanced-rate / front-loading test?",
+                                             "answer": "Not for this package", "confirmed_at": "2026-12-06T10:00:00Z"}}
+    # Rule-type facts cite the clause that states the rule in words (a rule read off printed figures is refused).
+    rule = {"type": "document", "file": "Tender_Docs.pdf", "locator": "Instructions to Tenderers, Clause 31.3"}
     base_ter = {
-        "provisional_sum_total": "1000",
+        "rounding": {"minor_unit_decimals": {"value": 2, "source": doc}, "mode": {"value": "half_up", "source": rule}},
+        "extension_rounding": {"value": "line", "source": rule},
+        "provisional_sum_total": {"value": "1000", "source": doc},
+        "unbalanced_reference": {"value": "pte", "source": rule},
+        "unbalanced_rate_ratio_limit": na,
+        "unbalanced_low_ratio_limit": na,
+        "frontload_share_delta_limit_pct": na,
+        "abnormally_low_pct_of_pte": na,
         "pte_items": [
-            {"master_boq_id": "I1", "quantity": "100", "pte_unit_rate": "50"},
-            {"master_boq_id": "I2", "quantity": "10", "pte_unit_rate": "1000"},
+            {"master_boq_id": "I1", "pricing_basis": "measured", "quantity": "100", "pte_unit_rate": "50", "source": doc},
+            {"master_boq_id": "I2", "pricing_basis": "measured", "quantity": "10", "pte_unit_rate": "1000", "source": doc},
         ],
         "contractors": [
-            {"name": "Complete_A", "discount_pct": "5", "submitted_rates": {"I1": "52", "I2": "990"}},
-            {"name": "Incomplete_Cheap", "discount_pct": "0", "submitted_rates": {"I1": "30"}},
+            {"name": "Complete_A", "discount_pct": "5", "discount_applies_to_provisional_sum": False,
+             "submitted_rates": {"I1": "52", "I2": "990"}, "source": doc},
+            {"name": "Incomplete_Cheap", "discount_pct": "0", "submitted_rates": {"I1": "30"}, "source": doc},
         ],
     }
     drcs = {}
@@ -1109,11 +1195,13 @@ def run_pillar_7_cad_bim(runner: GauntletRunner, tmp: Path) -> None:
 
     nodes_b, _ = parse_dxf_drawing(b_dxf, discipline="Civil", drawing_code="C-201")
     lqb = nodes_b[0].metadata["layer_qto_summary"]
-    open_len = Decimal(lqb["ARC-OPEN"]["open_linear_length"])
-    semi_area = Decimal(lqb["SEMI-CLOSED"]["closed_area"])
-    semi_perim = Decimal(lqb["SEMI-CLOSED"]["closed_perimeter"])
+    # $INSUNITS=0 is unitless: metric values stay null (no metre assumption); geometry is checked in drawing units.
+    open_len = Decimal(lqb["ARC-OPEN"]["raw_open_linear_length"])
+    semi_area = Decimal(lqb["SEMI-CLOSED"]["raw_closed_area"])
+    semi_perim = Decimal(lqb["SEMI-CLOSED"]["raw_closed_perimeter"])
     ok_2 = (
-        abs(open_len - Decimal("314.1593")) <= Decimal("0.01")
+        lqb["ARC-OPEN"]["open_linear_length"] is None
+        and abs(open_len - Decimal("314.1593")) <= Decimal("0.01")
         and abs(semi_area - Decimal("15707.9633")) <= Decimal("0.05")
         and abs(semi_perim - Decimal("514.1593")) <= Decimal("0.01")
     )
@@ -1241,19 +1329,24 @@ def run_pillar_8_schedule_dcma14(runner: GauntletRunner, tmp: Path) -> None:
         (time.perf_counter() - t0) * 1000,
     )
 
-    # P8.02: Empty MSP XML -> empty_schedule=True, dcma_compliant=False
+    # Integrity failures (empty file, loops, dangling links) make the assessment NOT_ASSESSABLE before any
+    # threshold is asked: no standard can pass a schedule whose logic cannot be trusted, so the config is empty.
+    def _overall(parsed: dict) -> str:
+        return assess_schedule_quality(parsed, {})["overall"]
+
+    # P8.02: Empty MSP XML -> empty_schedule=True, NOT_ASSESSABLE
     t0 = time.perf_counter()
     empty_xml = tmp / "p8_empty.xml"
     empty_xml.write_text('<?xml version="1.0" encoding="UTF-8"?><Project xmlns="http://schemas.microsoft.com/project"><Name>Empty</Name><Tasks></Tasks></Project>', encoding="utf-8")
     re_xml = parse_msp_xml_file(empty_xml)
-    ok_2 = re_xml["dcma_14_health"]["empty_schedule"] is True and re_xml["dcma_14_health"]["dcma_compliant"] is False
+    ok_2 = re_xml["dcma_14_health"]["empty_schedule"] is True and _overall(re_xml) == "NOT_ASSESSABLE"
     runner.record(
         pillar,
         "P8.02",
-        "Empty MSP XML fails DCMA-14 compliance gate (empty_schedule=True, dcma_compliant=False)",
+        "Empty MSP XML is NOT_ASSESSABLE (empty_schedule=True), never a pass",
         ok_2,
-        {"empty_schedule": re_xml["dcma_14_health"]["empty_schedule"], "dcma_compliant": re_xml["dcma_14_health"]["dcma_compliant"]},
-        {"empty_schedule": True, "dcma_compliant": False},
+        {"empty_schedule": re_xml["dcma_14_health"]["empty_schedule"], "overall": _overall(re_xml)},
+        {"empty_schedule": True, "overall": "NOT_ASSESSABLE"},
         (time.perf_counter() - t0) * 1000,
     )
 
@@ -1301,10 +1394,10 @@ def run_pillar_8_schedule_dcma14(runner: GauntletRunner, tmp: Path) -> None:
     rm_cyc = parse_msp_xml_file(cyc_xml)
     ok_3 = (
         rx_cyc["dcma_14_health"]["cycle_count"] == 2
-        and rx_cyc["dcma_14_health"]["dcma_compliant"] is False
+        and _overall(rx_cyc) == "NOT_ASSESSABLE"
         and set(rx_cyc["dcma_14_health"]["cyclic_activity_ids"]) == {"C1", "C2", "C3", "SELF"}
         and rm_cyc["dcma_14_health"]["cycle_count"] == 1
-        and rm_cyc["dcma_14_health"]["dcma_compliant"] is False
+        and _overall(rm_cyc) == "NOT_ASSESSABLE"
     )
     runner.record(
         pillar,
@@ -1356,14 +1449,14 @@ def run_pillar_8_schedule_dcma14(runner: GauntletRunner, tmp: Path) -> None:
     rm_d = parse_msp_xml_file(dang_xml)
     ok_4 = (
         rx_d["dcma_14_health"]["broken_links_count"] == 1
-        and rx_d["dcma_14_health"]["dcma_compliant"] is False
+        and _overall(rx_d) == "NOT_ASSESSABLE"
         and rm_d["dcma_14_health"]["broken_links_count"] == 1
-        and rm_d["dcma_14_health"]["dcma_compliant"] is False
+        and _overall(rm_d) == "NOT_ASSESSABLE"
     )
     runner.record(
         pillar,
         "P8.04",
-        "Dangling/broken predecessor link caught in both XER & MSP XML (dcma_compliant=False)",
+        "Dangling/broken predecessor link caught in both XER & MSP XML (NOT_ASSESSABLE)",
         ok_4,
         {"xer_broken": rx_d["dcma_14_health"]["broken_links_count"], "xml_broken": rm_d["dcma_14_health"]["broken_links_count"]},
         {"xer_broken": 1, "xml_broken": 1},
@@ -1810,7 +1903,7 @@ def run_pillar_9_scale_concurrency_and_routing(runner: GauntletRunner, tmp: Path
     t0 = time.perf_counter()
     docs: dict[str, list[str]] = {}
     descs: dict[str, list[str]] = {}
-    for role in ("contractor", "consultant", "subcontractor", "client"):
+    for role in sorted({p.parent.parent.parent.name for p in REPO_ROOT.glob("*/skills/*/SKILL.md")}):
         for sdir in sorted((REPO_ROOT / role / "skills").iterdir()):
             if sdir.is_dir() and (sdir / "SKILL.md").exists():
                 raw = (sdir / "SKILL.md").read_text(encoding="utf-8-sig")

@@ -24,7 +24,7 @@ Builds structured, corporate-styled `.docx` tender reports, commercial cover let
 Consult `references/contract-redlining-guide.md`:
 
 1. **Prepare Structured JSON Content:**
-   Assemble verified facts, tables, and any proposed clause redlines (`clause_ref`, `original_text`, `proposed_text`) after Engineer confirmation.
+   Assemble verified facts, tables, and any proposed clause redlines (`clause_ref`, `original_text`, `proposed_text`) after Engineer confirmation. `title` is required, and `author` (the company proposing the tracked changes, as the Engineer names it) is required whenever there are redlines; the builder never invents either and returns `needs_engineer` (exit `3`) without them. Every tracked change gets a unique revision id; `validate` fails on duplicates.
 
 2. **Generate & Validate OOXML Integrity:**
    Run the builder and validator CLI:

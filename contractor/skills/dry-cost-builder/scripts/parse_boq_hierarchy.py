@@ -23,15 +23,17 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from qs_excel_engine import parse_boq_with_schema, probe_workbook_structure  # noqa: E402
+from qs_eitl import NeedsEngineer, emit_needs_engineer  # noqa: E402
+from qs_excel_engine import confirmation_table, parse_boq_with_schema, probe_workbook_structure  # noqa: E402
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Two-Pass Agentic BOQ Hierarchy Parser.")
-    parser.add_argument("--boq", required=True, help="Path to client .xlsx / .xlsm BOQ")
+    parser.add_argument("--boq", required=True, help="Path to client .xlsx / .xlsm / legacy .xls BOQ")
     parser.add_argument("--probe-only", action="store_true", help="Run Pass-1 structural X-ray only")
     parser.add_argument("--schema-json", help="Path to Agent-synthesized WorkbookSchemaContract JSON for Pass-2")
     parser.add_argument("--exclude-hidden", action="store_true", help="Exclude hidden Excel rows")
+    parser.add_argument("--language", choices=["en", "ar"], help="Engineer's language for the NEEDS_ENGINEER envelope")
     args = parser.parse_args()
 
     boq_path = Path(args.boq)
@@ -60,6 +62,15 @@ def main() -> None:
     wb_schema = raw_schema.get("excel_schemas", {}).get(boq_path.name, raw_schema)
 
     report = parse_boq_with_schema(boq_path, wb_schema, include_hidden_rows=not args.exclude_hidden)
+    try:
+        # Only a number that rests on an undeclared convention (currency token, decimal mark) stops the parse; every
+        # bill finding and every pending confirmation is still reported with it.
+        report.require_complete()
+    except NeedsEngineer as err:
+        findings = [{"type": a.get("type"), "detail": a.get("detail"), **({"rows": a["rows"]} if a.get("rows") else {})}
+                    for a in report.formula_anomalies]
+        findings.append({"type": "PENDING_CONFIRMATIONS", "confirmation_table": confirmation_table(report.pending_confirmations)})
+        emit_needs_engineer(err, language=args.language, findings=findings)
     if report.measured_items_count == 0 and report.provisional_sums_count == 0 and report.rate_only_count == 0:
         print("[FAIL] Zero actionable BOQ rows found with supplied schema.", file=sys.stderr)
         sys.exit(2)

@@ -1,0 +1,94 @@
+[
+  {
+    "case_id": "B2-T4-multiformat-culvert-pack",
+    "role": "Main Contractor",
+    "skills": ["tender-graph", "tender-brief", "tender-rfi-hunter"],
+    "tier": "T4",
+    "source_url": "composite of A1-C03-iitbhu-culvert-xls, A2-S1-airport, A2-D3-hackney-basement-dxf, A2-B4-clinic-structural-ifc2x3",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "retender_boq_iwd_ct23_419_culvert.xls": "24a1eb237a4e6f39c74f95cca561ea6a3bf98241b0a182fe73f7ddb5324ce622",
+      "retender_iwd_ct23_419_culvert.pdf": "e6cf81e53b2e84e074bebd38e44d4fb28c4cbe0ed9f921408710f27a5f90bcaf",
+      "airport.xer": "a2f3b2469e26f19985ac801786c90edfb965a7bc194a6e57704aa845c5f8611f",
+      "hackney_basement.dxf": "1d449e702837631fd317af8fd8b79b11bd95cee72292b15739d0a0e72efdd93f",
+      "Clinic_Structural.ifc": "325287b375f154dc79504c4bbf67b40c501f458f23a8c4ba13b27171e00533d8"
+    },
+    "licence_note": "Files as listed in the A1/A2 manifests; cached outside the repo, never committed or redistributed",
+    "contract_facts": {
+      "BoQ1 measured rows": "13-25 (BoQ1!R26 is '=SUM(BA13:BA25)*0.973', a GST correction factor; R27 'Total in Figures'; R28 'Quoted Rate in Figures')",
+      "columns": "A Sl.No., B description, C item code / make (attribute), D quantity, E unit, F rate, BA amount"
+    },
+    "ground_truth": {
+      "items_sum_BA13_BA25": "3049907.50",
+      "oracle_libreoffice_BA13_BA25": "3049907.50",
+      "oracle_scratch_qty_x_rate": "3049907.50",
+      "factored_exact": "2967559.9975",
+      "workbook_BA26_and_NIT_estimate": "2967560 [retender_iwd_ct23_419_culvert.pdf p.2 'Rs. 29,67,560.00']",
+      "emd": "Rs. 89,500.00 [retender_iwd_ct23_419_culvert.pdf, EMD clause]",
+      "time_allowed": "90 Days from the date of start [retender_iwd_ct23_419_culvert.pdf, time clause]",
+      "nit_bid_parts_not_in_pack": ["Part B list of Makes", "Part E Design and Drawings"]
+    },
+    "expected_engine_behaviour": {
+      "first_contract_rows_13_28": ["HIDDEN_SHEET_BOUND_AS_BOQ_BILL", "EXCEL_FORMULA_ERROR BoQ1!C29", "MATH_MISMATCH BoQ1!R26", "reconciliation DELTA (not PRICED_COMPUTED)"],
+      "corrected_contract_rows_13_25": {"measured_items": 13, "computed_items_sum": "3049907.50", "reconciliation_status": "PRICED_COMPUTED"},
+      "completeness_audit": "5 files inventoried incl. the .xls (defect fixed in round 02: .xls was silently dropped)",
+      "schedule_health_airport": "FAIL on lags, fs_relationships, high_float, missing_resources with cited DCMA facts",
+      "score_gonogo_without_policy": "exit 3, ask_now bid_policy.scorecard",
+      "rfi_hunter": "MISSING_REFERENCED_DOCUMENT x2 for the NIT Part B / Part E documents",
+      "export_rfi_logs_missing_disposition": "exit 3, ask_now findings[<id>].eitl_disposition",
+      "consultant_log_zero_leak": "internal-only finding text and blocked terms absent from Consultant_RFI_Log.xlsx"
+    },
+    "result_round_02": "PASS after fixing the .xls completeness-audit drop"
+  },
+  {
+    "case_id": "B2-XER-blank-lag-cells",
+    "role": "Main Contractor",
+    "skills": ["tender-brief", "tender-graph"],
+    "tier": "T5",
+    "source_url": "https://github.com/MutahirAbbas/xer-checker/blob/main/data/CCA_R03_dt_24Oct11SC.xer",
+    "retrieved": "2026-12-06",
+    "sha256": {"CCA_R03_dt_24Oct11SC.xer": "8f00d46101be2c56e23f761bd9fadfb10471ea77c79cb604f0510c4922a9e7d8"},
+    "licence_note": "Public GitHub repository file; licence as stated by that repository; cached outside the repo",
+    "ground_truth": {"TASKPRED.lag_hr_cnt blank": ["266705", "271729", "273026"]},
+    "expected_engine_behaviour": "fields_not_stated names the three task_pred_id rows -> NOT_ASSESSABLE; never read as 0 h",
+    "result_round_02": "PASS"
+  },
+  {
+    "case_id": "B2-MSP-currentdate-not-data-date",
+    "role": "Main Contractor",
+    "skills": ["tender-brief"],
+    "tier": "T2",
+    "source_url": "https://raw.githubusercontent.com/oeg-upm/cogito_data_repository/main/schedule/rst_advanced_sample_project_MSP2010.xml",
+    "retrieved": "2026-12-06",
+    "sha256": {"cogito_rst.xml": "95fd0ad64af02cf0e725aa8c7bb6caeaeeb92bce4be447d3fa83e6e8f72f4092"},
+    "licence_note": "As in A2-M1-cogito",
+    "ground_truth": {"status_date": "none stated (MPXJ getStatusDate is null)", "invalid_dates": 0},
+    "defect_before_fix": "CurrentDate (export date) used as data date -> 33 of 33 activities flagged as invalid dates",
+    "result_round_02": "PASS (invalid_dates 0; missing logic 6, high float 5)"
+  },
+  {
+    "case_id": "B2-QTO-schependomlaan-hackney",
+    "role": "Main Contractor",
+    "skills": ["qto-takeoff-verifier"],
+    "tier": "T3",
+    "source_url": "A2-B3-schependomlaan-ifc2x3-mm + A2-D3-hackney-basement-dxf",
+    "retrieved": "2026-12-06",
+    "sha256": {
+      "Schependomlaan.ifc": "2c3565ca1904f2aa61adab92024cf3755b2c5b21a498144d3094d7cb58cebec7",
+      "hackney_basement.dxf": "1d449e702837631fd317af8fd8b79b11bd95cee72292b15739d0a0e72efdd93f"
+    },
+    "licence_note": "As in the A2 manifests",
+    "ground_truth": {
+      "IfcSlab NetVolume (BaseQuantities) m3": "533.488257921238448 (IfcOpenShell sum)",
+      "slabs_with_quantity": "275 of 279",
+      "External Wall open length": "171655.6207 mm (A2 ground truth)"
+    },
+    "expected_engine_behaviour": {
+      "ifc": "533.488257921238448 m3, PARTIAL_MODEL_COVERAGE disclosed",
+      "dxf": "171.65562067714275 m after the drawing unit (mm) is confirmed; unitless -> asks",
+      "fact_removal": "dropping contract_type or tolerance_pct -> exit 3 naming that fact"
+    },
+    "note": "BOQ quantities are Engineer-stated test figures (public models have no BOQ); an ezdxf LINE-only oracle gives 165655.6 mm, 6000 mm less, from non-LINE geometry (not reconciled)",
+    "result_round_02": "PASS"
+  }
+]

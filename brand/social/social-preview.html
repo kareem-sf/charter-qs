@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>CharterQS social preview (source for social-preview.png, 1280 x 640)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans+Arabic:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../tokens/tokens.css">
+<style>
+  html, body { margin: 0; }
+  body {
+    width: 1280px; height: 640px; overflow: hidden; display: grid; grid-template-columns: 1fr 440px;
+    background: #F8F6F1; color: #0E1B2C; font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    border-top: 6px solid #C08A2A; box-sizing: border-box;
+  }
+  .left { padding: 56px 64px 48px; display: flex; flex-direction: column; }
+  .left img { height: 50px; width: auto; align-self: flex-start; }
+  h1 { font-size: 58px; line-height: 1.06; letter-spacing: -0.028em; font-weight: 600; margin: 52px 0 14px; max-width: 13em; }
+  .ar { font-family: "IBM Plex Sans Arabic", "Segoe UI", sans-serif; font-size: 34px; font-weight: 600; color: #3B4A5E; margin: 0; direction: rtl; text-align: left; }
+  .sub { margin-top: auto; font-size: 21px; color: #3B4A5E; line-height: 1.45; max-width: 36em; }
+  .roles { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px 0 11px; border-radius: 999px; font-size: 16px; font-weight: 600; }
+  .chip svg { width: 18px; height: 18px; }
+  .right { background: #0E1B2C; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+  .grid-bg { position: absolute; inset: 0; background-image:
+      linear-gradient(rgba(201, 216, 234, 0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(201, 216, 234, 0.07) 1px, transparent 1px);
+      background-size: 32px 32px; }
+  .mark { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; }
+  .mark svg { width: 300px; height: auto; }
+  .tb { position: relative; display: grid; grid-template-columns: 1fr 1fr; border-top: 1.5px solid #9DB8D9; color: #ECEFF4; font-size: 13px; }
+  .tb div { padding: 10px 16px; border-top: 1px solid #334663; }
+  .tb div:nth-child(odd) { border-right: 1px solid #334663; }
+  .tb div:nth-child(-n+2) { border-top: none; }
+  .tb span { display: block; color: #8E9AAD; font-size: 11.5px; }
+  .tb b { font-family: "IBM Plex Mono", monospace; font-weight: 500; }
+</style>
+</head>
+<body>
+  <div class="left">
+    <img src="../logo/charterqs-logo.svg" alt="CharterQS">
+    <h1>Every figure, traced to its source.</h1>
+    <p class="ar">كل رقم منسوب لمصدره.</p>
+    <div class="sub">Source-available, bilingual quantity-surveying and tendering skills for AI agents. Cited, calculated, confirmed by the engineer.</div>
+    <div class="roles">
+      <span class="chip" style="background:#FBEAE1;color:#A3400A"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4M3 21h7M6 5h14M6 9l4-4M17 5v5"/><rect x="15" y="10" width="4" height="3.5"/></svg>Main Contractor</span>
+      <span class="chip" style="background:#E3F0F7;color:#0A72A0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.5" r="1.5"/><path d="M11.3 6 6 20M12.7 6 18 20M8 15.5c2.6 1.4 5.4 1.4 8 0"/></svg>Consultant / PQS</span>
+      <span class="chip" style="background:#DFF1EC;color:#0A5A4C"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="8.5" width="19" height="7" rx="1"/><circle cx="12" cy="12" r="1.6"/><path d="M8.5 10v4M15.5 10v4"/></svg>Subcontractor</span>
+      <span class="chip" style="background:#F2EAFB;color:#8238C4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21h16M6.5 21V3.5h11V21M9.5 7h1M13.5 7h1M9.5 10.5h1M13.5 10.5h1M9.5 14h1M13.5 14h1M10.5 21v-3.5h3V21"/></svg>Client / Employer</span>
+    </div>
+  </div>
+  <div class="right">
+    <div class="grid-bg"></div>
+    <div class="mark">
+      <svg viewBox="4 4 49 40" aria-hidden="true"><path fill="#F8F6F1" fill-rule="evenodd" d="M6 24a18 18 0 1 0 36 0a18 18 0 1 0 -36 0zM9.6 24a14.4 14.4 0 1 1 28.8 0a14.4 14.4 0 1 1 -28.8 0z"/><path fill="#D4A54F" d="M24 24V12A12 12 0 0 1 36 24z"/><path fill="#F8F6F1" d="M24 24V36A12 12 0 0 1 12 24z"/><path fill="#F8F6F1" d="M24 38.4H51V42H24z"/></svg>
+    </div>
+    <div class="tb">
+      <div><span>Licence</span><b>PolyForm NC 1.0.0</b></div>
+      <div><span>Languages</span><b>EN · AR</b></div>
+      <div><span>Inputs</span><b>XLSX PDF DXF IFC XER</b></div>
+      <div><span>Repository</span><b>kareem-sf/charter-qs</b></div>
+    </div>
+  </div>
+</body>
+</html>

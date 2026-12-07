@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "charter-qs"
 version = "0.0.1"
-description = "Chartered-grade Quantity Surveying & Construction Tendering Skills & Plugins"
+description = "Every figure, traced to its source: bilingual quantity surveying and tendering skills for AI agents"
 readme = "README.md"
 license = "PolyForm-Noncommercial-1.0.0"
 license-files = ["LICENSE"]

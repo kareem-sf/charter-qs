@@ -1,0 +1,83 @@
+{
+ "agent": "C3",
+ "round": 3,
+ "retrieved": "2026-12-06",
+ "note": "Raw files are cached outside the repo under /home/user/qs-corpus (A3, A4, C3). Configs that carry simulated Engineer answers label them '[simulated Engineer, C3 evaluation]'.",
+ "cases": [
+  {
+   "case_id": "C3-R3-CCB-MPLS-BANDS",
+   "role": "client", "skills": ["change-control-board"], "tier": "T3",
+   "files": [{"source_url": "https://www.minneapolismn.gov/government/charter-and-code-of-ordinances/city-policies/construction-contract-amendment-policy/procedures",
+              "retrieved": "2026-12-06", "sha256": "3fd4b61552ecfd10a1105e3739299a9c328d52a2d21785a34c2242803579cfc7",
+              "cache_path": "/home/user/qs-corpus/C3/CCB-MPLS/mpls_procedures.html", "licence_note": "US municipal public web page; cached outside the repo"}],
+   "ground_truth": {"oracle": "policy words: Level 1 'below $15,000', Level 2 'between $15,000 and $50,000', Level 3 'in excess of $50,000'; 'Approve if the request is in scope and not separate work that should be separately bid'",
+                    "expected": "a CCD of exactly 15,000.00 asks delegated_authority[Division Director].min_inclusive (DECISIVE); if 'between' is ruled exclusive the value falls in a GAP and the engine asks a DOCUMENT_CONFLICT with the Level 1 and Level 2 bands as cited options; out-of-scope work approved as a change is flagged",
+                    "change_register_values": "illustrative (no Minneapolis contract log was read)"},
+   "result": "PASS (edge asked; gap -> 2-option cited conflict; OUT_OF_PROJECT_SCOPE_APPROVED_AS_CHANGE; APPROVED_JUST_UNDER_LIMIT x2 and POSSIBLE_SPLIT_CHANGE_NEAR_LIMIT with a 5% simulated-Engineer window)"
+  },
+  {
+   "case_id": "C3-R3-CCB-MADISON-8762",
+   "role": "client", "skills": ["change-control-board"], "tier": "T3",
+   "files": [{"source_url": "https://www.cityofmadison.com/employeenet/engineering/documents/ChangeOrderPolicy.pdf", "retrieved": "2026-12-06",
+              "sha256": "a6f237c8acc59ccf14b53df7015a3b0b199160b068e7ab1ba35836aaf77b0565", "cache_path": "/home/user/qs-corpus/C3/CCB-MADISON/madison_change_order_policy.pdf",
+              "licence_note": "US municipal public record"},
+             {"source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8762-16%20FINAL.pdf", "retrieved": "2026-12-06",
+              "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8762-16_FINAL.pdf", "licence_note": "US municipal public record"}],
+   "ground_truth": {"oracle": "printed Line B 21,466.13 and Line C 4,490,469.06 of pay application 8762-16 FINAL; policy item 3d 'materially influences the scope ... or acquire additional construction or fixtures not intended or included in the original contract'",
+                    "expected": "with 3d encoded as material_scope_change / out_of_project_scope escalations the engine asks scope_classification for CO-001 (DECISIVE) before anything else; after the answer: approved 21,466.13, revised 4,490,469.06, both COs need the City Engineer, approver not recorded"},
+   "result": "PASS"
+  },
+  {
+   "case_id": "C3-R3-IPC-MADISON-PREVIOUS",
+   "role": "consultant", "skills": ["interim-valuation-certifier"], "tier": "T3",
+   "files": [{"source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-03.pdf", "sha256": "b3f28de07ca4a55e97ad5679255eb234828dae0695247117204e3c813ccd4513", "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-03.pdf"},
+             {"source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-05.pdf", "sha256": "b75b1d846f61871634f4ef00aba6bbad84d32239da7c985a061ba3a4a888b80b", "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-05.pdf"},
+             {"source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8766-06.pdf", "sha256": "d07d7f0e56ed14d0f12b701e8af8acd817a436259af5bf63fd4f0b800fd4af0a", "cache_path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-06.pdf"}],
+   "ground_truth": {"oracle": "printed lines: 8766-05 F 1,585,227.98 / E 76,943.27 = 8766-06 G 1,585,227.98 / previous retention 76,943.27; 8766-03 F 1,017,978.52 / E 53,577.84 vs 8766-05 G 1,361,431.62 (certificate 8766-04 lies between)",
+                    "expected": "06 vs 05: both checks MATCH, amount due 253,555.08 (printed H); 05 vs 03: DOCUMENT_CONFLICT on previous_certificates_total (and retention) with both cited values"},
+   "result": "PASS"
+  },
+  {
+   "case_id": "C3-R3-IPC-MADISON-STAGES",
+   "role": "consultant", "skills": ["interim-valuation-certifier"], "tier": "T3",
+   "files": [{"source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/", "cache_path": "/home/user/qs-corpus/A3/IPC-raw/ (9 certificates)"}],
+   "ground_truth": {"oracle": "printed lines D and H of nine certificates",
+                    "observed": "line_amounts=round reproduces 5/9 (8766-03/05/06/11, 9591-09); carry_unrounded reproduces 4/9 (8635-05, 9591-08, 8766-03, 8766-05). No single stage reproduces all nine, so no rounding rule can be read off the printed figures; the engine asks the stage (PRESENTATION) and never infers it"},
+   "result": "PASS for the EITL behaviour; the 0.01 differences remain source-rounding PARTIALs as in round 2"
+  },
+  {
+   "case_id": "C3-R3-TERMS-KESRA-WORDS-FIGURES",
+   "role": "subcontractor", "skills": ["subcontract-terms-risk-review"], "tier": "T3",
+   "files": [{"source_url": "https://www.kra.go.ke/images/tenders/Standard-Tender-Document-for-Proposed-Refurbishment-Works-for-Kenya-School-of-Revenue-Administration-KESRA-Mombasa-for-a-Period-of-One-1-Year.-25.10.23.pdf",
+              "sha256": "6f04324169a525a9ec65f5050e2a3576cd6c7ba63bf5b94135853639ca2700b8", "cache_path": "/home/user/qs-corpus/C3/TERMS-KESRA/kesra_std_tender.pdf", "licence_note": "Kenya Revenue Authority public tender document"}],
+   "ground_truth": {"oracle": "printed text p92 'within three (5) Business Days', p92 'extended by five (3) Days' (ligature 'ﬁve'), p93 'The Standstill Period lasts ten (14) Days'; p19 ITT 33.2(c) 'if there is a discrepancy between words and figures, the amount in words shall prevail'",
+                    "expected": "pages 90-93: three DOCUMENT_CONFLICT questions (b|three|5, d|five|3, ii|ten|14), each with both cited readings; resolved only by rulings"},
+   "result": "PASS (all three real discrepancies found; 2 agreeing pairs read; preamble reviewed)"
+  },
+  {
+   "case_id": "C3-R3-TERMS-CHANNEL-PREAMBLE",
+   "role": "subcontractor", "skills": ["subcontract-terms-risk-review"], "tier": "T3",
+   "files": [{"source_url": "https://www.channelfire.uk/wp-content/uploads/2026/03/CHA-TC-STD-0004-2026-1-Channel-SubContract-Order-Major-Form-Part-A.pdf",
+              "sha256": "0dad7e7231ee53e1727ef941a1e96f098df1f0f5520d1cf9845f70e96f896397", "cache_path": "/home/user/qs-corpus/A4/SC-TERMS-CHANNEL/CHA-TC-STD-0004-Part-A.pdf"}],
+   "ground_truth": {"oracle": "printed drafting note before clause 1 on p1 mentions a parent company guarantee",
+                    "expected": "HEAD reported 'Performance bond / parent guarantee' as NO_MATCH; now proposed from clause PREAMBLE; 91 clauses unchanged; 'five (5) business days' read as agreeing"},
+   "result": "PASS"
+  },
+  {
+   "case_id": "C3-R3-TER-KESRA-RULES",
+   "role": "consultant", "skills": ["tender-evaluation-report"], "tier": "T2",
+   "files": [{"cache_path": "/home/user/qs-corpus/C3/TERMS-KESRA/kesra_std_tender.pdf"}],
+   "ground_truth": {"oracle": "ITT 33.1 (read-out sum final), 33.2(b) (arithmetic error = major deviation -> non-responsive), 33.2(c) (words prevail)",
+                    "expected": "the rules are expressible as arithmetic_correction_rule=error_is_major_deviation and words_figures_rule=words_govern; bid words/figures are synthetic (no public priced KESRA bid)"},
+   "result": "PARTIAL (rules from a real document, bids synthetic; locked by tests/test_c3_round3_capabilities.py)"
+  },
+  {
+   "case_id": "C3-R3-RULE-SOURCE-CALIBRATION",
+   "role": "consultant/client", "skills": ["interim-valuation-certifier", "tender-evaluation-report", "change-control-board"], "tier": "T3",
+   "files": [{"cache_path": "round-2 B3 real configs (Madison IPC x9, PBC Medill #3, NJDOT tab, Madison CCB x3)"}],
+   "ground_truth": {"oracle": "my own reading of each locator",
+                    "observed": "refused correctly: NJDOT extension_rounding 'DOLLAR AMT. column: each extension printed to the cent' (a rule read off printed figures) and unbalanced_reference 'no Engineer's estimate on the tabulation'. Wrongly refused at first and fixed: Madison 'p1 s.1' (section abbreviation) and PBC 'p2 - 'Reserve Withheld @ 10% ...'' (a locator quoting the rule)"},
+   "result": "PASS after calibration"
+  }
+ ]
+}

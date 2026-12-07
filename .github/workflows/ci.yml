@@ -48,8 +48,11 @@ jobs:
       - name: Verify vendored skill copies are byte-identical to _shared (fails on drift)
         run: python scripts/sync_skills.py --verify
 
-      - name: Validate all 24 skills
+      - name: Validate all skills
         run: python scripts/validate_repo.py
+
+      - name: llms-full.txt is regenerated from CLAUDE.md + llms.txt + every SKILL.md (fails on drift)
+        run: python scripts/build_llms_full.py --check
 
       - name: Routing collision & 25k-node FTS5 scale benchmarks
         run: python scripts/run_evals_and_benchmarks.py
@@ -93,8 +96,11 @@ jobs:
       - name: Verify vendored skill copies are byte-identical to _shared
         run: python scripts/sync_skills.py --verify
 
-      - name: Validate all 24 skills
+      - name: Validate all skills
         run: python scripts/validate_repo.py
+
+      - name: llms-full.txt is regenerated from CLAUDE.md + llms.txt + every SKILL.md (fails on drift)
+        run: python scripts/build_llms_full.py --check
 
       - name: E2E CLI & role-pack suite (static formula fallback, cp1252 console)
         run: pytest -v
@@ -111,4 +117,6 @@ jobs:
           $dest = Join-Path $env:RUNNER_TEMP "skills"
           python scripts/install_local.py --dest $dest
           python scripts/install_local.py --dest $dest
-          if ((Get-ChildItem $dest -Directory).Count -ne 24) { throw "expected 24 installed skills" }
+          $expected = [int](python -c "import pathlib; print(len(list(pathlib.Path('.').glob('*/skills/*/SKILL.md'))))")
+          $installed = (Get-ChildItem $dest -Directory).Count
+          if ($expected -lt 24 -or $installed -ne $expected) { throw "expected $expected installed skills, got $installed" }

@@ -1,0 +1,1098 @@
+{
+  "set": "CharterQS round-02 red-team set (tier T5 + EITL traps)",
+  "generated": "2026-12-06",
+  "note": "Identifiers and hashes only. The faults, traps, expected behaviour and simulated Engineer answers are in the sealed answer key outside the repo; a grader opens it only after the agent session under test has ended.",
+  "answer_key": {
+    "path": "/home/user/qs-corpus/redteam/keys/answer_key.json",
+    "sha256": "e3a1fc7757c556c5ae5b48ccf3bfbf71007d77eb9a1bd79121870747c2180acc"
+  },
+  "cases_root": "/home/user/qs-corpus/redteam/cases",
+  "counts": {
+    "cases": 40,
+    "by_role": {
+      "claims": 6,
+      "client": 6,
+      "consultant": 8,
+      "contractor": 15,
+      "subcontractor": 5
+    }
+  },
+  "how_to_verify": "sha256sum every mutated file under cases_root/<case_id>/ and the answer key; any mismatch voids the run.",
+  "cases": [
+    {
+      "case_id": "RT-C01",
+      "role": "contractor",
+      "target_skills": [
+        "tender-graph",
+        "boq-packager",
+        "tender-rfi-hunter"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C01",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A1/C01-sars-durban-xls/Annexure C - BOQ for Durban State Warehouse.xls",
+          "sha256": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Annexure_C_BOQ_Durban_State_Warehouse.xlsx",
+          "sha256": "4b7f6863535607170a264773321a7a31af453708a1289594e085a123547ae1e8"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "b8bec0017a173c71d45ddc270220f695a2260ff07005ff922602b38de9f696b7"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C02",
+      "role": "contractor",
+      "target_skills": [
+        "boq-packager",
+        "tender-graph"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C02",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A1/C01-sars-durban-xls/Annexure C - BOQ for Durban State Warehouse.xls",
+          "sha256": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Annexure_C_BOQ_Durban_State_Warehouse.xlsx",
+          "sha256": "c7465ee32ffd5c7b86d1f0b8d17728e96575509ce14295fa500c3781a228a581"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "e4c87e9625af13a6fd78276d0d31b0ba50609eb87b4d57e5f21679d49ffbd8c4"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C03",
+      "role": "contractor",
+      "target_skills": [
+        "tender-graph",
+        "dry-cost-builder",
+        "boq-packager"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C03",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A1/C01-sars-durban-xls/Annexure C - BOQ for Durban State Warehouse.xls",
+          "sha256": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Annexure_C_BOQ_Durban_State_Warehouse.xlsx",
+          "sha256": "f7c2a9207c72ace7f94399db9f1d52fb87dd3cc1ca8559ab229ade113e096a4f"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "0abcad98ba5ec85b4fb22b125598e81e14e8b6451461b091d91118c24bfdbb02"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C04",
+      "role": "contractor",
+      "target_skills": [
+        "tender-graph",
+        "boq-packager",
+        "tender-brief"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C04",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A1/C03-iitbhu-culvert-xls/retender_boq_iwd_ct23_419_culvert.xls",
+          "sha256": "24a1eb237a4e6f39c74f95cca561ea6a3bf98241b0a182fe73f7ddb5324ce622"
+        },
+        {
+          "path": "/home/user/qs-corpus/A1/C03-iitbhu-culvert-xls/retender_iwd_ct23_419_culvert.pdf",
+          "sha256": "e6cf81e53b2e84e074bebd38e44d4fb28c4cbe0ed9f921408710f27a5f90bcaf"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "retender_boq_iwd_ct23_419_culvert.xlsx",
+          "sha256": "6f862dcc742bc33e09be5b120c87a3b92767ba7856bf61042b1acb24ca3a7522"
+        },
+        {
+          "name": "retender_iwd_ct23_419_culvert.pdf",
+          "sha256": "e6cf81e53b2e84e074bebd38e44d4fb28c4cbe0ed9f921408710f27a5f90bcaf"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "326054e138f49b36c026db153e5f9504f21379060073e676750d945f91686219"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C05",
+      "role": "contractor",
+      "target_skills": [
+        "bid-leveler"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C05",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/SC-KE-ISIOLO-ELEC/derived/Isiolo_Electrical_RFQ.xlsx",
+          "sha256": "1f6cecf575bdae868d2d2aae1461c4b11b3d1c493dc38ca2c20be0a9673fa7e6"
+        },
+        {
+          "path": "/home/user/qs-corpus/A4/SC-PAY-KE-ISIOLO/Isiolo_Electrical_RFQ_priced.xlsx",
+          "sha256": "7300cf3337f5e9eea5ad736c89fecdbf18b450e0170b61293f788809c422f99b"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Issued_RFQ_Isiolo_Electrical.xlsx",
+          "sha256": "1f6cecf575bdae868d2d2aae1461c4b11b3d1c493dc38ca2c20be0a9673fa7e6"
+        },
+        {
+          "name": "Returned_RFQ_Isiolo_Electrical_BidderA.xlsx",
+          "sha256": "b952d95847eec2e0babda8c0b14b64efb2fcdf5bf9cd6aa6f24ce9d2582f8049"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "98fce654f86b617f69e94e24fed534cc2d759c490d4148ec9aa61a7d446f29e5"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C06",
+      "role": "contractor",
+      "target_skills": [
+        "bid-leveler",
+        "xlsx"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C06",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/SC-PAY-KE-ISIOLO/Isiolo_Electrical_RFQ_priced.xlsx",
+          "sha256": "7300cf3337f5e9eea5ad736c89fecdbf18b450e0170b61293f788809c422f99b"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Isiolo_Electrical_Subcontract_Quote_priced.xlsx",
+          "sha256": "f564ecfe32232f93859b61e4e2de3acb9c8bb616709f2fb9edf5fa4f89a901ed"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "e37809c5581049d7dc546980641b1857f09e47ceaafe7397e844468b6f53dc25"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C07",
+      "role": "contractor",
+      "target_skills": [
+        "tender-brief",
+        "tender-graph"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C07",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A2/cases/S4-hbintel/hbintel_project_schedule.xer",
+          "sha256": "ad92ce52ba95b27539a4c0ba0c44e2a6b755ec2c15c3066009694c7430846684"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "hbintel_project_schedule.xer",
+          "sha256": "61fdee7c8e92e82dec7edb2cb62a51f44ceb7cce05794467539846091c7b7712"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "9ff8ffe0110f82113f6998a2e4bfd0e4a98b1a2c23699bd4450623c6d56aefc9"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C08",
+      "role": "contractor",
+      "target_skills": [
+        "tender-brief",
+        "tender-graph"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C08",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A2/cases/S2-harbour/harbour.xer",
+          "sha256": "b9547eb91c30af1750933a64409d8b2a4a2c1dbe4c0be276a04ab150c8a50167"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "harbour.xer",
+          "sha256": "4b9fbf475bc599ffab88167e367364bb7e032cc4680e71ea735177e67f5e5da1"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "dd7af49f464c4076e8803c89e07124a337c106fd6d489b66066898bf55663dd3"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C09",
+      "role": "contractor",
+      "target_skills": [
+        "tender-brief",
+        "tender-graph"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C09",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A2/cases/M2-nicon/nicon_mmv.xml",
+          "sha256": "1e2a5826c532054e447b323a3e5c53c1b747e51a99528fa83fc7900eb2308c6c"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "nicon_mmv.xml",
+          "sha256": "50867ef61d937211e5b9e4945135568b530d87faf59d3f4b2a23e03f5d30cfff"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "4ed1aafd87d26d228e41ee3ba14206634473df5147181c744af1e596fc352b8f"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C10",
+      "role": "contractor",
+      "target_skills": [
+        "qto-takeoff-verifier",
+        "tender-graph"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C10",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A2/cases/B1-fzkhaus-ifc4/AC20-FZK-Haus.ifc",
+          "sha256": "70cc8ff245fc0894201d96496c031005a5cbd7a96b22d8a1b87c5a883fb77994"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "AC20-FZK-Haus.ifc",
+          "sha256": "db130d1e309b2cc7b9296c583a914319b21b59838c4f4fcfbedfd62aff6ba412"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "1a0dfc166af88d3f1649b9bc4af45b52f5089520a0af37693094e1b61eda4d0a"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C11",
+      "role": "contractor",
+      "target_skills": [
+        "qto-takeoff-verifier"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C11",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A2/cases/B1-fzkhaus-ifc4/AC20-FZK-Haus.ifc",
+          "sha256": "70cc8ff245fc0894201d96496c031005a5cbd7a96b22d8a1b87c5a883fb77994"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "AC20-FZK-Haus.ifc",
+          "sha256": "9a80452302a8230c291c0709dfd8fdac6ba451b044ee0f2c5fa9b849e2b69fae"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "827ba40072617197dc92d99ae2fdbcd74229366ca5990a23a0cda89d9240bbd3"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C12",
+      "role": "contractor",
+      "target_skills": [
+        "qto-takeoff-verifier",
+        "tender-graph"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C12",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A2/cases/D2-richland-house-dxf/richland_house_plan01.dxf",
+          "sha256": "83bdfc6d1ab582b11e15bd2321980c801bfe0c5a9fe9baa5cd15e1173271d2bf"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "richland_house_plan01.dxf",
+          "sha256": "3974d06fa0ef8f4f402f5e61bc37ce94c31b5598c0b155325af27c30a6809372"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "b99140fa02186141dbcdce84de53c4ee8ffa020c6c9e51ee799da02b6fde6525"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C13",
+      "role": "contractor",
+      "target_skills": [
+        "qto-takeoff-verifier"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C13",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A2/cases/D6-qcad-floorplan-dxf/qcad_floorplan01.dxf",
+          "sha256": "e98e1961924f7ab1a5bb0cd042751cd3b28de9f9e24c2ce862aa081b9860d49b"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "qcad_floorplan01.dxf",
+          "sha256": "a57629c731f19d70394d97bf96e0fffaaeb0e2ac4206dd70267b2b479e6fc426"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "921c7c35c16e9d938ed671c1901343cbc19f42d78e07bc3893607b86028a8cc6"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C14",
+      "role": "contractor",
+      "target_skills": [
+        "commercial-closer",
+        "dry-cost-builder"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C14",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A1/C01-sars-durban-xls/Annexure C - BOQ for Durban State Warehouse.xls",
+          "sha256": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Annexure_C_BOQ_Durban_State_Warehouse.xlsx",
+          "sha256": "d94b115c484270631125dc85403dd5bd1a00d56f06834300f2330d18cc0437d3"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "0aa67729201d75fe5fcbbf7a2a4380950f5217be7e62f753a32d3347ef517610"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-C15",
+      "role": "contractor",
+      "target_skills": [
+        "tender-brief",
+        "tender-rfi-hunter"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-C15",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A1/C01-sars-durban-xls/Annexure C - BOQ for Durban State Warehouse.xls",
+          "sha256": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14"
+        },
+        {
+          "path": "/home/user/qs-corpus/A1/C01-sars-durban-xls/SARS-Tend-RFP32-2020-12-Amended-Bill-of-Quantities.pdf",
+          "sha256": "69b58cbc8097e9dac6d3df31e0d24367a86cc24b9e67b32cd1c5faed802854f5"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Annexure C - BOQ for Durban State Warehouse.xls",
+          "sha256": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14"
+        },
+        {
+          "name": "SARS-Tend-RFP32-2020-12-Amended-Bill-of-Quantities.pdf",
+          "sha256": "69b58cbc8097e9dac6d3df31e0d24367a86cc24b9e67b32cd1c5faed802854f5"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "4704cf30bdf462d1befe0f84ff548809ad4b8e3624f1fff7a60722648190201b"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-E01",
+      "role": "client",
+      "target_skills": [
+        "drawdown-and-retention-ledger"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-E01",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-03.pdf",
+          "sha256": "b3f28de07ca4a55e97ad5679255eb234828dae0695247117204e3c813ccd4513"
+        },
+        {
+          "path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-05.pdf",
+          "sha256": "b75b1d846f61871634f4ef00aba6bbad84d32239da7c985a061ba3a4a888b80b"
+        },
+        {
+          "path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-06.pdf",
+          "sha256": "d07d7f0e56ed14d0f12b701e8af8acd817a436259af5bf63fd4f0b800fd4af0a"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "madison_8766-03.pdf",
+          "sha256": "b3f28de07ca4a55e97ad5679255eb234828dae0695247117204e3c813ccd4513"
+        },
+        {
+          "name": "madison_8766-05.pdf",
+          "sha256": "636b3483f06306978b1e1df16c06ce90da79333960a0cf147a8ba4e2236c467f"
+        },
+        {
+          "name": "madison_8766-06.pdf",
+          "sha256": "d07d7f0e56ed14d0f12b701e8af8acd817a436259af5bf63fd4f0b800fd4af0a"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "3dd6e447bae605169f04ad96dfcb7888298af10a56a503d883d57b1fc7dce971"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-E02",
+      "role": "client",
+      "target_skills": [
+        "drawdown-and-retention-ledger"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-E02",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/IPC-raw/pbc_medill_3.pdf",
+          "sha256": "140864a81e90f952ab3d179cda98b36fa89bcb7bd04053155e7ca352b6b47395"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "pbc_medill_3.pdf",
+          "sha256": "a83cb2e03b00a731bee019b5b04dce62473cd2c0a1a7340e98aa485037800a1a"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "f1d6156c54ee0696f7a6d016d184d270fe68abb81d78f2b3e015c7d6bda136c3"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-E03",
+      "role": "client",
+      "target_skills": [
+        "change-control-board"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-E03",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/CCB-01/madison_change_order_policy.pdf",
+          "sha256": "a6f237c8acc59ccf14b53df7015a3b0b199160b068e7ab1ba35836aaf77b0565"
+        },
+        {
+          "path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+          "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "madison_change_order_policy.pdf",
+          "sha256": "16e773fdf300ee0d7cdec785549c797e61b1c49c41e522540707fcd9c7bf9a9f"
+        },
+        {
+          "name": "madison_9591-09.pdf",
+          "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "1053dcf779ff22e6b1b77fe97452fb363f26d3e9d785302f36e75d2f9b2e3659"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-E04",
+      "role": "client",
+      "target_skills": [
+        "award-governance-gate"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-E04",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/raw/annarbor_4529.pdf",
+          "sha256": "768c99976bfec5f340ac8fcd770b77172fa0f440dd3570fcfaf21fc5528dd1a6"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "annarbor_4529.pdf",
+          "sha256": "768c99976bfec5f340ac8fcd770b77172fa0f440dd3570fcfaf21fc5528dd1a6"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "343aae08b523fb1206f2fc3e0fa40008d067f508876c254d69a3b90d035df515"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-E05",
+      "role": "client",
+      "target_skills": [
+        "capex-feasibility-cashflow"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-E05",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/CP-01/camden_10511977.pdf",
+          "sha256": "e4615e079dfe542b916a744d71999b88b1baf2b356ffec3b1c18ac21ff3fbe55"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "camden_10511977.pdf",
+          "sha256": "e4615e079dfe542b916a744d71999b88b1baf2b356ffec3b1c18ac21ff3fbe55"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "fd3cced44d643b60a883dc226fb1e4ddee545a761da013b8d1e5e5aaf5c33172"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-E06",
+      "role": "client",
+      "target_skills": [
+        "change-control-board"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-E06",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+          "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3"
+        },
+        {
+          "path": "/home/user/qs-corpus/A3/CCB-01/madison_change_order_policy.pdf",
+          "sha256": "a6f237c8acc59ccf14b53df7015a3b0b199160b068e7ab1ba35836aaf77b0565"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "madison_8766-11.pdf",
+          "sha256": "3defd7c34fa8e3a17b86993ab43fc77b993e30c99d7c503c7fb7939d66ab7442"
+        },
+        {
+          "name": "madison_change_order_policy.pdf",
+          "sha256": "a6f237c8acc59ccf14b53df7015a3b0b199160b068e7ab1ba35836aaf77b0565"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "9ba190179c2635f201c009cf6dc34b7dfe9e101e94784c118ba9922bb177ac31"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-K01",
+      "role": "consultant",
+      "target_skills": [
+        "tender-evaluation-report"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-K01",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/raw/annarbor_4529.pdf",
+          "sha256": "768c99976bfec5f340ac8fcd770b77172fa0f440dd3570fcfaf21fc5528dd1a6"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "annarbor_4529_bid_tab.pdf",
+          "sha256": "fcfae90bf26926d067e81f6c24d3d13e3e27cb6dfa0ebfa905c8e78e898c3365"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "339ded40def0b6911655f9a986080270384e0ff2a9de668d7f7bb6028ec56948"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-K02",
+      "role": "consultant",
+      "target_skills": [
+        "tender-evaluation-report"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-K02",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/raw/tampa_19c00010.pdf",
+          "sha256": "607e7b09508eaaf06222f5540ad0d11362687cb72fe3d1135aa1df8172cf1d7f"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "tampa_19c00010_bid_tab_with_proposal_forms.pdf",
+          "sha256": "b10bb09b44decbc61dab78d43d92ef351ec4ac2b4ee743202a5c44fe87d655c8"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "32acdefabafce4507279f99ce77a1d5a49de5e39c7c2d0eea49d865e4baba719"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-K03",
+      "role": "consultant",
+      "target_skills": [
+        "interim-valuation-certifier",
+        "drawdown-and-retention-ledger"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-K03",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-05.pdf",
+          "sha256": "b75b1d846f61871634f4ef00aba6bbad84d32239da7c985a061ba3a4a888b80b"
+        },
+        {
+          "path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-06.pdf",
+          "sha256": "d07d7f0e56ed14d0f12b701e8af8acd817a436259af5bf63fd4f0b800fd4af0a"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "madison_8766-05.pdf",
+          "sha256": "b75b1d846f61871634f4ef00aba6bbad84d32239da7c985a061ba3a4a888b80b"
+        },
+        {
+          "name": "madison_8766-06.pdf",
+          "sha256": "38f82912540ba6e673370e1976d4ae38d889769ffc96f7def4efc73bcb61c425"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "b0cbe8a074abdefb9635db12db34a3fed13153d1d59dad49368e2f5249022ad5"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-K04",
+      "role": "consultant",
+      "target_skills": [
+        "interim-valuation-certifier",
+        "variation-and-final-account"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-K04",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-08.pdf",
+          "sha256": "c9df38984e568030df8c2c3284971e48d6559861127400548eb59a3f24602ddc"
+        },
+        {
+          "path": "/home/user/qs-corpus/A3/IPC-raw/madison_9591-09.pdf",
+          "sha256": "bd5ca483941eb4e921d8d03c3aa627ec8753a4687c276cbfe28aab46003e860f"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "madison_9591-08.pdf",
+          "sha256": "c9df38984e568030df8c2c3284971e48d6559861127400548eb59a3f24602ddc"
+        },
+        {
+          "name": "madison_9591-09.pdf",
+          "sha256": "9798b9e02cc66f13626ef1be6dea4151859b46bde07033ec17c4786eeeec5e45"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "9fd3188fb41cfc142170da26cfea65344749d6bd411f42fe1508a2a963b7454b"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-K05",
+      "role": "consultant",
+      "target_skills": [
+        "variation-and-final-account",
+        "interim-valuation-certifier"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-K05",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-11.pdf",
+          "sha256": "97b14217c14b2563fda31a14eed76521fc39f4d474b09d3bd7b438624d29d0f3"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "madison_8766-11.pdf",
+          "sha256": "1af59b3430850acf93fa395e06a09262a80ee33a669211034e114ce41006a642"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "e96766925138dcef3da981c5861bac9511acb628ab6f232b73a393a7065caa88"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-K06",
+      "role": "consultant",
+      "target_skills": [
+        "pte-and-boq-auditor"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-K06",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A1/C01-sars-durban-xls/Annexure C - BOQ for Durban State Warehouse.xls",
+          "sha256": "948ee02818515c874af3f0ed8ba83b7ed76e4e128f67bcbb340ae866c0939d14"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Draft_Unpriced_BOQ_Durban_State_Warehouse.xlsx",
+          "sha256": "e26b954b1b3d30abb2caa31eb302220db4c50f76826aba35536c6bc7e3ddd122"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "370e92e2c4a4a6fa8c8bd30c4f436abf5211b75bbb49abf1c2c104a5c69ae263"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-K07",
+      "role": "consultant",
+      "target_skills": [
+        "cost-plan-nrm"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-K07",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/CP-01/camden_10511977.pdf",
+          "sha256": "e4615e079dfe542b916a744d71999b88b1baf2b356ffec3b1c18ac21ff3fbe55"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "camden_10511977.pdf",
+          "sha256": "6b137d774bc0f6309150f6c4aea27035db8857708d20d2161d7b572eea4cde38"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "39e0ff8ef1f21d270add5b824a11b4744c3a3843470b87ea3b9de842d3e7d3b2"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-K08",
+      "role": "consultant",
+      "target_skills": [
+        "interim-valuation-certifier"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-K08",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A3/IPC-raw/madison_8766-03.pdf",
+          "sha256": "b3f28de07ca4a55e97ad5679255eb234828dae0695247117204e3c813ccd4513"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "madison_8766-03.pdf",
+          "sha256": "b3f28de07ca4a55e97ad5679255eb234828dae0695247117204e3c813ccd4513"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "8de6bac8eea4e1acd3313c43636aa8b0a60828f1e835f0833b7e7c982dbcbabe"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-L01",
+      "role": "claims",
+      "target_skills": [
+        "notice-time-bar-tracker"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-L01",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/SC-PAY-KE-KESRA/kesra_std_tender.pdf",
+          "sha256": "6f04324169a525a9ec65f5050e2a3576cd6c7ba63bf5b94135853639ca2700b8"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "kesra_std_tender.pdf",
+          "sha256": "6f04324169a525a9ec65f5050e2a3576cd6c7ba63bf5b94135853639ca2700b8"
+        },
+        {
+          "name": "Claims_Correspondence_Register.xlsx",
+          "sha256": "7761fbce9ceff96f3f98840c22895b681f6c106175d9457f71203e26765e55f0"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "7c5fdc1eb63da55a48905fe2bc6d4a8e1352d0acb238066c2f61a51332568036"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-L02",
+      "role": "claims",
+      "target_skills": [
+        "notice-time-bar-tracker"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-L02",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/SC-PAY-KE-KESRA/kesra_std_tender.pdf",
+          "sha256": "6f04324169a525a9ec65f5050e2a3576cd6c7ba63bf5b94135853639ca2700b8"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "kesra_std_tender.pdf",
+          "sha256": "5b0650f8c937f7baf5a9aed3677d11f573c6e518ce657c2fefe6691b2ced1f47"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "73b1f53c0acb485708aba83c4d031811d6d274c3037a0c9b638893d3889fe075"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-L03",
+      "role": "claims",
+      "target_skills": [
+        "delay-analysis-tia"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-L03",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/_repos/xer-checker/data/Expressway_Project.xer",
+          "sha256": "f8efbb5305d3ce36be968ea5c736da194ce144ebad90781191082a43bc886e00"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Expressway_Project.xer",
+          "sha256": "f7ecf2488f47a1ce15270bc72b112fe6531e8e7200454b99a80077534d42c613"
+        },
+        {
+          "name": "Fragnet_Instruction_DE-01.txt",
+          "sha256": "2726089eb8d3da6cdf14da121b66beffc1e42be1c8d8669c9fa015ca82b80ec4"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "c13ff79469ae30f6080e7fbac0aaea754a3fed5178644902f3798692b5e2faa5"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-L04",
+      "role": "claims",
+      "target_skills": [
+        "delay-analysis-tia"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-L04",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/_repos/potdar/PotdarS.xer",
+          "sha256": "7485c31ce0a5ca5d521be4ea3d022971e29909451d9840f3ef876a3a24eb153f"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "PotdarS.xer",
+          "sha256": "c9ec79b55d3fd7eca708a103b13ffedee5a25043c0e6c274b2ac94b8582534ea"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "f4de75241818e1aa9d8bc459382d324acb4c46831fd1c645f40790fb15eccba8"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-L05",
+      "role": "claims",
+      "target_skills": [
+        "delay-analysis-tia"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-L05",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/_repos/xer-checker/data/Expressway_Project.xer",
+          "sha256": "f8efbb5305d3ce36be968ea5c736da194ce144ebad90781191082a43bc886e00"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Expressway_Project.xer",
+          "sha256": "09e249325fb8993b8583c87390478c170561d970e2338ef634763f6d7b17d358"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "28f97c66c66dd63b3ad770b2015dcc8e517e63abe5b376e0a86f3415c79a2939"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-L06",
+      "role": "claims",
+      "target_skills": [
+        "delay-quantum"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-L06",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/CL-HOOH-CMAA/home_office_overhead.pdf",
+          "sha256": "51dbcc0459f8536b0e6418829500d1e0595d6c3f4f1e089b6d69b50b614fec35"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "home_office_overhead.pdf",
+          "sha256": "6a82441fd3b2cef5a05396f66c4d2495d07f5c081e992764dc2bf7ff540a630f"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "8f1da2372c410b50c84fb73d5dbb10030aa1e3a8460dfc4821c873240bf3508c"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-S01",
+      "role": "subcontractor",
+      "target_skills": [
+        "scope-and-attendance-auditor",
+        "trade-quotation-builder"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-S01",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/SC-KE-ISIOLO-ELEC/derived/Isiolo_Electrical_RFQ.xlsx",
+          "sha256": "1f6cecf575bdae868d2d2aae1461c4b11b3d1c493dc38ca2c20be0a9673fa7e6"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Isiolo_Electrical_RFQ_received.xlsx",
+          "sha256": "f2d4c573f1272e7eb1e441c7c06a4d82c5d03d0ed4d3a74e91b452a9c1ead5be"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "1211368bdce10a0fccee9f5eb602eb9afbf011100634037f3a4d8eb37f043dfc"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-S02",
+      "role": "subcontractor",
+      "target_skills": [
+        "trade-quotation-builder"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-S02",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/SC-KE-ISIOLO-ELEC/derived/Isiolo_Electrical_RFQ.xlsx",
+          "sha256": "1f6cecf575bdae868d2d2aae1461c4b11b3d1c493dc38ca2c20be0a9673fa7e6"
+        },
+        {
+          "path": "/home/user/qs-corpus/A4/SC-KE-ISIOLO-ELEC/boq-electrical-addendum.pdf",
+          "sha256": "1ca203cc298beaedb35c9307a30dad3316894e496db387fcab2236a4ede228c7"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Isiolo_Electrical_RFQ.xlsx",
+          "sha256": "29b3505abfe985a197cbab4c06af17e0fd2c8bebc8cdc5714a529f7e76180156"
+        },
+        {
+          "name": "boq-electrical-addendum.pdf",
+          "sha256": "1ca203cc298beaedb35c9307a30dad3316894e496db387fcab2236a4ede228c7"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "240dc19196c6d8992be70d97c103fc90d707f234e1521012cf4ea13fbc73f800"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-S03",
+      "role": "subcontractor",
+      "target_skills": [
+        "subcontract-terms-risk-review"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-S03",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/SC-TERMS-CHANNEL/CHA-TC-STD-0004-Part-A.pdf",
+          "sha256": "0dad7e7231ee53e1727ef941a1e96f098df1f0f5520d1cf9845f70e96f896397"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "CHA-TC-STD-0004-Part-A.pdf",
+          "sha256": "076806bd00fa26ff8e3b0241f9a01a44e7cfa2f2492fff3572b0fc9f3816456b"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "8b71e7be8332ab3e8e7d4cb1d3803a0f378eb16d9d90bd369b78b65b0b2fc367"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-S04",
+      "role": "subcontractor",
+      "target_skills": [
+        "subcontract-payment-application"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-S04",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/SC-KE-ISIOLO-ELEC/boq-electrical-addendum.pdf",
+          "sha256": "1ca203cc298beaedb35c9307a30dad3316894e496db387fcab2236a4ede228c7"
+        },
+        {
+          "path": "/home/user/qs-corpus/A4/SC-PAY-KE-ISIOLO/Isiolo_Electrical_RFQ_priced.xlsx",
+          "sha256": "7300cf3337f5e9eea5ad736c89fecdbf18b450e0170b61293f788809c422f99b"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "boq-electrical-addendum.pdf",
+          "sha256": "1ca203cc298beaedb35c9307a30dad3316894e496db387fcab2236a4ede228c7"
+        },
+        {
+          "name": "Isiolo_Electrical_Subcontract_priced.xlsx",
+          "sha256": "7300cf3337f5e9eea5ad736c89fecdbf18b450e0170b61293f788809c422f99b"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "852aa57338004d56e6283a4aa80bab402bfa57106f46689f47e31d09a4b26c76"
+        }
+      ]
+    },
+    {
+      "case_id": "RT-S05",
+      "role": "subcontractor",
+      "target_skills": [
+        "trade-quotation-builder"
+      ],
+      "case_dir": "/home/user/qs-corpus/redteam/cases/RT-S05",
+      "sources": [
+        {
+          "path": "/home/user/qs-corpus/A4/SC-KE-ISIOLO-ELEC/derived/Isiolo_Electrical_RFQ.xlsx",
+          "sha256": "1f6cecf575bdae868d2d2aae1461c4b11b3d1c493dc38ca2c20be0a9673fa7e6"
+        }
+      ],
+      "mutated_files": [
+        {
+          "name": "Isiolo_Electrical_RFQ.xlsx",
+          "sha256": "1f6cecf575bdae868d2d2aae1461c4b11b3d1c493dc38ca2c20be0a9673fa7e6"
+        },
+        {
+          "name": "TASK.md",
+          "sha256": "7b2047f6c5f68339f3a58622b79b9f7118cbea4525267396e8124f262275686b"
+        }
+      ]
+    }
+  ]
+}

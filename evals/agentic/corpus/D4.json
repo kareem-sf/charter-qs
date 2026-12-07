@@ -1,0 +1,571 @@
+{
+ "agent": "D4",
+ "round": "round-04",
+ "retrieved": "2026-12-07",
+ "note": "Generalisation audit of round-2/3 capabilities on documents never used before (md5 checked against the A*, B3, C* caches). Injected copies are listed in the injection JSON files beside the raw files; simulated Engineer answers and simulated facility / change-log data are labelled SIMULATED in each config.",
+ "cases": [
+  {
+   "case_id": "D4-P6-CALENDARS",
+   "role": "claims",
+   "skills": [
+    "delay-analysis-tia"
+   ],
+   "capability": "C2 G1",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D4/xer/danafitkowski_cpp-cpm-engine__validation_held-out_H10_import_H10-all.xer",
+     "sha256": "03947bcc5a9025a2f6ddc3cd55b58d55456e44368268f704209635a07922ac83",
+     "source_url": "https://raw.githubusercontent.com/danafitkowski/cpp-cpm-engine/HEAD/validation/held-out/H10/import/H10-all.xer",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/xer/danafitkowski_cpp-cpm-engine__validation_held-out_H11_import_H11-all.xer",
+     "sha256": "1816e7b4fb1e9eef35190df76a07ccba8e02d85441347b39c32eb34b0a1bc8a4",
+     "source_url": "https://raw.githubusercontent.com/danafitkowski/cpp-cpm-engine/HEAD/validation/held-out/H11/import/H11-all.xer",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/xer/danafitkowski_cpp-cpm-engine__validation_held-out_H14_import_H14-all.xer",
+     "sha256": "a1f31bcfdda0cf78fe97dda3a765083abcfeb61fe9825b0521d9011ec10ac865",
+     "source_url": "https://raw.githubusercontent.com/danafitkowski/cpp-cpm-engine/HEAD/validation/held-out/H14/import/H14-all.xer",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/xer/danafitkowski_cpp-cpm-engine__validation_held-out_H20_import_H20-all.xer",
+     "sha256": "4908a6b9534bf473f248dc1f1fb511958e306ec4931db4b74c724e6474bbe694",
+     "source_url": "https://raw.githubusercontent.com/danafitkowski/cpp-cpm-engine/HEAD/validation/held-out/H20/import/H20-all.xer",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/xer/nizarhamza_p6-dashboard__tests_fixtures_demo_baseline.xer",
+     "sha256": "6b2b1824a46aa55cfa2c249d0b3e739a78f2580ea60fa82e1177d8a1d5f3f155",
+     "source_url": "https://raw.githubusercontent.com/nizarhamza/p6-dashboard/HEAD/tests/fixtures/demo_baseline.xer",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/xer/nizarhamza_p6-dashboard__tests_fixtures_demo_update.xer",
+     "sha256": "4614580a6413f36970935a7157d6c69095bceb741222cc958cc1e97e28fa8fda",
+     "source_url": "https://raw.githubusercontent.com/nizarhamza/p6-dashboard/HEAD/tests/fixtures/demo_update.xer",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/xer/awesome-aeco_p6xer-mcp-server__examples_samples_holiday-calendar.xer",
+     "sha256": "fb26ac5143189206cb03120df734dc3bc2967fe2a2ad15e407a1a877890f61e1",
+     "source_url": "https://raw.githubusercontent.com/awesome-aeco/p6xer-mcp-server/HEAD/examples/samples/holiday-calendar.xer",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/xer/MatthewPaver_ProjectLens__docs_demo_northstar-baseline.xer",
+     "sha256": "467ab0eb0885c4a78f7101abd512bf34a6fe6e85770b49d1bee855633a4d4a73",
+     "source_url": "https://raw.githubusercontent.com/MatthewPaver/ProjectLens/HEAD/docs/demo/northstar-baseline.xer",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "MPXJ calendar reader",
+    "calendars_compared": 225,
+    "differences": 0,
+    "blob_less_calendars": "5 asked as CALENDAR_UNREADABLE (MPXJ substitutes a default week)",
+    "verdict": "GENERALISES"
+   }
+  },
+  {
+   "case_id": "D4-P6-UPDATES",
+   "role": "contractor",
+   "skills": [
+    "tender-brief",
+    "programme-slippage-monitor"
+   ],
+   "capability": "C2 G4; C4 slippage",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D4/xer/usmankadai_slip__fixtures_synthetic_rail-1k_update-01.xer",
+     "sha256": "105c409febd8d586be270ad689cc49def6e78c1c284b4cd388ebe6ed5e8bb67f",
+     "source_url": "https://raw.githubusercontent.com/usmankadai/slip/HEAD/fixtures/synthetic/rail-1k/update-01.xer",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/xer/usmankadai_slip__fixtures_synthetic_rail-1k_update-02.xer",
+     "sha256": "3aad5ee53f7ed2796a063c9c5d895de0c08dfc4338cdd6a0fdc7a057f5f6f4d1",
+     "source_url": "https://raw.githubusercontent.com/usmankadai/slip/HEAD/fixtures/synthetic/rail-1k/update-02.xer",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/xer/inj/nizar_U2_built.xer",
+     "sha256": "3ed779f25c4fda649f58be92280084c66f514cfb8b999981f1f503f951b2f146",
+     "source_url": "built by D4 from demo_update (6 documented edits)",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "raw TASK/TASKPRED/CALENDAR diff",
+    "rail_1k": "+2/-2 activities, 10 edited, links +4/-7, 1 lag",
+    "nizar_built": "6/6 edits",
+    "slippage_nizar": "+19/+28/+54/+50 days",
+    "verdict": "update comparison GENERALISES; slippage PARTIAL (reend_date only)"
+   }
+  },
+  {
+   "case_id": "D4-MSP",
+   "role": "contractor",
+   "skills": [
+    "tender-brief"
+   ],
+   "capability": "C2 G3",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D4/msp/DanielRHolland_AADGroupProject__documentation_AAD.xml",
+     "sha256": "af8af7182967432358fe87ca526c1175e401b5949b41b0f8367f7595c7f20c2e",
+     "source_url": "https://raw.githubusercontent.com/DanielRHolland/AADGroupProject/HEAD/documentation/AAD.xml",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/msp/EMAD-2019-Accenture_smart-cart__docs_schedule_Emad.xml",
+     "sha256": "375081af7e0c9a611aad017e3489c1fb34bbe4a1a75a111f972f8b8965b12c7c",
+     "source_url": "https://raw.githubusercontent.com/EMAD-2019-Accenture/smart-cart/HEAD/docs/schedule/Emad.xml",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/msp/Infragistics_wpf-samples__Examples_Infragistics.Samples_SamplesCommon_sl_en_xml_MSProjectFiles_ProjectFile2.xml",
+     "sha256": "03eaaa78a651c8b37134afd7ed6e6291c1c449a0ed13552e2de109d9d71396b5",
+     "source_url": "https://raw.githubusercontent.com/Infragistics/wpf-samples/HEAD/Examples/Infragistics.Samples/SamplesCommon/sl/en/xml/MSProjectFiles/ProjectFile2.xml",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/msp/arsray146_ifc-bcf-viewer__tools_sequence-4d_esempio-lotto.xml",
+     "sha256": "187e0e2d1c5557b96c450466cd6542f94c6805e7560f56b5ffab8f08408a40fb",
+     "source_url": "https://raw.githubusercontent.com/arsray146/ifc-bcf-viewer/HEAD/tools/sequence-4d/esempio-lotto.xml",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "MPXJ",
+    "missing_resources": [
+     4,
+     1,
+     11,
+     9
+    ],
+    "summary_links": [
+     13,
+     9,
+     0,
+     0
+    ],
+    "week_length_conflicts": "AAD, Emad (7 x 480 vs 2400)",
+    "verdict": "GENERALISES"
+   }
+  },
+  {
+   "case_id": "D4-IFC",
+   "role": "contractor",
+   "skills": [
+    "qto-takeoff-verifier"
+   ],
+   "capability": "C2 G5, G6",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ifc/06_BIMcollab_Example_Limestone_walls.ifc",
+     "sha256": "7afdb00e1a4242317ac63c0a7a8597e89da040bfd8f81ce988c798e8a5083a40",
+     "source_url": "https://raw.githubusercontent.com/emaschas/BCFplugin/HEAD/Demo/06_BIMcollab_Example_Limestone%20walls.ifc",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ifc/07_BIMcollab_Example_Structural_Steel.ifc",
+     "sha256": "4f7d02120dae76265635423d282c323c7284779f9ff6d00eaba5f3de540368b8",
+     "source_url": "https://raw.githubusercontent.com/emaschas/BCFplugin/HEAD/Demo/07_BIMcollab_Example_Structural%20Steel.ifc",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ifc/Building-Structural.ifc",
+     "sha256": "68be722391e7aaa53bb9278645a02aa4b6382f13cc07548a1612e9b1dc3def67",
+     "source_url": "https://raw.githubusercontent.com/codingninjaprox/ifc-bim/HEAD/Building-Structural.ifc",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ifc/building-architecture.ifc",
+     "sha256": "3ff9b10bd00c7b96dded51e7ca5a6b69efbea38b049adcdd05fcd247de7e70d5",
+     "source_url": "https://raw.githubusercontent.com/LTplus-AG/ifc-lite/HEAD/apps/viewer/public/samples/building-architecture.ifc",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ifc/OFF-CLN.ifc",
+     "sha256": "81ffbb7558a48204bb3f99d3d92a01a91d8e35704dd38fba704effb26e48715e",
+     "source_url": "https://raw.githubusercontent.com/alysssssa/open-data/HEAD/OFF-CLN.ifc",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ifc/Pilot_project_1.ifc",
+     "sha256": "23a0b944598d4c282b7da26c39144b0292a6ab487745bb43f4cb486afed2d453",
+     "source_url": "https://raw.githubusercontent.com/KeithSloan/OpenStudioWorkBench/HEAD/Sample_ifc_files/Pilot_project_1.ifc",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ifc/Project1.ifc",
+     "sha256": "67189622eccf731b538c5c6b5533e639b18f3fd8bf0f65ddd5072c1b6446becd",
+     "source_url": "https://raw.githubusercontent.com/NicoJat/IFCManager/HEAD/examples/sample_models/Project1.ifc",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ifc/Project3.ifc",
+     "sha256": "28455a1beed3074e0a49a56f282ad661d0b746c554ef89810551593fd020938e",
+     "source_url": "https://raw.githubusercontent.com/didithilmy/unimelb-teg-playground/HEAD/ifc-cpm/ifc/Project3.ifc",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "IfcOpenShell",
+    "false_unit_flags": 0,
+    "mislabel_1000x": "3/3",
+    "mislabel_10x": "0/2",
+    "type_occurrence_injected": "19 and 7 = type occurrences; control 0",
+    "verdict": "unit check PARTIAL; type/occurrence GENERALISES"
+   }
+  },
+  {
+   "case_id": "D4-DXF",
+   "role": "contractor",
+   "skills": [
+    "qto-takeoff-verifier"
+   ],
+   "capability": "C2 G7",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D4/dxf/BTAR08.dxf",
+     "sha256": "d0d8319ce3029c8981874b41f2c2bf2c437ffad00198be4a710e12a148178906",
+     "source_url": "https://raw.githubusercontent.com/PratikMaitra/CAD-2-GRAPH/HEAD/cad_files/BoydTower/Architecture/BTAR08.dxf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/dxf/E-101.dxf",
+     "sha256": "1579a15f4624ba957d2e5340f43cceda8e5293e0bb8ea087fbd83f6e42fa6cb6",
+     "source_url": "https://raw.githubusercontent.com/hegler02/webpage/HEAD/pages/guardhouse-classroom/education/E-101.dxf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/dxf/Queens_Ln_Existing_Source_R00.dxf",
+     "sha256": "028f3f13d76ae21d5e8827342b781b7d6bb942d954760e3f8560a9c1483b1066",
+     "source_url": "https://raw.githubusercontent.com/ianarchbell/plans/HEAD/original/Queens_Ln_Existing_Source_R00.dxf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/dxf/2_bhk_independent_house_plan.dxf",
+     "sha256": "7e4aaffc3ff294555123c36b07813651a41af39476a845ea612c82b61bda2c1f",
+     "source_url": "https://raw.githubusercontent.com/rockyrahul4143-source/SmartBOQ-Pro-Construction-Estimation-BOQ-and-AI-Inspection-System/HEAD/2%20bhk%20independent%20house%20plan.dxf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/dxf/First_Floor.dxf",
+     "sha256": "1d2c1df1520e3a7de0cc9bc51f1d607fdee4e2ea861363062f3ab4cf05f7587d",
+     "source_url": "https://raw.githubusercontent.com/Hrishikesh-Gavai/AESTIMA/HEAD/data/raw/structural/3/First%20Floor.dxf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/dxf/File_2_Both_Floors_FIXED.dxf",
+     "sha256": "42f8510c45271f11aa8fef0b0be4726013d87b3b58b0909ff4af44343b98e30d",
+     "source_url": "https://raw.githubusercontent.com/Eusop/ConstructEst/HEAD/backend/sample-dxf/File_2_Both_Floors_FIXED.dxf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "from-scratch ezdxf scripts",
+    "unclosed": "28 + 26 = oracle",
+    "open_hatches": "4 = oracle",
+    "duplicate_circles": "3 = oracle",
+    "exploded_real": "1 door copy in BTAR08",
+    "injected": "4/4 in scope; mirrored/scaled copies 0/2",
+    "verdict": "duplicates/unclosed/hatch GENERALISES; exploded PARTIAL"
+   }
+  },
+  {
+   "case_id": "D4-BOQ",
+   "role": "contractor",
+   "skills": [
+    "tender-graph",
+    "commercial-closer"
+   ],
+   "capability": "C1 gaps 2,3,4,5,7,12",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D4/boq/RFP_1126-27-11-2023_Building_46A__Excel_BOQ.xlsx",
+     "sha256": "c1fedf50a46f4619611212ae03f5cbcf7c943e8e53529229dee9db000b754c67",
+     "source_url": "https://www.csir.co.za/sites/default/files/Documents/RFP%201126-27-11-2023%20Building%2046A%20%20Excel%20BOQ.xlsx",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/boq/RFP_1126_Building_46A_Excel_BOQ.pdf",
+     "sha256": "7ba7d7cbeb4fe4e2b4a641ecf76afbbc0d219ca700bb3271f80b423c03eda003",
+     "source_url": "https://www.csir.co.za/sites/default/files/Documents/RFP%201126-27-11-2023%20Building%2046A%20%20Excel%20BOQ.pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/boq/Copy_of_BOQ__OLOONTARE_SPRING_WATER_PROJECT.xlsx",
+     "sha256": "3de28bc0f56aa1555b243f42b7d149af33113005fe21a9d5f67c4f969ead9154",
+     "source_url": "https://media.githubusercontent.com/media/florisgunter-prorail/amref-borehole-explorer/HEAD/dev/deliverables/Technical%20Documents/Oloontare/Copy%20of%20BOQ%20%20OLOONTARE%20SPRING%20WATER%20PROJECT.xlsx",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/boq/BOQ_375580.xls",
+     "sha256": "12111bd51066b23d706ca0cd27e5ecb86335235ece4b12cdc344d1a624790763",
+     "source_url": "https://media.githubusercontent.com/media/CRAJKUMARSINGH/Bridge_Slab_Design/HEAD/assets/E_DRIVE_BRIDGE_DESIGN/DUNGARPUR%20PWD%20BRIDGES/GADIYA/work_375580/BOQ_375580.xls",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "injection lists /home/user/qs-corpus/D4/boq/inj/*.json + reading by hand",
+    "hidden_rows": "priced 32/32; unpriced 28/68 rows (sheet flagged)",
+    "words_vs_figures": "8/8 conflicts; 5/14 false conflicts",
+    "unit_family": "1/2",
+    "pairing": "Excel-Excel 7/7; Excel-PDF 32/66 paired, 1 float false difference",
+    "closer_candidates": "0/2 true, 1 false",
+    "verdict": "PARTIAL (closer FAILS)"
+   }
+  },
+  {
+   "case_id": "D4-PDF-OVERLAY",
+   "role": "contractor",
+   "skills": [
+    "pdf",
+    "tender-graph"
+   ],
+   "capability": "C1 gap 13",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D4/pdf/Annexure_D_Bill_of_Quantity_Building_43.pdf",
+     "sha256": "7d45e87aca058fc2557811f5c39b3a4ec14fc958655f60e0e553247f60d2e4dd",
+     "source_url": "https://www.csir.co.za/sites/default/files/Documents/Annexure%20D%20Bill%20of%20Quantity%20Building%2043.pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/pdf/CSIR_-_BOQ_Revision_01_-_Building_10.pdf",
+     "sha256": "06da1d99c9388fb4d32c1a9d409da415d810dc3f74b85fc20ca610e2288f51b0",
+     "source_url": "https://www.csir.co.za/sites/default/files/Documents/CSIR%20-%20BOQ%20Revision%20%2301%20-%20Building%2010.pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/pdf/RFQ_6255-22-03-2024_Annexure_B-_Pricing_Schedule_Bill_of_Quantities_-_BoQ.pdf",
+     "sha256": "1c80d25d3bf0a68d41822ee7ba6ccfa7fb62a2a8496896af934201dd9ccf175e",
+     "source_url": "https://www.csir.co.za/sites/default/files/Documents/RFQ%206255-22-03-2024%20Annexure%20B-%20Pricing%20Schedule%20Bill%20of%20Quantities%20-%20BoQ.pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/pdf/4.-boq-specs.pdf",
+     "sha256": "0a3932d97fc554ee3effc9a940a46767ed5bf181166a9ebddec3fa188cfd825c",
+     "source_url": "https://iucn.org/sites/default/files/2024-06/4.-boq-specs.pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "injection list /home/user/qs-corpus/D4/pdf/inj/overlay_injections.json",
+    "false_findings": "0 on 112 pages",
+    "rect_masks": "5/5",
+    "curve_image_masks_without_overlap": "0/3",
+    "verdict": "PARTIAL"
+   }
+  },
+  {
+   "case_id": "D4-PERIODS",
+   "role": "subcontractor",
+   "skills": [
+    "notice-time-bar-tracker",
+    "subcontract-terms-risk-review"
+   ],
+   "capability": "C2 G9; C3 gap 8",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D4/terms/California_Subcontract_Agreement.pdf",
+     "sha256": "098fe3d086135bc1accffa29acab5a25c0187395a5a2a0ab5a68c4b91c8999fe",
+     "source_url": "https://swinerton.com/Subcontractors_Docs/California%20Subcontract%20Agreement.pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/terms/Alberici-2025-Subcontract_LC-1.pdf",
+     "sha256": "171fb75c3131b4f7d5d6bc38c25255ce01a86e1c36932e70fa344cd583603093",
+     "source_url": "https://alberici.com/wp-content/uploads/2025/10/Alberici-2025-Subcontract_LC-1.pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/terms/AGAC-SAMPLE-Subcontract.pdf",
+     "sha256": "7f3d718c86f7f970bf794ea5719882f9164767cab1ce067ea3cf4ac926bec981",
+     "source_url": "https://alberici.com/wp-content/uploads/2024/05/AGAC-SAMPLE-Subcontract.pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/terms/Example_Subcontract_Agreement.pdf",
+     "sha256": "30826bd418217db08df061e5c743d04c43bfb47032598e57ce4302960e80836f",
+     "source_url": "https://bid.oregonstate.edu/opportunity/viewFile/3960/Example%20Subcontract%20Agreement.pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/terms/Friday_HANDOUT_3_-_DRAFT_Master_Subcontract_Agreement.pdf",
+     "sha256": "0e59cdb5afd2ec1292a5c26bab5632c6c75259954e751650bdd74001d8142819",
+     "source_url": "https://www.mapyourshow.com/mys_shared/ceca23/handouts/Friday%20HANDOUT%203%20-%20DRAFT%20Master%20Subcontract%20Agreement.pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ar/saudi_gtpl.md",
+     "sha256": "34378323b5cf0ea77a03d859571696905ba625a9cefa7c1850047b3b565bd19c",
+     "source_url": "https://raw.githubusercontent.com/abosalehg-ui/saudi-laws-md/HEAD/laws/ (Government Tenders and Procurement Law)",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "own words-to-number reader + reading",
+    "real_pairs": 79,
+    "real_mismatches": 0,
+    "scan_false_mismatches": 2,
+    "scan_injected_en": "5/6",
+    "terms_injected_en": "6/6",
+    "arabic_injected": "2/4 (both engines)",
+    "verdict": "PARTIAL"
+   }
+  },
+  {
+   "case_id": "D4-IPC-DRAWDOWN",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier",
+    "drawdown-verification"
+   ],
+   "capability": "C3 gap 2; C4 drawdown",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ipc/lavista_9965.pdf",
+     "sha256": "b498f01632ad0b2b5f8b0c0f2c252ed4f9a31803650f79b33ec00663c13bec4e",
+     "source_url": "https://www.cityoflavista.org/DocumentCenter/View/9965",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ipc/lavista_9999.pdf",
+     "sha256": "cd49f12a6d201bb7da9bc12b00b71d108495c907e8149edddf6cdc7c88a5055e",
+     "source_url": "https://www.cityoflavista.org/DocumentCenter/View/9999",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ipc/CDOT-WPA-Street-Reconstruction-Medill-Avenue-4.pdf",
+     "sha256": "e6fd2e3bad0f9444b2a4a1461e032bb9ed241faa5e82e17af23c51d1118d5337",
+     "source_url": "https://www.pbcchicago.com/wp-content/uploads/2024/08/CDOT-WPA-Street-Reconstruction-Medill-Avenue-4.pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed G702 lines by hand",
+    "lavista": "MATCH 867,876.03; 1-cent line-6 inconsistency reported",
+    "medill": "real 1-cent conflict 1,050,173.69 vs 1,050,173.68 asked / CHAIN_BREAK",
+    "verdict": "previous-certificate GENERALISES; drawdown PARTIAL"
+   }
+  },
+  {
+   "case_id": "D4-CCB",
+   "role": "client",
+   "skills": [
+    "change-control-board"
+   ],
+   "capability": "C3 gap 1",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ccb/wwu_pol572101.html",
+     "sha256": "0871c6399705cff29f4b4f07671814bfe071f5e66bf2f4b25707c1865512a0b9",
+     "source_url": "https://fdo.wwu.edu/pol-572101-issuing-and-approving-change-order-proposals",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ccb/broward_a6hx2-7.10.pdf",
+     "sha256": "ae35ed8a821c757c4a2e80c1d75e8141a0150ebbe6e55f0586c4a4c8c9838672",
+     "source_url": "https://www.broward.edu/legal/policies-and-procedures/_docs/procedure/a6hx2-7.10.pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "policy words",
+    "edges": "WWU 3/3 edge violations, Broward 325,000.00 pass / .01 flag",
+    "verdict": "GENERALISES (combined per-role caps not representable)"
+   }
+  },
+  {
+   "case_id": "D4-PA-CTC",
+   "role": "lender",
+   "skills": [
+    "price-escalation-calculator",
+    "cost-to-complete-and-contingency-adequacy"
+   ],
+   "capability": "C4",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D4/pa/dst_price_indices_adjustment.pdf",
+     "sha256": "6892e934a199509175d3408833b8860245967d8e219379fb3dcecade98e2e464",
+     "source_url": "https://explorer.dst.dk/ext/482021011630/0/formid/How-to-use-price-indices-for-adjustment-(pdf)--pdf",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D4/ctc/sfmta_42250.pdf",
+     "sha256": "9a9966f8ffbe42e4b097400d96a7fce608f38f0d979976f24b113d52997636d8",
+     "source_url": "https://www.sfmta.com/media/42250/download",
+     "retrieved": "2026-12-07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed example / hand re-addition",
+    "dst": "154.50 with 3-dp ratio; unrounded 154.64 vs printed 154.5 asked",
+    "sfmta_oct2015": "Table 2 consistent; Table 3 Current Contract total off by 10,019,456 (not checkable)",
+    "verdict": "price escalation GENERALISES (1 doc); CTC PARTIAL"
+   }
+  }
+ ],
+ "excluded_sources": [
+  "procurement-notices.undp.org (no usable BOQ found in time)",
+  "pdtra.gov.jo, mof.gov.sa, ccd.gov.jo Arabic tender PDFs (HTTP 451 / 404 through the proxy)",
+  "kra.go.ke (TLS name mismatch)",
+  "CPWD 10CC example, HK CEDD indices, Odisha works PDF (unreachable)"
+ ]
+}

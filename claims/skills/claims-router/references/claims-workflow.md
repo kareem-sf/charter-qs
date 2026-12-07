@@ -1,0 +1,8 @@
+# Claims Workflow Notes
+
+1. **Notice first.** Find every notice clause in the contract (claim notice, detailed particulars, interim and final claims, responses by the Engineer or Project Manager). Record the trigger wording exactly ("became aware or should have become aware", "end of the effects"). Mark a clause as a condition precedent only when its wording says the claim fails or the employer is discharged if the notice is late.
+2. **Programme integrity before analysis.** A time impact analysis is only as good as the unimpacted programme. The TIA skill first proves that its CPM engine reproduces the early dates, late dates and total float that P6 stored in the same `.xer`. If it cannot, it stops and asks the Engineer whether to accept the unreproduced programme (an engineer-only Fact, reported with the mismatch count) or reject it; prefer running the analysis in P6, or re-exporting after scheduling, over presenting numbers that P6 would not produce.
+3. **Fragnets are evidence.** Each delay fragnet needs a citation to a contemporaneous record (instruction, letter, site diary, RFI). Insert the fragnet where the event actually acted on the logic, not where it produces the biggest delay.
+4. **Report individual and cumulative effects.** Individual runs show which events drive the delay; the cumulative run shows the combined effect. Float absorbed by an event is reported as zero delay, not hidden.
+5. **Quantum follows time.** Use the delay days from the analysis the Engineer accepts. Choose a head office overhead method that the governing law and the contract accept, and show the alternatives as a range only when asked.
+6. **Concurrency and causation are not computed.** Flag them for the Engineer; never net them off inside the scripts.
