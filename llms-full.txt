@@ -1627,7 +1627,7 @@ table in $1,000) is a Fact. There is no default contingency percentage and no ad
 `currency`, `currency_decimals`, `lines[]` (`code`, `name`, `budget`, `incurred`, optional `committed`, at least one
 of `cost_to_complete` and `forecast_final`, optional `printed.remaining_budget` / `printed.variance`),
 `printed_totals` (`budget`, `incurred`, `cost_to_complete`, `forecast_final`, `remaining_budget`, `variance`),
-`contingency.remaining` (use `stated` for every figure the reports give), `contingency.definition`, optional
+`contingency.remaining` (use `statements` for every figure the reports give), `contingency.definition`, optional
 `contingency.budget_components[]` with `printed_total`, `risk_register[]` (`id`, `basis`, `exposure`),
 `adequacy.exposure_basis`, optional `adequacy.minimum_contingency` and `printed_total_exposure`,
 optional `funding.committed_funding` and `funding.multiplier`.
@@ -1636,6 +1636,15 @@ optional `funding.committed_funding` and `funding.multiplier`.
 
 - A line whose printed forecast is not incurred + cost to complete; a printed subtotal that is not the sum of its
   lines; a printed contingency total that is not the sum of its components: each asked as a DOCUMENT_CONFLICT.
+- Every printed total is re-added, committed and uncommitted included (`printed_totals`), and every printed subtotal
+  (`printed_subtotals: [{label, lines: [codes], <column>: Fact}]`); an unknown printed column is refused, not skipped.
+- Month-on-month movement (`previous_report`: label, lines by code, contingency_remaining): `Movement` sheet and flags
+  `SPENT_MORE_THAN_PREVIOUS_COST_TO_COMPLETE`, `FORECAST_INCREASED`, `INCURRED_DECREASED`, `BUDGET_CHANGED`,
+  `LINE_NEW_SINCE_PREVIOUS`, `LINE_REMOVED_SINCE_PREVIOUS`, `LINE_RENAMED_SINCE_PREVIOUS`, `CONTINGENCY_DRAWN_THIS_PERIOD`.
+- `stated_rounding_unit` (only when the report says in words that its figures are rounded, e.g. "rounded to the
+  first decimal ... totals may not equal line item sums"): subtotal, line and movement checks then accept the
+  difference that rule allows (figures combined x half the unit) as `WITHIN_STATED_ROUNDING` and ask only beyond it.
+  `previous_report.printed_totals` + `printed_movement` check a sentence such as "$41.9M was incurred this period".
 - Several stated figures for remaining contingency: DOCUMENT_CONFLICT asked first, with every citation.
 - A risk stated on a different basis from the test basis: asks for its exposure on the test basis.
 - Flags: `LINE_FORECAST_OVER_BUDGET`, `COMMITTED_EXCEEDS_FORECAST`, `NEGATIVE_COST_TO_COMPLETE`,
@@ -1684,7 +1693,14 @@ HARD_COST | RETENTION_RELEASE | ADVANCE_PAYMENT | SOFT_COST | CONTINGENCY | OTHE
   (DOCUMENT_CONFLICT with both values); `CHAIN_BREAK` and `CERTIFICATE_GAP` between certificates.
 - `CERTIFICATE_ALREADY_FUNDED`, `CERTIFICATE_CITED_TWICE`, `LINE_EXCEEDS_SUPPORT` (e.g. gross requested instead of
   net), `LINE_BELOW_SUPPORT`, `LINE_WITHOUT_SUPPORT`, `CONTINGENCY_EXCEEDED`, `FACILITY_EXCEEDED`, `NOT_IN_BALANCE`.
-- Two documents stating different drawn-to-date figures (`stated`): DOCUMENT_CONFLICT, asked first.
+- A certificate the draw register shows as funded no longer supports the line (its funded amount, or all of it, is
+  excluded) - the flag changes the figure.
+- Soft-cost invoices funded by earlier draws (`facility.invoices_funded_previously`: register entries with the amount
+  funded): `INVOICE_ALREADY_FUNDED` / `INVOICE_PARTLY_FUNDED` (only the balance supports the line);
+  `INVOICE_CITED_TWICE`; an invoice with the same vendor and number as another id (in the register or this request) is
+  `POSSIBLE_DUPLICATE_INVOICE` and asked (`invoices[].same_as.<id>`), never merged by the engine.
+- Non-blocking: supported amounts of every line whose support is known are returned in `provisional` with the question.
+- Two documents stating different drawn-to-date figures (`statements`): DOCUMENT_CONFLICT, asked first.
 
 ## Workflow
 
@@ -1719,7 +1735,8 @@ cycle. Read `references/monitoring-workflow.md` first.
   is no default contingency percentage, minimum contingency, tolerance or in-balance test.
 - Monitoring reports often state the same figure differently (contingency remaining under three definitions, a
   subtotal that is not the sum of its lines, a date in the text that differs from the table). Record every statement
-  under `stated`: the engine shows each and asks which governs (DOCUMENT_CONFLICT).
+  under `statements` (an Engineer decision goes in `ruling`, with `decided` = the values it decided; a
+  printed-figure ruling records `decided: {printed, computed}`; a ruling whose values changed is asked again): the engine shows each and asks which governs (DOCUMENT_CONFLICT).
 - Engines exit 3 with a `NEEDS_ENGINEER` envelope: ask its `ask_now` only, record the answer, re-run.
 - The engines compute and flag; the recommendation to fund and the adequacy opinion are the advisor's (`NOT_CHOSEN`).
 
@@ -1756,7 +1773,7 @@ metadata:
    target or baseline dates. When no key dates are given the engine offers the current update's milestones, each
    cited, and asks.
 2. **Reported key dates**: `updates` (exactly two: previous, current), each with `label`, `data_date` and
-   `dates: {key date name: Fact}`. Use `stated` when a report gives a date in both its text and a table.
+   `dates: {key date name: Fact}`. Use `statements` when a report gives a date in both its text and a table.
 
 ## What the engine detects
 
@@ -1766,6 +1783,14 @@ metadata:
   `KEY_ACTIVITY_RENAMED`, `ACTUAL_DATE_REWRITTEN`, `ACTUAL_DATE_REMOVED`, `ACTUAL_AFTER_DATA_DATE`,
   `FORECAST_BEFORE_DATA_DATE`, `DATA_DATE_NOT_ADVANCED`.
 - The same date stated differently (report text vs table): DOCUMENT_CONFLICT, asked first.
+- Reported mode also takes `updates[].float_days` and the current report's own sentence about the movement
+  (`stated_change`, signed calendar days): a sentence that contradicts the two cited dates is asked.
+- Dates: every forecast field the file states is read and cited (P6 remaining AND early dates; MSP dates of
+  unstarted tasks); agreeing fields are used, differing ones asked as a conflict, only absent ones asked as missing.
+- Key activities are matched by code AND by name / WBS path: a missing code matched by exactly one activity with the
+  same name and WBS is used and flagged `KEY_ACTIVITY_RECODED`; when the code and the name point to different
+  activities, or several share the name, the engine asks with each candidate cited.
+- MS Project baselines stored in the current file (`Task/Baseline`) are read: `LATE_AGAINST_BASELINE` per baseline.
 
 ## Workflow
 
@@ -2012,8 +2037,13 @@ metadata:
 - Which activity needs each material is a Fact. When it is missing the engine lists programme activities whose names
   share a word with the material, each cited to its `TASK` row, as options; it never picks one.
 - START or FINISH need point, buffer, transit, lead time and approval periods are Facts from the quotation, the RFQ,
-  the specification's submittal clause, or the Engineer. Weeks convert by 7; working days need the Engineer's
-  calendar-day equivalent.
+  the specification's submittal clause, or the Engineer. Weeks convert by 7; a period in working days names a cited
+  working calendar (`calendars.<name>`: working weekdays, holidays with the period the list covers, counting rule) and
+  is worked back step by step with live `WORKDAY.INTL` formulas; a count past the holiday list is asked.
+- The need date is read from every forecast field the file states (P6 remaining and early dates), cited; differing
+  fields are asked as a conflict.
+- Non-blocking: a pending period leaves the later dates blank in `<out>_PROVISIONAL.xlsx`; the steps already known
+  (required on site, leave supplier by ...) are returned with the question.
 - The need date is the programme's own forecast date (P6 remaining dates, MS Project dates of unstarted tasks). When
   the file does not state it the engine asks for a rescheduled export or a confirmed date; early, target and baseline
   dates are never substituted. An activity with an actual start is flagged `ACTIVITY_ALREADY_PAST_NEED_POINT`.
@@ -2021,7 +2051,7 @@ metadata:
 ## Workflow
 
 1. Write the contract: `{"materials": [{"item", "activity_code", "need", "site_buffer_days", "transit_days",
-   "lead_time": {"value", "unit"}, "approval_days"}]}`, every value a Fact.
+   "lead_time": {"value", "unit", "calendar"}, "approval_days"}], "calendars": {...}}`, every value a Fact.
 2. Run `scripts/plan_deliveries_from_programme.py --schedule <programme.xer|.xml> --config-json <deliveries.json> --out Delivery_Schedule.xlsx`.
 3. Exit 3: ask `ask_now`. Exit 2: the programme file is unreadable. Exit 0: present `deliveries` and the
    `ORDER_DATE_ALREADY_PASSED` flags with the activity's total float from the file.
@@ -2053,7 +2083,13 @@ printed worked example is not a rule: the engine asks for it.
 ## What the engine detects and asks by itself
 
 - Coefficients that do not add to 1 (or 100): asks which figure in the table is wrong.
-- A base or current index stated differently by two documents (`stated`): DOCUMENT_CONFLICT, asked first.
+- An index published in another currency than payment (`index_currency`): converted at the cited rate of each index's
+  own date; the rate source, direction and date are asked (DECISIVE) when not cited.
+- Printed terms that do not add up to the printed factor, even by less than half a printed unit: asked.
+- Rounding questions never hide flags: provisional / late-completion flags and the unrounded terms come back in
+  `findings_so_far`; money rounding waits in `deferred_presentation`.
+- A base or current index stated differently by two documents (`{"statements": [...]}`): DOCUMENT_CONFLICT, asked
+  first; the Engineer's answer is recorded as `ruling`.
 - A printed term, factor, value of work or adjustment that the cited inputs do not give at its printed precision:
   DOCUMENT_CONFLICT with both values (`printed_resolution` INPUTS or PRINTED after the Engineer answers).
 - The period is after the Time for Completion: asks for the contract's rule; with `LOWER_OF_EACH_INDEX` uses the lower
@@ -2099,14 +2135,26 @@ language) and re-run.
 - **Cross-dimension conversions** (volume to mass, length to mass): asks for a cited product-data factor.
 - **A conversion factor that contradicts the definitional constant** (e.g. 1.31 for cubic metres to cubic yards):
   DOCUMENT_CONFLICT with both values.
-- **Two documents giving different prices for one item** (`stated` list): DOCUMENT_CONFLICT, asked first.
+- **Two documents giving different prices for one item** (`statements` list): DOCUMENT_CONFLICT, asked first.
 - **Printed figures** (line quantity, tax, total): compared at the printed precision; a printed total whose label
   contradicts what it adds up to is flagged `PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE` and asked.
 - **Tax base and tax rounding**: asked unless a clause states them (never reverse-engineered from a printed tax).
-- **Delivery term**: rule set (Incoterms 2020 / 2010, UCC, delivered to site), term, named place and five
-  responsibilities, each cited. Working-day lead times need the supplier's calendar-day equivalent.
+  `EACH_LINE` / `EACH_LINE_AND_CHARGE` compute and round the tax line by line when the document states line tax;
+  `EACH_UNIT` rounds the tax per unit and multiplies by the quantity (vehicle / equipment quotes print it so);
+  printed per-line tax (`lines[].printed_tax`) is checked.
+- **Delivery term**: rule set (Incoterms 2020 / 2010, UCC, delivered to site), term and named place, then ALL the
+  responsibilities (carriage, insurance, export / import clearance, unloading, risk point) as ONE cited matrix: when it is
+  missing the engine asks one table question, offering the ICC rule's own allocation (cited to its articles) as an
+  option; a confirmed allocation that varies the rule, or quotation wording (`quotation_wording`) that contradicts it,
+  is flagged.
+- **Working-day lead times**: counted on a cited working calendar (`calendars.<name>`: working weekdays, holidays with
+  the period the list covers, counting rule); a count that runs past the holiday list is asked. Live `WORKDAY.INTL`.
+- **Non-blocking**: a pending fact leaves its cells blank; the engine still writes `<out>_PROVISIONAL.xlsx` (a `Pending`
+  sheet lists the questions) and returns `provisional`, `findings_so_far` and an `ask_table` (all pending items of the
+  top impact, for one confirmation turn). PRESENTATION items (rounding) wait in `deferred_presentation`.
 - Flags: `VALIDITY_SHORTER_THAN_REQUIRED`, `LEAD_TIME_MISSES_REQUIRED_DATE`, `PRICE_NOT_FIRM`,
-  `DELIVERY_TERM_DIFFERS_FROM_RFQ`, `ROUNDED_UP_TO_PACK`.
+  `DELIVERY_TERM_DIFFERS_FROM_RFQ`, `DELIVERY_TERM_ALLOCATION_VARIES_RULE`,
+  `QUOTATION_WORDING_CONTRADICTS_DELIVERY_ALLOCATION`, `ROUNDED_UP_TO_PACK`, `PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE`.
 
 ## Workflow
 
@@ -2143,7 +2191,9 @@ adjustment and a delivery plan. Read `references/supplier-workflow.md` first.
 - One A/B/C question per turn, in the Engineer's language. Never ask the Engineer to run commands or edit JSON.
 - Every value that can change a number or a decision is a Fact: `{"value", "source"}` cited `[File - Page/Sheet/Row]`
   or recorded from the Engineer. There is no default lead time, validity, tax base, rounding, delivery term or index.
-- When two documents state different values for the same fact, record both under `stated`: the engine shows both and
+- When two documents state different values for the same fact, record both under `statements` (shared `{"statements": [...], "ruling": {...}}` shape); a ruling records the statements
+  it decided (`ruling.decided`, and `decided: {printed, computed}` for a printed-figure ruling - the envelope's
+  `record_ruling_as` says what to copy) and is not applied once those change: the engine shows both and
   asks (DOCUMENT_CONFLICT). A printed total that the cited inputs do not give is also asked, never accepted silently.
 - Rounding or a tax base seen in printed figures is not a rule. Ask, or cite the clause that states it.
 - Every engine exits 3 with a `NEEDS_ENGINEER` envelope when a fact is missing: ask its `ask_now` only, record the

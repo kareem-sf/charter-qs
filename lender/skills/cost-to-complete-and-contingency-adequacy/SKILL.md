@@ -22,7 +22,7 @@ table in $1,000) is a Fact. There is no default contingency percentage and no ad
 `currency`, `currency_decimals`, `lines[]` (`code`, `name`, `budget`, `incurred`, optional `committed`, at least one
 of `cost_to_complete` and `forecast_final`, optional `printed.remaining_budget` / `printed.variance`),
 `printed_totals` (`budget`, `incurred`, `cost_to_complete`, `forecast_final`, `remaining_budget`, `variance`),
-`contingency.remaining` (use `stated` for every figure the reports give), `contingency.definition`, optional
+`contingency.remaining` (use `statements` for every figure the reports give), `contingency.definition`, optional
 `contingency.budget_components[]` with `printed_total`, `risk_register[]` (`id`, `basis`, `exposure`),
 `adequacy.exposure_basis`, optional `adequacy.minimum_contingency` and `printed_total_exposure`,
 optional `funding.committed_funding` and `funding.multiplier`.
@@ -31,6 +31,15 @@ optional `funding.committed_funding` and `funding.multiplier`.
 
 - A line whose printed forecast is not incurred + cost to complete; a printed subtotal that is not the sum of its
   lines; a printed contingency total that is not the sum of its components: each asked as a DOCUMENT_CONFLICT.
+- Every printed total is re-added, committed and uncommitted included (`printed_totals`), and every printed subtotal
+  (`printed_subtotals: [{label, lines: [codes], <column>: Fact}]`); an unknown printed column is refused, not skipped.
+- Month-on-month movement (`previous_report`: label, lines by code, contingency_remaining): `Movement` sheet and flags
+  `SPENT_MORE_THAN_PREVIOUS_COST_TO_COMPLETE`, `FORECAST_INCREASED`, `INCURRED_DECREASED`, `BUDGET_CHANGED`,
+  `LINE_NEW_SINCE_PREVIOUS`, `LINE_REMOVED_SINCE_PREVIOUS`, `LINE_RENAMED_SINCE_PREVIOUS`, `CONTINGENCY_DRAWN_THIS_PERIOD`.
+- `stated_rounding_unit` (only when the report says in words that its figures are rounded, e.g. "rounded to the
+  first decimal ... totals may not equal line item sums"): subtotal, line and movement checks then accept the
+  difference that rule allows (figures combined x half the unit) as `WITHIN_STATED_ROUNDING` and ask only beyond it.
+  `previous_report.printed_totals` + `printed_movement` check a sentence such as "$41.9M was incurred this period".
 - Several stated figures for remaining contingency: DOCUMENT_CONFLICT asked first, with every citation.
 - A risk stated on a different basis from the test basis: asks for its exposure on the test basis.
 - Flags: `LINE_FORECAST_OVER_BUDGET`, `COMMITTED_EXCEEDS_FORECAST`, `NEGATIVE_COST_TO_COMPLETE`,

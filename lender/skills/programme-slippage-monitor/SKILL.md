@@ -19,7 +19,7 @@ metadata:
    target or baseline dates. When no key dates are given the engine offers the current update's milestones, each
    cited, and asks.
 2. **Reported key dates**: `updates` (exactly two: previous, current), each with `label`, `data_date` and
-   `dates: {key date name: Fact}`. Use `stated` when a report gives a date in both its text and a table.
+   `dates: {key date name: Fact}`. Use `statements` when a report gives a date in both its text and a table.
 
 ## What the engine detects
 
@@ -29,6 +29,14 @@ metadata:
   `KEY_ACTIVITY_RENAMED`, `ACTUAL_DATE_REWRITTEN`, `ACTUAL_DATE_REMOVED`, `ACTUAL_AFTER_DATA_DATE`,
   `FORECAST_BEFORE_DATA_DATE`, `DATA_DATE_NOT_ADVANCED`.
 - The same date stated differently (report text vs table): DOCUMENT_CONFLICT, asked first.
+- Reported mode also takes `updates[].float_days` and the current report's own sentence about the movement
+  (`stated_change`, signed calendar days): a sentence that contradicts the two cited dates is asked.
+- Dates: every forecast field the file states is read and cited (P6 remaining AND early dates; MSP dates of
+  unstarted tasks); agreeing fields are used, differing ones asked as a conflict, only absent ones asked as missing.
+- Key activities are matched by code AND by name / WBS path: a missing code matched by exactly one activity with the
+  same name and WBS is used and flagged `KEY_ACTIVITY_RECODED`; when the code and the name point to different
+  activities, or several share the name, the engine asks with each candidate cited.
+- MS Project baselines stored in the current file (`Task/Baseline`) are read: `LATE_AGAINST_BASELINE` per baseline.
 
 ## Workflow
 

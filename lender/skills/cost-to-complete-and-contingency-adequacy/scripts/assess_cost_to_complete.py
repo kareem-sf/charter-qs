@@ -33,9 +33,9 @@ import openpyxl
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from qs_commercial_xlsx import reconcile_cells  # noqa: E402
-from qs_eitl import FactBook, NeedsEngineer, emit_needs_engineer  # noqa: E402
+from qs_eitl import FactBook, NeedsEngineer  # noqa: E402
 from qs_excel_engine import auto_fit_columns  # noqa: E402
-from qs_party_facts import (GateError, cited, fact_source, gate, mark_input, printed_check, src_text,  # noqa: E402
+from qs_party_facts import (Ctx, GateError, cited, emit, fact_source, gate, mark_input, printed_check, src_text,  # noqa: E402
                             style_header, write_flags, write_provenance)
 
 ROLE = "lender"
@@ -43,10 +43,87 @@ COLS = (("budget", "approved current budget", "الموازنة المعتمدة
         ("incurred", "cost incurred / certified to date", "التكلفة المتكبدة أو المعتمدة حتى تاريخه"))
 
 
-def compute(cfg: dict[str, Any]) -> dict[str, Any]:
+MOVE = (("budget", "budget"), ("incurred", "incurred"), ("forecast", "forecast_final"), ("ctc", "cost_to_complete"))
+
+
+def _previous(fb: FactBook, cfg: dict[str, Any], lines: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The previous month's cost report: the same lines (matched by their cited code), each figure a cited Fact."""
+    pr = cfg.get("previous_report")
+    if not pr:
+        return None
+    label = cited(fb, pr, "label", "previous_report.label", "Which report is the previous one (title, period / date)?",
+                  "ما التقرير السابق (العنوان والفترة)؟", kind="text", impact="MATERIAL")
+    out: dict[str, Any] = {"label": label, "lines": {}, "codes": set((pr.get("lines") or {}).keys())}
+    for code, pl in (pr.get("lines") or {}).items():
+        d: dict[str, Any] = {"name": pl.get("name")}
+        for k, src_key in MOVE:
+            if src_key in pl:
+                d[k] = cited(fb, pl, src_key, f"previous_report.lines[{code}].{src_key}",
+                             f"What {src_key.replace('_', ' ')} does the previous report give for {code}?",
+                             f"ما قيمة {src_key} للبند {code} في التقرير السابق؟", impact="MATERIAL")
+        if d.get("forecast") is None and d.get("ctc") is not None and d.get("incurred") is not None:
+            d["forecast"] = d["incurred"] + d["ctc"]
+        if d.get("ctc") is None and d.get("forecast") is not None and d.get("incurred") is not None:
+            d["ctc"] = d["forecast"] - d["incurred"]
+        out["lines"][code] = d
+    if "contingency_remaining" in pr:
+        out["contingency"] = cited(fb, pr, "contingency_remaining", "previous_report.contingency_remaining",
+                                   "What remaining contingency does the previous report give (same definition)?",
+                                   "ما الاحتياطي المتبقي في التقرير السابق؟", impact="MATERIAL")
+    return out
+
+
+def _movement(prev: dict[str, Any], lines: list[dict[str, Any]], remaining: Any,
+              flags: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Month-on-month movement per line: what changed, and the movements a monitor must explain."""
+    rows = []
+    cur_codes = {L["code"] for L in lines}
+    for code in sorted(prev["codes"] - cur_codes):
+        flags.append({"flag": "LINE_REMOVED_SINCE_PREVIOUS", "subject": code, "detail": f"in '{prev['label']}' only"})
+    for L in lines:
+        p = prev["lines"].get(L["code"])
+        if p is None:
+            flags.append({"flag": "LINE_NEW_SINCE_PREVIOUS", "subject": L["code"],
+                          "detail": f"not in '{prev['label']}'", "source": L["source"]})
+            continue
+        if p.get("name") and str(p["name"]).strip() != str(L["name"]).strip():
+            flags.append({"flag": "LINE_RENAMED_SINCE_PREVIOUS", "subject": L["code"],
+                          "detail": f"'{p['name']}' -> '{L['name']}'"})
+        if not L.get("ready"):
+            continue
+        mv = {"code": L["code"]}
+        for k, _ in MOVE:
+            if p.get(k) is not None and L.get(k) is not None:
+                mv[k] = L[k] - p[k]
+        rows.append(mv)
+        if mv.get("incurred") is not None and mv["incurred"] < 0:
+            flags.append({"flag": "INCURRED_DECREASED", "subject": L["code"],
+                          "detail": f"cost incurred to date fell by {-mv['incurred']} since '{prev['label']}': reversal "
+                                    "or correction to be explained", "source": L["source"]})
+        if mv.get("budget"):
+            flags.append({"flag": "BUDGET_CHANGED", "subject": L["code"],
+                          "detail": f"budget moved by {mv['budget']} since '{prev['label']}': match it to an approved "
+                                    "change / transfer"})
+        if mv.get("forecast") is not None and mv["forecast"] > 0:
+            flags.append({"flag": "FORECAST_INCREASED", "subject": L["code"],
+                          "detail": f"forecast final cost up {mv['forecast']} since '{prev['label']}'"})
+        if mv.get("incurred") is not None and p.get("ctc") is not None and mv["incurred"] > p["ctc"]:
+            flags.append({"flag": "SPENT_MORE_THAN_PREVIOUS_COST_TO_COMPLETE", "subject": L["code"],
+                          "detail": f"incurred this period {mv['incurred']} exceeds the previous cost to complete "
+                                    f"{p['ctc']}: the previous forecast understated the line"})
+    if prev.get("contingency") is not None and remaining is not None:
+        d = remaining - prev["contingency"]
+        rows.append({"code": "CONTINGENCY_REMAINING", "contingency": d})
+        if d < 0:
+            flags.append({"flag": "CONTINGENCY_DRAWN_THIS_PERIOD", "subject": "contingency",
+                          "detail": f"remaining contingency {prev['contingency']} -> {remaining} ({d})"})
+    return rows
+
+
+def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
+    ctx = ctx or Ctx()
     fb = FactBook(cfg)
-    flags: list[dict[str, Any]] = []
-    findings: list[dict[str, Any]] = []
+    flags, findings = ctx.flags, ctx.findings
     cur = cited(fb, cfg, "currency", "currency", "In which currency is the cost report stated?",
                 "بأي عملة تقرير التكاليف؟", kind="text", impact="MATERIAL")
     dp = cited(fb, cfg, "currency_decimals", "currency_decimals", "How many decimals does the report's currency use?",
@@ -128,17 +205,30 @@ def compute(cfg: dict[str, Any]) -> dict[str, Any]:
                          "In what unit is the funding table stated (e.g. 1000 for '$1,000')?",
                          "بأي وحدة جدول التمويل (مثلا 1000 لعمود بالألف)؟", impact="DECISIVE")
             funding = funding * mult if funding is not None and mult is not None else None
-    fb.require_complete()
+    prev = _previous(fb, cfg, lines)
+    unit = None
+    if "stated_rounding_unit" in cfg:
+        # only when the report states in words that its figures are rounded (cite the sentence, e.g. "rounded to the
+        # first decimal ... totals may not equal line item sums due to rounding"); never inferred from the figures
+        unit = cited(fb, cfg, "stated_rounding_unit", "stated_rounding_unit",
+                     "To what unit does the report state its figures are rounded (quote the sentence)?",
+                     "إلى أي وحدة يذكر التقرير أن أرقامه مقرّبة؟", impact="MATERIAL", minimum=Decimal(0))
+    tol = (lambda n: Decimal(n) * unit / 2) if unit is not None else (lambda n: None)  # noqa: E731
 
-    # ---- per-line arithmetic and internal consistency ----
+    # ---- per-line arithmetic and internal consistency (every line whose facts are known) ----
     for L in lines:
         ln = L["raw"]
+        L["ready"] = L["budget"] is not None and L["incurred"] is not None and (L["ctc"] is not None or L["fc_stated"]
+                                                                                is not None)
+        if not L["ready"]:
+            continue
         if L["ctc"] is not None:
             L["forecast"] = L["incurred"] + L["ctc"]
             if L["fc_stated"] is not None:
                 printed_check(fb, cfg, f"line.{L['code']}.forecast_final", f"{L['code']} forecast final cost",
                               L["forecast"], {"value": str(L["fc_stated"]), "source": fact_source(ln, "forecast_final")},
-                              findings, inputs_note=f"incurred {L['incurred']} + cost to complete {L['ctc']}")
+                              findings, inputs_note=f"incurred {L['incurred']} + cost to complete {L['ctc']}",
+                              tolerance=tol(2))
         else:
             L["forecast"] = L["fc_stated"]
             L["ctc"] = L["fc_stated"] - L["incurred"]
@@ -149,7 +239,8 @@ def compute(cfg: dict[str, Any]) -> dict[str, Any]:
             pv = (ln.get("printed") or {}).get(k)
             if pv is not None:
                 printed_check(fb, cfg, f"line.{L['code']}.{k}", f"{L['code']} {k.replace('_', ' ')}", val, pv, findings,
-                              inputs_note="budget - incurred" if k == "remaining_budget" else "budget - forecast")
+                              inputs_note="budget - incurred" if k == "remaining_budget" else "budget - forecast",
+                              tolerance=tol(3))
         if L["variance"] < 0:
             flags.append({"flag": "LINE_FORECAST_OVER_BUDGET", "subject": L["code"],
                           "detail": f"forecast {L['forecast']} exceeds budget {L['budget']} by {-L['variance']}",
@@ -160,41 +251,81 @@ def compute(cfg: dict[str, Any]) -> dict[str, Any]:
         if L["ctc"] < 0:
             flags.append({"flag": "NEGATIVE_COST_TO_COMPLETE", "subject": L["code"],
                           "detail": f"incurred {L['incurred']} exceeds forecast {L['forecast']}"})
+    all_ready = all(L["ready"] for L in lines)
     tot = {k: sum((L[k] for L in lines), Decimal(0)) for k in ("budget", "incurred", "ctc", "forecast", "remaining",
-                                                                "variance")}
+                                                                "variance")} if all_ready else {}
+    if all_ready and all(L["committed"] is not None for L in lines):
+        tot["committed"] = sum((L["committed"] for L in lines), Decimal(0))
+        tot["uncommitted"] = sum((L["uncommitted"] for L in lines), Decimal(0))
     pt = cfg.get("printed_totals") or {}
     names = {"budget": "budget", "incurred": "incurred", "ctc": "cost_to_complete", "forecast": "forecast_final",
-             "remaining": "remaining_budget", "variance": "variance"}
+             "remaining": "remaining_budget", "variance": "variance", "committed": "committed",
+             "uncommitted": "uncommitted"}
+    unknown = sorted(set(pt) - set(names.values()))
+    gate(not unknown, f"printed_totals {unknown} are not columns the engine re-adds ({sorted(names.values())}).")
     for k, pk in names.items():
-        if pk in pt:
+        if pk in pt and not (all_ready and k in tot):
+            gate(all_ready, f"printed_totals.{pk}: every line must carry that column to re-add it.")
+        if pk in pt and all_ready and k in tot:
             printed_check(fb, cfg, f"total.{pk}", f"Printed subtotal of {pk.replace('_', ' ')}", tot[k], pt[pk], findings,
+                          tolerance=tol(len(lines) + 1),
                           inputs_note=f"sum of the {len(lines)} cited lines")
-    comp_total = sum((c["amount"] for c in comps), Decimal(0)) if comps else None
-    if comps and "printed_total" in cont:
+    # every printed subtotal is re-added too (e.g. "Construction Subtotal (10 - 50)"), column by column
+    cols = {"budget": "budget", "committed": "committed", "incurred": "incurred", "forecast_final": "forecast",
+            "cost_to_complete": "ctc", "variance": "variance"}
+    by_code = {L["code"]: L for L in lines}
+    for st in cfg.get("printed_subtotals") or []:
+        label = str(st.get("label") or "")
+        codes = [str(c) for c in st.get("lines") or []]
+        gate(bool(label) and codes and all(c in by_code for c in codes),
+             f"printed_subtotals '{label}': every listed line code must be a cost line.")
+        for pk, k in cols.items():
+            if pk in st and all(by_code[c].get("ready") and by_code[c].get(k) is not None for c in codes):
+                printed_check(fb, cfg, f"subtotal.{label}.{pk}", f"Printed subtotal '{label}' {pk.replace('_', ' ')}",
+                              sum((by_code[c][k] for c in codes), Decimal(0)), st[pk], findings,
+                              inputs_note=f"sum of lines {', '.join(codes)}", tolerance=tol(len(codes) + 1))
+    movement = _movement(prev, lines, remaining, flags) if prev is not None else None
+    pm = (cfg.get("previous_report") or {}).get("printed_movement") or {}
+    for k, src_key in MOVE:
+        if src_key in pm and src_key in pt and src_key in ((cfg.get("previous_report") or {}).get("printed_totals") or {}):
+            # the report's own statement of this period's movement against its two printed totals
+            cur_t = cited(fb, pt, src_key, f"printed_totals.{src_key}", f"Printed total {src_key}?", f"الإجمالي {src_key}؟")
+            prv_t = cited(fb, cfg["previous_report"]["printed_totals"], src_key, f"previous_report.printed_totals.{src_key}",
+                          f"Previous printed total {src_key}?", f"الإجمالي السابق {src_key}؟")
+            if cur_t is not None and prv_t is not None:
+                printed_check(fb, cfg, f"movement.{src_key}", f"Stated movement in {src_key.replace('_', ' ')} this "
+                              "period", cur_t - prv_t, pm[src_key], findings,
+                              inputs_note=f"printed total {cur_t} - previous printed total {prv_t}", tolerance=tol(2))
+    comp_total = sum((c["amount"] for c in comps), Decimal(0)) if comps and all(c["amount"] is not None
+                                                                               for c in comps) else None
+    if comp_total is not None and "printed_total" in cont:
         printed_check(fb, cfg, "contingency.budget_components_total", "Printed contingency total", comp_total,
                       cont["printed_total"], findings, inputs_note=" + ".join(f"{c['name']} {c['amount']}" for c in comps))
-    fb.require_complete()
-
-    exposure = sum((r["exposure"] for r in risks), Decimal(0)) if risks else None
+    exposure = sum((r["exposure"] for r in risks), Decimal(0)) if risks and all(r["exposure"] is not None
+                                                                               for r in risks) else None
     if "printed_total_exposure" in adequacy and exposure is not None:
         printed_check(fb, cfg, "adequacy.total_exposure", "Printed total risk exposure", exposure,
                       adequacy["printed_total_exposure"], findings, inputs_note="sum of cited risk exposures")
-        fb.require_complete()
-    headroom = (remaining - exposure) if exposure is not None else None
-    if remaining < 0:
+    headroom = (remaining - exposure) if exposure is not None and remaining is not None else None
+    if remaining is not None and remaining < 0:
         flags.append({"flag": "CONTINGENCY_EXHAUSTED", "subject": "contingency", "detail": f"remaining {remaining}"})
     if headroom is not None and headroom < 0:
         flags.append({"flag": "CONTINGENCY_BELOW_RISK_EXPOSURE", "subject": "contingency",
                       "detail": f"remaining {remaining} - exposure {exposure} ({basis}) = {headroom}"})
-    if minimum is not None and remaining < minimum:
+    if minimum is not None and remaining is not None and remaining < minimum:
         flags.append({"flag": "CONTINGENCY_BELOW_REQUIRED_MINIMUM", "subject": "contingency",
                       "detail": f"remaining {remaining} < required minimum {minimum} (short {minimum - remaining})",
                       "source": fact_source(adequacy, "minimum_contingency")})
-    gap = (funding - tot["forecast"]) if funding is not None else None
+    gap = (funding - tot["forecast"]) if funding is not None and tot else None
     if gap is not None and gap < 0:
         flags.append({"flag": "FUNDING_GAP", "subject": "funding",
                       "detail": f"committed funding {funding} < forecast final cost {tot['forecast']} by {-gap}"})
-    return {"fb": fb, "flags": flags, "findings": findings, "currency": cur, "dp": dp, "lines": lines, "tot": tot,
+    for k, v in (tot or {}).items():
+        ctx.partial[f"total {k}"] = v
+    if remaining is not None and exposure is not None:
+        ctx.partial["contingency headroom over exposure"] = headroom
+    fb.require_complete()
+    return {"fb": fb, "movement": movement, "prev_label": prev["label"] if prev else None, "flags": flags, "findings": findings, "currency": cur, "dp": dp, "lines": lines, "tot": tot,
             "remaining": remaining, "risks": risks, "exposure": exposure, "headroom": headroom, "minimum": minimum,
             "funding": funding, "gap": gap, "basis": basis, "comps": comps, "comp_total": comp_total}
 
@@ -247,6 +378,15 @@ def write_workbook(out: Path, r: dict[str, Any]) -> list[tuple[str, str, Decimal
         cs.append(["Funding surplus / (gap) vs forecast final", f"=B{cs.max_row}-Cost_To_Complete!G{t}", ""])
         exp.append(("Contingency_Adequacy", f"B{cs.max_row}", r["gap"]))
     auto_fit_columns(cs)
+    if r.get("movement"):
+        mv = wb.create_sheet("Movement")
+        mv.append(["Code", f"Budget change since {r['prev_label']}", "Incurred this period", "Forecast change",
+                   "Cost-to-complete change", "Contingency change"])
+        style_header(mv, 6, ROLE)
+        for m in r["movement"]:
+            mv.append([m["code"]] + [float(m[k]) if m.get(k) is not None else None
+                                     for k in ("budget", "incurred", "forecast", "ctc", "contingency")])
+        auto_fit_columns(mv)
     write_flags(wb, r["flags"], ROLE)
     write_provenance(wb, r["fb"].ledger(), ROLE)
     wb.save(str(out))
@@ -263,10 +403,11 @@ def main() -> None:
               file=sys.stderr)
         sys.exit(4)
     cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig"))
+    ctx = Ctx()
     try:
-        r = compute(cfg)
+        r = compute(cfg, ctx)
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=cfg.get("language"))
+        emit(err, cfg, ctx)
         return
     except GateError as exc:
         print(str(exc), file=sys.stderr)
@@ -285,6 +426,7 @@ def main() -> None:
         else None, "headroom": str(r["headroom"]) if r["headroom"] is not None else None,
         "funding_gap": str(r["gap"]) if r["gap"] is not None else None,
         "adequacy_opinion": "NOT_CHOSEN: the Technical Advisor forms the adequacy opinion from the figures and flags.",
+        "movement_since_previous": [{k: str(v) for k, v in m.items()} for m in r.get("movement") or []] or None,
         "printed_checks": r["findings"], "flags": r["flags"], "formula_verification": rec,
         "provenance": r["fb"].ledger()}, ensure_ascii=False, indent=2, default=str))
     if status != "ok":
