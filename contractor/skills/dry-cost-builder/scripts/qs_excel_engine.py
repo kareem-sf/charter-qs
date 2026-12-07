@@ -2472,7 +2472,7 @@ def _hidden_sheet_findings(
         for fld in ("quantity", "rate", "amount"):
             d = to_decimal(getattr(it, fld))
             if d:
-                out[fld] = d
+                out[fld] = _clean_sum(d)  # the stored double read at the spreadsheet's 15 significant digits
         return out
 
     def _word_candidates(hw: list[str]) -> list[tuple[str, str, list[tuple[int, int]]]]:
@@ -2533,7 +2533,7 @@ def _hidden_sheet_findings(
             match = next((t for t in texts if _norm_text(t) in bill_desc), None)
             if match:
                 same = bill_desc[_norm_text(match)]
-                row_vals = {Decimal(str(v)) for _, v in nums}
+                row_vals = {_clean_sum(Decimal(str(v))) for _, v in nums}
                 for it in same:
                     eq = {fld: str(d) for fld, d in _item_numbers(it).items() if d in row_vals}
                     candidates.append({"bill_item": it.master_boq_id, "bill_description": it.raw_description[:160],
@@ -2594,7 +2594,7 @@ def _hidden_sheet_findings(
                     variants.append(("row+rows_above", above + texts))
                 if below:
                     variants.append(("row+rows_below", texts + below))
-                row_nums = {Decimal(str(v)) for _, v in nums}
+                row_nums = {_clean_sum(Decimal(str(v))) for _, v in nums}
                 seen_mid: set[str] = set()
                 for label, tx in variants:
                     if not tx:
@@ -3409,7 +3409,7 @@ def document_consistency_checks(
         amts = [to_decimal(x.amount) for x in grp]
         extra = sum((a for a in amts[1:] if a), Decimal("0"))
         impact_txt = (f"counting it {len(grp)} times adds {_clean_sum(extra)} beyond the first occurrence"
-                      if extra else f"it appears {len(grp)} times (amounts not stated)")
+                      if extra else "no amount is stated, so the effect on the tender sum is not known yet")
         q = Question(fld, "A provisional sum counted twice overstates the tender sum by its amount.",
                      f"The provisional sum '{grp[0].raw_description[:80]}' appears {len(grp)} times ("
                      + ", ".join(f"{o['locator']} = {o['amount']}" for o in occ) + f"); {impact_txt}. Are these "
@@ -3751,7 +3751,7 @@ def compare_boq_documents(
 
     def qkey(r: "ParsedBOQRow") -> str:
         d = to_decimal(r.quantity)
-        return "" if d is None else str(d.normalize())
+        return "" if d is None else str(_clean_sum(d).normalize())
 
     stages: list[tuple[str, Any]] = [
         ("identical content (code, description, unit, quantity)", lambda r: (ckey(r), dkey(r), ukey(r), qkey(r)) if dkey(r) else None),
@@ -3817,8 +3817,11 @@ def compare_boq_documents(
             changed.append(("unit", ra.unit, rb.unit))
         for fld in ("quantity", "rate", "amount"):
             va, vb = to_decimal(getattr(ra, fld)), to_decimal(getattr(rb, fld))
-            if va is not None and vb is not None and va != vb:
-                changed.append((fld, str(va), str(vb)))
+            # A spreadsheet stores a double: 258.59999999999997 IS the cell 258.6 (15 significant digits, the
+            # precision the spreadsheet itself keeps). Values are compared at that stored precision, never rounded to
+            # an assumed number of decimals.
+            if va is not None and vb is not None and not _same_sheet_number(va, vb):
+                changed.append((fld, str(_clean_sum(va)), str(_clean_sum(vb))))
             elif (va is None) != (vb is None) and fld == "quantity":
                 # 0 in one document and a blank / dash in the other (a zero printed as "-") is listed apart: it is a
                 # presentation difference, not a different quantity, and does not by itself ask which bill governs.

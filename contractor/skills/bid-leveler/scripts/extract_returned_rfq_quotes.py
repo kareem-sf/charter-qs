@@ -42,6 +42,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_eitl import NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
+from qs_excel_engine import _same_sheet_number  # noqa: E402
 from qs_excel_engine import to_decimal as _to_decimal_config  # noqa: E402
 
 ISSUED_SHEET = "RFQ_BOQ_Pricing"
@@ -134,9 +135,11 @@ def _read_all(layouts: list[dict[str, Any]], wb_v: Any, wb_f: Any) -> dict[str, 
     multi = len(layouts) > 1
     lines: list[dict[str, Any]] = []
     hidden_cols: list[str] = []
+    keyless: list[str] = []
     got: dict[str, Any] = {}
     for lay in layouts:
         got = _read_lines(lay, wb_v, wb_f)
+        keyless.extend(got["keyless_lines"])
         for ln in got["lines"]:
             if multi and not ln["master_boq_id"]:
                 ln["key"] = f"{lay['bill']}::{ln['key']}"
@@ -155,7 +158,7 @@ def _read_all(layouts: list[dict[str, Any]], wb_v: Any, wb_f: Any) -> dict[str, 
         if nums:
             unread.append({"sheet": ws.title, "non_zero_numbers": nums})
     return {"lines": lines, "hidden_column_numbers": hidden_cols, "hidden_sheets": got.get("hidden_sheets", []),
-            "unread_sheets_with_numbers": unread}
+            "unread_sheets_with_numbers": unread, "keyless_lines": keyless}
 
 
 def _read_lines(layout: dict[str, Any], wb_v: Any, wb_f: Any) -> dict[str, Any]:
@@ -164,6 +167,7 @@ def _read_lines(layout: dict[str, Any], wb_v: Any, wb_f: Any) -> dict[str, Any]:
     cols = layout["columns"]
     last = layout.get("last_data_row") or ws_v.max_row
     lines: list[dict[str, Any]] = []
+    keyless: list[str] = []
     for r in range(int(layout["first_data_row"]), last + 1):
         def v(fld: str, _r: int = r) -> Any:
             c = cols.get(fld)
@@ -177,6 +181,11 @@ def _read_lines(layout: dict[str, Any], wb_v: Any, wb_f: Any) -> dict[str, Any]:
         code = str(v("item_code") or "").strip()
         key = mid or (code if not cols.get("master_boq_id") else "")
         if not key:
+            # A line with a quantity or a rate but no key cannot be paired; it is reported, never dropped silently.
+            nums = [fld for fld in ("quantity", "supply_rate", "install_rate", "combined_rate", "amount")
+                    if isinstance(v(fld), (int, float)) and not isinstance(v(fld), bool) and v(fld) != 0]
+            if nums and str(v("description") or "").strip():
+                keyless.append(f"{layout['sheet']}!R{r} ({', '.join(nums)}): {str(v('description'))[:60]!r}")
             continue
         rd = ws_f.row_dimensions.get(r)
         lines.append({
@@ -204,7 +213,8 @@ def _read_lines(layout: dict[str, Any], wb_v: Any, wb_f: Any) -> dict[str, Any]:
             nums = sum(1 for row in ws.iter_rows(values_only=True) for x in row
                        if isinstance(x, (int, float)) and not isinstance(x, bool) and x != 0)
             hidden_sheets.append({"sheet": ws.title, "state": ws.sheet_state, "non_zero_numbers": nums})
-    return {"lines": lines, "hidden_column_numbers": hidden_col_numbers, "hidden_sheets": hidden_sheets}
+    return {"lines": lines, "hidden_column_numbers": hidden_col_numbers, "hidden_sheets": hidden_sheets,
+            "keyless_lines": keyless}
 
 
 def extract_quotes(
@@ -223,17 +233,33 @@ def extract_quotes(
         wb_m.close()
         wb_mf.close()
 
+    # Lines are paired by their key. A key that repeats (item numbers restarting per bill, a page header row) is
+    # completed by the line's own content (description + unit); a line still ambiguous is NOT paired by order: it is
+    # left out of the levelling and returned as a pending item with its cells (the run continues for every other line).
+    def _content_key(ln: dict[str, Any]) -> str:
+        return f"{ln['key']}#{' '.join(ln['description'].split()).casefold()}|{ln['unit'].strip().casefold()}"
+
     key_count = Counter(ln["key"] for ln in base["lines"])
-    dup_keys = sorted(k for k, n in key_count.items() if n > 1)
-    if dup_keys:
-        # Lines are paired by their key; a key that repeats (item numbers restarting per bill) cannot pair them.
+    dup_keys = {k for k, n in key_count.items() if n > 1}
+    for ln in base["lines"]:
+        if ln["key"] in dup_keys:
+            ln["key"] = _content_key(ln)
+    c2 = Counter(ln["key"] for ln in base["lines"])
+    ambiguous = [ln for ln in base["lines"] if c2[ln["key"]] > 1]
+    base["lines"] = [ln for ln in base["lines"] if c2[ln["key"]] == 1]
+    pending: list[dict[str, Any]] = []
+    if ambiguous:
         q = _layout_question(master_rfq_xlsx, "issued RFQ", openpyxl.load_workbook(str(master_rfq_xlsx), read_only=False))
         q.field = f"rfq_layout[{master_rfq_xlsx.name}].key"
-        q.en = (f"The line key of '{master_rfq_xlsx.name}' repeats ({', '.join(dup_keys[:8])}), so returned lines cannot be "
-                "paired one-to-one. Which column holds a key that is unique per line (e.g. Master_BOQ_ID)?")
-        q.ar = f"مفتاح البنود في '{master_rfq_xlsx.name}' مكرر ({', '.join(dup_keys[:8])}). أي عمود يحمل مفتاحاً فريداً لكل بند؟"
-        raise NeedsEngineer([{"field": q.field, "question": q.as_dict(),
-                              "reason": f"'{q.field}' repeats for {len(dup_keys)} keys"}])
+        cells_txt = ", ".join(f"{ln['layout']['sheet']}!R{ln['row']}" for ln in ambiguous[:10])
+        q.en = (f"{len(ambiguous)} lines of '{master_rfq_xlsx.name}' repeat both their key and their content ({cells_txt}"
+                f"{' ...' if len(ambiguous) > 10 else ''}), so they are not levelled. Which column holds a key that is "
+                "unique per line (e.g. Master_BOQ_ID), or are these rows not priceable lines (a page header)?")
+        q.ar = (f"{len(ambiguous)} بنداً في '{master_rfq_xlsx.name}' تكرر مفتاحها ومحتواها ({cells_txt})، فلم تُقارن. أي عمود "
+                "يحمل مفتاحاً فريداً لكل بند، أم أن هذه الصفوف ليست بنوداً (ترويسة صفحة)؟")
+        q.impact = "MATERIAL"
+        pending.append({"field": q.field, "question": q.as_dict(),
+                        "reason": f"'{q.field}' repeats for {len(ambiguous)} lines"})
     boq_items: list[dict[str, Any]] = []
     baseline_by_key: dict[str, dict[str, Any]] = {}
     lines_without_quantity: list[str] = []
@@ -273,6 +299,11 @@ def extract_quotes(
         def alert(kind: str, key: str, _v: str = v_name, **kw: Any) -> None:
             log.append({"bidder": _v, "master_boq_id": key, "type": kind, **kw})
 
+        for ln in got["lines"]:
+            if ln["key"] in dup_keys:
+                ln["key"] = _content_key(ln)
+        amb_keys = {ln["key"] for ln in ambiguous}
+        got["lines"] = [ln for ln in got["lines"] if ln["key"] not in amb_keys]
         by_key: dict[str, dict[str, Any]] = {}
         for ln in got["lines"]:
             if ln["key"] in by_key:
@@ -299,7 +330,9 @@ def extract_quotes(
                 alert("DESCRIPTION_TAMPERED", key, baseline=b["description"], vendor=ln["description"],
                       baseline_cell=bcell("description", b), vendor_cell=vcell("description", ln),
                       whitespace_only=" ".join(ln["description"].split()) == " ".join(b["description"].split()))
-            if ln["quantity"] != b["quantity"]:  # includes a quantity written on a line issued without one
+            q_l, q_b = ln["quantity"], b["quantity"]
+            same_q = (q_l is None and q_b is None) or (q_l is not None and q_b is not None and _same_sheet_number(q_l, q_b))
+            if not same_q:  # includes a quantity written on a line issued without one (stored doubles at 15 digits)
                 alert("QTY_TAMPERED", key, baseline=str(b["quantity"]),
                       vendor=None if ln["quantity"] is None else str(ln["quantity"]),
                       baseline_cell=bcell("quantity", b), vendor_cell=vcell("quantity", ln))
@@ -361,6 +394,9 @@ def extract_quotes(
             quoted_items.append(item)
         for cell in got["hidden_column_numbers"]:
             alert("HIDDEN_COLUMN_WITH_NUMBERS", "", vendor_cell=f"{v_path.name} {cell}")
+        for kl in got["keyless_lines"]:
+            alert("LINE_WITHOUT_KEY_NOT_PAIRED", "", vendor_cell=f"{v_path.name} {kl}",
+                  detail="A priced line with no item key cannot be paired with the issued RFQ; confirm what it is.")
         for us in got["unread_sheets_with_numbers"]:
             alert("SHEET_WITH_NUMBERS_NOT_READ", "", vendor_cell=f"{v_path.name} sheet '{us['sheet']}'",
                   detail=(f"{us['non_zero_numbers']} non-zero numbers on a sheet the declared layout does not read; "
@@ -386,6 +422,12 @@ def extract_quotes(
         "bidders": bidders,
         "stealth_rfq_tampering_alerts": log,
         "lines_without_quantity_not_levelled": lines_without_quantity,
+        "issued_lines_without_key_not_levelled": base.get("keyless_lines", []),
+        "issued_lines_with_ambiguous_key_not_levelled": [f"{ln['layout']['sheet']}!R{ln['row']} {ln['key'][:60]!r}"
+                                                         for ln in ambiguous],
+        "result_status": "PROVISIONAL" if pending else "COMPLETE",
+        "pending_confirmations": pending,
+        "issued_sheets_read": [{"sheet": lay["sheet"], "bill": lay["bill"]} for lay in base_layouts],
     }
 
 

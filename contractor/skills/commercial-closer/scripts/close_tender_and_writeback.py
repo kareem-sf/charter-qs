@@ -37,6 +37,7 @@ from qs_excel_engine import (  # noqa: E402
     FONT_HEADER,
     ROUNDING_MODE_CHOICES,
     auto_fit_columns,
+    canonical_unit,
     confirmation_table,
     parse_boq_with_schema,
     recalculate_and_verify_xlsx,
@@ -134,39 +135,72 @@ _PCT_TEXT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
 
 def bill_percentage_lines(client_boq: Path | None, schema_json: Path | None,
                           items: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """Lines of the client bill (and of the dry-cost table) that are percentages: a percentage unit, a percentage-of-
-    base line, or a description that states a %. Shown, with their cells, beside the markup and contingency questions
-    so the Engineer sees where the bill itself carries them. Candidates only: never applied by the engine."""
+    """Lines of the client documents that price something as a percentage, as CANDIDATES for the Agent to judge:
+      - bill items in a percentage unit or read as percentage-of-base lines, and provisional sums stating a %;
+      - rows outside the measured items (summary sheets, collection / narrative rows of a bill) whose text states a %
+        and that hold a number (e.g. "Add 20% Contingency", "5% FOR CONTINGENCIES").
+    A % in a measured item's own description is a specification ("70% efficiency", "98% compaction"), never a
+    candidate. Each candidate cites its cells; nothing is applied, and none is offered as the contractor's figure."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     if client_boq and schema_json and client_boq.exists() and schema_json.exists():
+        sc = None
         try:
             raw = json.loads(schema_json.read_text(encoding="utf-8-sig"))
             sc = (raw.get("excel_schemas") or {}).get(client_boq.name) or raw
             rep = parse_boq_with_schema(client_boq, sc)
         except Exception:  # noqa: BLE001 - candidates are optional; the write-back reports a bad schema itself
             rep = None
+        item_rows: set[tuple[str, int]] = set()
         for r in (rep.rows if rep else []):
             if r.row_kind not in ("MEASURED_ITEM", "RATE_ONLY", "PROVISIONAL_SUM"):
                 continue
+            item_rows.add((r.sheet_name, r.row_number))
             m = _PCT_TEXT_RE.search(r.raw_description or "")
-            qty = to_decimal(r.quantity)
-            # A % written in a measured item's description is a specification (98% compaction), not a markup line:
-            # only provisional sums and single-unit / unquantified lines that state a % are candidates.
-            single = r.row_kind == "PROVISIONAL_SUM" or qty is None or qty == 1
-            if "PERCENTAGE_OF_BASE_ITEM" in r.anomalies or str(r.unit).strip() == "%" or (m and single):
+            lump = canonical_unit(r.unit) in ("sum", "%")
+            # A % stated by a provisional sum or a lump-sum line ("Contingency equal to 10% of the total", Item 1) is
+            # a candidate; a % in a measured line of a counted / measured unit ("pump, 70% efficiency", No) is not.
+            if "PERCENTAGE_OF_BASE_ITEM" in r.anomalies or str(r.unit).strip() == "%" or (
+                    m and (r.row_kind == "PROVISIONAL_SUM" or lump)):
                 seen.add(r.master_boq_id)
-                out.append({"value": None, "percentage_line": r.master_boq_id,
-                            "stated_pct": m.group(1) if (m and single) else None,
+                out.append({"value": None, "percentage_line": r.master_boq_id, "kind": "bill_line",
+                            "stated_pct": m.group(1) if m else None,
                             "label": f"{r.raw_description[:90]} [{r.unit}]",
                             "source": {"type": "document", "file": client_boq.name,
                                        "locator": f"{r.sheet_name}!R{r.row_number}"}})
+        # Rows that are not measured items (summary / collection / narrative rows): a stated % with a number beside it.
+        try:
+            from qs_excel_engine import materialize_openxml_workbook
+            wb = openpyxl.load_workbook(str(materialize_openxml_workbook(client_boq)), data_only=True, read_only=True)
+        except Exception:  # noqa: BLE001
+            wb = None
+        for ws in (wb.worksheets if wb else []):
+            for row in ws.iter_rows():
+                cells = [c for c in row if getattr(c, "value", None) is not None]
+                if not cells:
+                    continue
+                rno = getattr(cells[0], "row", None)
+                if rno is None or (ws.title, rno) in item_rows:
+                    continue
+                texts = [str(c.value) for c in cells if isinstance(c.value, str)]
+                hit = next((t for t in texts if _PCT_TEXT_RE.search(t)), None)
+                nums = [c for c in cells if isinstance(c.value, (int, float)) and not isinstance(c.value, bool)]
+                if not hit or not nums:
+                    continue
+                mid = f"{ws.title}!R{rno}"
+                out.append({"value": None, "percentage_line": mid, "kind": "non_item_row",
+                            "stated_pct": _PCT_TEXT_RE.search(hit).group(1),
+                            "label": " | ".join(t.strip() for t in texts)[:90],
+                            "numbers": [f"{c.coordinate}={c.value}" for c in nums[:4]],
+                            "source": {"type": "document", "file": client_boq.name, "locator": mid}})
+        if wb is not None:
+            wb.close()
     for it in items or []:
         if not isinstance(it, dict) or str(it.get("master_boq_id")) in seen:
             continue
         if it.get("percentage_of_base") is True or "PERCENTAGE_OF_BASE_ITEM" in (it.get("anomalies") or []):
             out.append({"value": None, "percentage_line": str(it.get("master_boq_id")), "stated_pct": None,
-                        "label": f"{str(it.get('description') or '')[:90]} (dry-cost table)"})
+                        "kind": "dry_cost_line", "label": f"{str(it.get('description') or '')[:90]} (dry-cost table)"})
     return out
 
 

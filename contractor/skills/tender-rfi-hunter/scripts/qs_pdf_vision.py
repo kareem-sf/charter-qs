@@ -439,6 +439,37 @@ def _inside(x: float, y: float, r: Any) -> bool:
     return x0 <= x <= x1 and y0 <= y <= y1
 
 
+def _path_covers(drawing: dict[str, Any], x: float, y: float) -> bool:
+    """Whether a filled path paints the point, from its own outline: the edges of its lines, rectangles and quads (a
+    curve by its chord) with the path's fill rule (even-odd or non-zero winding). A frame drawn as an outer and an inner
+    outline paints only the band between them, not the area it surrounds."""
+    segs: list[tuple[float, float, float, float]] = []
+    for it in drawing.get("items") or ():
+        if not it:
+            continue
+        if it[0] == "l":
+            segs.append((it[1].x, it[1].y, it[2].x, it[2].y))
+        elif it[0] == "c":
+            segs.append((it[1].x, it[1].y, it[4].x, it[4].y))
+        elif it[0] in ("re", "qu"):
+            q = it[1].quad if it[0] == "re" else it[1]
+            pts = [q.ul, q.ur, q.lr, q.ll]
+            segs.extend((a.x, a.y, b.x, b.y) for a, b in zip(pts, pts[1:] + pts[:1]))
+    if not segs:
+        return _inside(x, y, drawing.get("rect"))
+    # Close every open subpath implicitly is not needed for crossing counts of closed outlines; count crossings of a
+    # ray to the right of the point.
+    crossings = 0
+    winding = 0
+    for x1, y1, x2, y2 in segs:
+        if (y1 > y) != (y2 > y):
+            xi = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            if xi > x:
+                crossings += 1
+                winding += 1 if y2 > y1 else -1
+    return crossings % 2 == 1 if drawing.get("even_odd") else winding != 0
+
+
 def detect_text_overlays(pdf_path: Path, pages: list[int] | None = None) -> list[dict[str, Any]]:
     """Find text a later drawing hides, text pasted over it, and two different texts printed at the same place.
 
@@ -541,38 +572,66 @@ def detect_text_overlays(pdf_path: Path, pages: list[int] | None = None) -> list
             # Text that cannot be seen: drawn in the colour of what lies under it (white on the white page or on a
             # white box), fully transparent, or in the invisible render mode outside any image (an OCR layer over a
             # scan is legitimate and is not reported).
-            fills_before = [(d.get("seqno"), _colour_key(d.get("fill")), _fill_rects(d)) for d in drawings
-                            if d.get("seqno") is not None and d.get("fill") is not None]
-            img_boxes = [fitz.Rect(b) for k_, b in log if k_ == "fill-image"]
+            # The background of a glyph is the LAST filled thing painted under it before the text (paint order from the
+            # page's own log): a filled path of a known opaque colour is compared; an image, a shading, a pattern or a
+            # translucent fill leaves the background unknown (nothing is reported); nothing under it = the white page.
+            fill_by_seq = {d.get("seqno"): d for d in drawings if d.get("seqno") is not None}
+            invisible: list[tuple[str, str, Any]] = []
             for sp in spans:
                 chars = _chars_of(sp)
                 if not chars:
                     continue
                 txt = "".join(ch for ch, *_ in chars)
                 sq = sp.get("seqno", 0)
+                _ch0, cx0, cy0, _b0 = chars[0]
+                under = [(i, k_) for i, (k_, b_) in enumerate(log[:sq]) if k_.startswith("fill") and k_ != "fill-text"
+                         and _inside(cx0, cy0, fitz.Rect(b_))
+                         and (k_ != "fill-path" or i not in fill_by_seq or _path_covers(fill_by_seq[i], cx0, cy0))]
                 why = None
                 if sp.get("type", 0) == 3:
-                    if not any(_inside(cx, cy, ib) for _ch, cx, cy, _b in chars for ib in img_boxes):
+                    if not any(k_ == "fill-image" for _i, k_ in under):
                         why = "drawn in the invisible text render mode, with no image under it"
                 elif sp.get("opacity") is not None and float(sp.get("opacity")) == 0.0:
-                    why = "drawn fully transparent (opacity 0)"
+                    # Reported only when the page as drawn shows nothing in the run's box (some producers report an
+                    # opacity of 0 for text that renders normally).
+                    try:
+                        if page.get_pixmap(clip=fitz.Rect(sp["bbox"]) & page.rect, dpi=96, alpha=False).is_unicolor:
+                            why = "drawn fully transparent (opacity 0)"
+                    except Exception:  # noqa: BLE001
+                        why = None
                 else:
                     col = _colour_key(sp.get("color"))
-                    _ch0, cx0, cy0, _b0 = chars[0]
-                    under = [(fsq, fc) for fsq, fc, rects in fills_before if fsq < sq
-                             and any(_inside(cx0, cy0, r) for r in rects)]
-                    on_image = any(_inside(cx0, cy0, ib) for ib in img_boxes)
-                    bg = max(under, key=lambda t: t[0])[1] if under else (None if on_image else (1.0, 1.0, 1.0))
+                    bg: Any = (1.0, 1.0, 1.0)
+                    if under:
+                        i_last, k_last = under[-1]
+                        dr = fill_by_seq.get(i_last)
+                        op = dr.get("fill_opacity") if dr else None
+                        bg = _colour_key(dr.get("fill")) if (k_last == "fill-path" and dr and dr.get("fill") is not None
+                                                              and (op is None or op >= 1)) else None
                     if col is not None and bg is not None and col == bg:
                         why = ("drawn in the same colour as the page under it" if not under
-                               else "drawn in the same colour as the filled box under it")
-                if why:
-                    bb = sp.get("bbox") or (0, 0, 0, 0)
-                    out.append({
-                        "page": pno, "type": "INVISIBLE_TEXT", "covered_text": txt, "visible_text": "",
-                        "box": [round(float(x), 2) for x in bb], "colour": _colour_key(sp.get("color")),
-                        "detail": f"Page {pno}: '{txt[:80]}' is in the file but cannot be seen: {why}.",
-                    })
+                               else "drawn in the same colour as the filled shape under it")
+                if why and sp.get("bbox"):
+                    invisible.append((txt, why, sp.get("bbox")))
+            # An invisible run that repeats visible text printed at the same place (a form field's shadow copy, a
+            # search layer) hides nothing: it is not reported.
+            inv_boxes = {id(bb) for _t, _w, bb in invisible}
+            visible_runs = [("".join(ch for ch, *_ in _chars_of(sp)), fitz.Rect(sp["bbox"])) for sp in spans
+                            if sp.get("bbox") and id(sp.get("bbox")) not in inv_boxes and sp.get("type", 0) != 3]
+            invisible = [(t, w, bb) for t, w, bb in invisible
+                         if not any(t and t in vt and fitz.Rect(bb).intersects(vb) for vt, vb in visible_runs)]
+            # One finding per page (every invisible text listed), never one per glyph run.
+            by_why: dict[str, list[tuple[str, Any]]] = {}
+            for txt, why, bb in invisible:
+                by_why.setdefault(why, []).append((txt, bb))
+            for why, lst in by_why.items():
+                out.append({
+                    "page": pno, "type": "INVISIBLE_TEXT", "covered_text": " ".join(t for t, _ in lst)[:400],
+                    "visible_text": "", "runs": len(lst),
+                    "boxes": [[round(float(x), 2) for x in (bb or (0, 0, 0, 0))] for _t, bb in lst[:50]],
+                    "detail": f"Page {pno}: {len(lst)} text run(s) are in the file but cannot be seen ({why}): "
+                              f"'{' '.join(t for t, _ in lst)[:160]}'.",
+                })
             # Two different glyphs at the same place (bucketed by position only to keep the search fast).
             bucket: dict[tuple[int, int], list[tuple[int, str, float, float, Any]]] = {}
             for idx, (_sq, chars) in enumerate(span_chars):
@@ -615,26 +674,37 @@ def overlay_conflict_questions(file_name: str, findings: list[dict[str, Any]], r
 
     rulings = rulings or {}
     out: list[dict[str, Any]] = []
-    for n, f in enumerate(findings, start=1):
-        if f["type"] in ("TEXT_COVERED_BY_FILLED_BOX", "TEXT_COVERED_BY_IMAGE"):
+    # Text hidden by a mask (box, curved patch or image, with nothing printed on it) and text that cannot be seen:
+    # one question per kind for the whole file, every page listed (a masked figure is asked, not just flagged).
+    for kinds, tag, why, label in (
+        (("TEXT_COVERED_BY_FILLED_BOX", "TEXT_COVERED_BY_IMAGE"), "pdf_masked_text",
+         "Text painted over by an opaque box, patch or image is still in the file: it may be a deleted line, an "
+         "edited figure or a hidden condition.", "hidden under a mask"),
+        (("INVISIBLE_TEXT",), "pdf_invisible_text",
+         "Text that is in the file but cannot be seen may be a hidden figure, a hidden condition or a search trap.",
+         "invisible")):
+        lst = [f for f in findings if f["type"] in kinds]
+        if not lst:
             continue
-        if f["type"] == "INVISIBLE_TEXT":
-            fld = f"pdf_invisible_text[{file_name}:P{f['page']}:{f['covered_text'][:50]}]"
-            ruled = rulings.get(fld)
-            if isinstance(ruled, dict) and "value" in ruled and _source_problem(ruled.get("source")) is None:
-                continue
-            q = Question(
-                fld, "Text that is in the file but cannot be seen may be a hidden figure, a hidden condition or a "
-                     "search trap; it is not part of what the reader sees.",
-                f"{file_name} Page {f['page']} contains text that cannot be seen: '{f['covered_text'][:120]}' "
-                f"({f['detail'].split(': ', 1)[-1]}). Is it part of the issued document?",
-                f"{file_name} الصفحة {f['page']} تحتوي نصاً غير مرئي: '{f['covered_text'][:120]}'. هل هو جزء من الوثيقة الصادرة؟",
-                [{"value": "not_part_of_the_document", "label": "not part of the document (ignore it; raise with the issuer)",
-                  "source": {"type": "document", "file": file_name, "locator": f"Page {f['page']}, invisible text"}},
-                 {"value": "part_of_the_document", "label": "part of the document (read it as issued text)"}],
-                "MATERIAL",
-            )
-            out.append({"field": fld, "reason": f"'{fld}' is invisible text", "question": q.as_dict()})
+        fld = f"{tag}[{file_name}]"
+        ruled = rulings.get(fld)
+        if isinstance(ruled, dict) and "value" in ruled and _source_problem(ruled.get("source")) is None:
+            continue
+        where = "; ".join(f"p.{f['page']} '{f['covered_text'][:40]}'" for f in lst[:8])
+        q = Question(
+            fld, why,
+            f"{file_name} contains text {label} on {len({f['page'] for f in lst})} page(s) ({where}"
+            f"{' ...' if len(lst) > 8 else ''}). Is it part of the issued document?",
+            f"{file_name} يحتوي نصاً {'مغطى' if 'mask' in label else 'غير مرئي'} في {len({f['page'] for f in lst})} صفحة ({where}). "
+            "هل هو جزء من الوثيقة الصادرة؟",
+            [{"value": "not_part_of_the_document", "label": "not part of the issued document: ignore it, raise it with the issuer",
+              "source": {"type": "document", "file": file_name, "locator": where[:200]}},
+             {"value": "part_of_the_document", "label": "part of the document: read it as issued text"}],
+            "MATERIAL",
+        )
+        out.append({"field": fld, "reason": f"'{fld}': {len(lst)} finding(s)", "question": q.as_dict()})
+    for n, f in enumerate(findings, start=1):
+        if f["type"] in ("TEXT_COVERED_BY_FILLED_BOX", "TEXT_COVERED_BY_IMAGE", "INVISIBLE_TEXT"):
             continue
         fld = f"pdf_overlay[{file_name}:P{f['page']}:{f['covered_text'][:40]}->{f['visible_text'][:40]}]"
         ruled = rulings.get(fld)
