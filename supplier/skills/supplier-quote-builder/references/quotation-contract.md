@@ -30,7 +30,7 @@ engine asks; the Engineer's answer is the `ruling`).
                              "holidays": "Fact {\"from\", \"to\", \"dates\": [...]}",
                              "count_from": "Fact DAY_AFTER_EVENT | EVENT_DAY"}},
   "taxes": [{"name": "Sales Tax", "rate_pct": "Fact",
-             "base": "Fact LINES | LINES_AND_CHARGES | EACH_LINE | EACH_LINE_AND_CHARGE", "rounding": "Fact",
+             "base": "Fact LINES | LINES_AND_CHARGES | EACH_LINE | EACH_LINE_AND_CHARGE | EACH_UNIT", "rounding": "Fact",
              "printed_amount": "Fact (optional)"}],
   "terms": {
     "delivery_term": {"rule_set": "Fact INCOTERMS_2020 | INCOTERMS_2010 | UCC | DELIVERED_TO_SITE | OTHER",

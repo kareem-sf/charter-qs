@@ -1,0 +1,325 @@
+{
+ "agent": "D5",
+ "round": 4,
+ "retrieved": "2026-12-07",
+ "note": "Generalisation cases for the Supplier and Lender packs on documents not used in round 3. SIMULATED Engineer answers are labelled '(SIMULATED Engineer, round 4)' in every provenance entry",
+ "cases": [
+  {
+   "case_id": "SUP-PA-MODOT-ASPHALT",
+   "role": "supplier",
+   "skills": [
+    "price-escalation-calculator"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "https://epgtest2.modot.org/files/archive/e/ed/20180912153928%21Asphalt_Cement_Price_Index_Example_Calculations.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "eddd206761bf600a128976e701976580522eac0c2bfb6e9c25dad25ec325dff0",
+     "cache_path": "/home/user/qs-corpus/D5/pa/",
+     "licence_note": "MoDOT public engineering policy guide file; public document; cached outside the repo, never committed or redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed worked examples #1-#3",
+    "adjustments": [
+     "45,750.00",
+     "63,840",
+     "-1,430"
+    ]
+   },
+   "facts": "formula A = (B x C) x (D - E) written as a = 0, b = 1, V = B x C x E (value_of_work.product_of); rounding and 'not in liquidated damages' / 'no threshold' are SIMULATED (asked first: rounding.element_term with ask_table of 2 and money rounding deferred)",
+   "observed": {
+    "adjustments": [
+     "45750.00",
+     "63840.00",
+     "-1430.00"
+    ],
+    "printed_checks": "3/3 MATCHES_PRINTED",
+    "libreoffice": "ok x3"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "SUP-PA-INDOT-PG-BINDER",
+   "role": "supplier",
+   "skills": [
+    "price-escalation-calculator"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://secure.iot.in.gov/indot/doing-business-with-indot/files/PGAdjustCalc_Example.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "9185343cd1ab917fb674ac2d2925a794d269d32478b0542cd8c909521da8814c",
+     "cache_path": "/home/user/qs-corpus/D5/pa/",
+     "licence_note": "public document; cached outside the repo, never committed or redistributed"
+    },
+    {
+     "source_url": "https://www.in.gov/indot/doing-business-with-indot/files/PGAdjustCalcInstr_251124.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "23f9a0e90da0574140c94936ba9152c2dcf7d644a9e71363a4da865113ec9648",
+     "cache_path": "/home/user/qs-corpus/D5/pa/",
+     "licence_note": "public document; cached outside the repo, never committed or redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed MPA per pay item and printed sum $17,064.28; scratch Decimal check",
+    "LI": "645",
+    "BI": "715"
+   },
+   "finding": "the clause triggers at 10.1 % (instructions p.2 'at least 10.1%', sheet '> 0.101?') but pays the excess over 10.0 % ('- 0.100'); round 3 engine could not express this (one threshold). Fixed: dead_band.excess_over_pct; inclusive / exclusive reading asked only at exact equality. Also the instruction text writes '(BI - LI)/100' (typo for /LI) and the sheet prints the ratio 0.109 (display of 0.10853)",
+   "observed": {
+    "mpa": "8/8 MATCHES_PRINTED; engine sum 17064.28 = printed",
+    "threshold_given_as_10.1_and_10.0": "DOCUMENT_CONFLICT asked first (DECISIVE)",
+    "excess_over_10.1": "printed 386.13 vs 340.85 asked"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "SUP-PA-ADB-E-FX",
+   "role": "supplier",
+   "skills": [
+    "price-escalation-calculator"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.adb.org/sites/default/files/procurement-price-adjustment.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "c061c2c5f52a9709efe4d6b79c1f804dda3cf35ca030a51d6452e45436ca2bfc",
+     "cache_path": "/home/user/qs-corpus/C4/pa/adb_price_adjustment.pdf",
+     "licence_note": "ADB 2023, CC BY-NC-ND 3.0 IGO; same PDF as round 3, Appendix 2 E was NOT used in round 3 (DEVELOPMENT case, not a generalisation case)"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed row 1-Feb: Pn' 1.018, MS adjusted (T) 122,169; scratch: the printed Pn' equals 0.1 + 0.9 x To/Tn (inverted)"
+   },
+   "observed": {
+    "engine_Pn'": "0.98228 (0.1 + 0.9 x 53.88 x 320.22 / (53.78 x 327.26))",
+    "asked": "printed_resolution.factor and adjusted_value (DOCUMENT_CONFLICT)"
+   },
+   "verdict": "PASS (development only; currency conversion NOT shown on two new documents)"
+  },
+  {
+   "case_id": "SUP-QB-FLAGSTAFF-RUSH-2025",
+   "role": "supplier",
+   "skills": [
+    "supplier-quote-builder"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://public.destinyhosted.com/flagsdocs/2025/CCMTG/20251216_4462/9582_2026-119_Rush_Truck_Center_12.2.25.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "2eaab1fe6f308af605060da857bd961009c0e34df77796d2214dba2ef439147b",
+     "cache_path": "/home/user/qs-corpus/D5/sq/rush_truck_quote.pdf",
+     "licence_note": "City of Flagstaff council packet; public document; cached outside the repo, never committed or redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed per-unit and total tax, totals 901,020.96 + 412,066.26 = contract NTE 1,313,087.22"
+   },
+   "findings": [
+    "delivery term stated two ways: 'F.O.B. designated plant of manufacture' (p.7, p.24) vs Sourcewell contract 'delivered ... all costs to requested delivery location' (p.40) - DOCUMENT_CONFLICT asked first",
+    "contract 4.1 'not to exceed $1,313,087.22, plus additional fees and taxes' but the figure already equals lines + fees + taxes: PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE",
+    "T26 quote valid until 2025-12-06, approval meeting 2025-12-16: VALIDITY_SHORTER_THAN_REQUIRED",
+    "tax is per unit: EACH_UNIT reproduces 68,945.78; tax on the line gives 68,945.77 (1 cent) and is asked"
+   ],
+   "facts": "tax rate 8.3 % and per-unit base are SIMULATED (the quote does not state them; the engine asked rate and base and kept the provisional quotation); the delivery ruling and responsibilities table are SIMULATED",
+   "observed": {
+    "quotation_total": "1313087.22",
+    "libreoffice": "ok",
+    "flags": [
+     "QUOTATION_WORDING_CONTRADICTS_DELIVERY_ALLOCATION",
+     "VALIDITY_SHORTER_THAN_REQUIRED",
+     "PRICE_NOT_FIRM",
+     "PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE"
+    ]
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "SUP-DS-WAREHOUSE-UK-CAL",
+   "role": "supplier",
+   "skills": [
+    "delivery-schedule-from-programme"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "https://raw.githubusercontent.com/awesome-aeco/p6xer-mcp-server/HEAD/examples/warehouse-fitout-update.xer",
+     "retrieved": "2026-12-07",
+     "sha256": "5d018367fa630115fe1c6d890f971f631d256dd941abf2de21774652193fbd49",
+     "cache_path": "/home/user/qs-corpus/D5/prog/",
+     "licence_note": "public GitHub SAMPLE programme (labelled synthetic by its authors); public document; cached outside the repo, never committed or redistributed"
+    },
+    {
+     "source_url": "https://www.gov.uk/bank-holidays.json",
+     "retrieved": "2026-12-07",
+     "sha256": "d699abfad684b428392302cd9f3fd32f3550ff11ede9e6870954e5ea9046dd2c",
+     "cache_path": "/home/user/qs-corpus/D5/cal/ukbh.json",
+     "licence_note": "Open Government Licence v3.0"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "numpy.busday_count with the same holidays (independent) + hand count across Good Friday / Easter Monday 2027; LibreOffice WORKDAY.INTL"
+   },
+   "observed": {
+    "first_ask": "need_date (file has no remaining dates for A1150)",
+    "order_by": "2027-02-17 (ROS 04-07, leave 04-04, production 03-03)",
+    "flag": "ORDER_DATE_ALREADY_PASSED (-12 d)",
+    "libreoffice": "ok"
+   },
+   "facts": "lead time, transit, approval, weekdays and counting rule SIMULATED; holidays real",
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "SUP-DS-DOWNTOWN-MSP-UK-CAL",
+   "role": "supplier",
+   "skills": [
+    "delivery-schedule-from-programme"
+   ],
+   "tier": "T2",
+   "files": [
+    {
+     "source_url": "https://raw.githubusercontent.com/andrewbergsma/msp-export/main/test_data/Downtown%20Bank%20XML.xml",
+     "retrieved": "2026-12-07",
+     "sha256": "96a56d00353fd4f3cb94375005aef7fbbe4bc70fc1a058a67856f932ce081c66",
+     "cache_path": "/home/user/qs-corpus/D5/prog/downtown_bank.xml",
+     "licence_note": "public GitHub SAMPLE MS Project file; public document; cached outside the repo, never committed or redistributed"
+    }
+   ],
+   "observed": {
+    "order_by": "2025-08-25 (40 working days ending 2025-10-20, bank holiday 2025-08-25 excluded)",
+    "oracle": "numpy busday_count = 40",
+    "libreoffice": "ok"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "LEN-CTC-SOUNDTRANSIT-LYNNWOOD-JAN-FEB-2023",
+   "role": "lender",
+   "skills": [
+    "cost-to-complete-and-contingency-adequacy"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.soundtransit.org/sites/default/files/documents/agency-progress-report-capital-program-January-2023.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "ecd0375f3bce5c48514a165bf3f5be5e09a2e0dc9645a88a9f5197a8ea4add74",
+     "cache_path": "/home/user/qs-corpus/D5/st/",
+     "licence_note": "public document; cached outside the repo, never committed or redistributed"
+    },
+    {
+     "source_url": "https://www.soundtransit.org/sites/default/files/documents/agency-progress-report-capital-program-February-2023.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "ab0f9a9e4f9f993e3bfb28cf1bc6fcde46aa949ac106165ef60f7ff80d92629c",
+     "cache_path": "/home/user/qs-corpus/D5/st/",
+     "licence_note": "public document; cached outside the repo, never committed or redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed SCC tables p.82 (Total 10-90, 'Authorized Allocation vs EFC'), sentence 'For this period, $41.9M was incurred'"
+   },
+   "observed": {
+    "flags": [
+     "COMMITTED_EXCEEDS_FORECAST SCC 40 (662.2 > 583.8)",
+     "FORECAST_INCREASED SCC 40 (+2.2)",
+     "LINE_FORECAST_OVER_BUDGET SCC 20/40/50"
+    ],
+    "with_stated_rounding": "0 questions; 2 line variances and the $41.9M sentence WITHIN_STATED_ROUNDING (42.0 computed)",
+    "without": "3 questions in one ask_table",
+    "libreoffice": "ok"
+   },
+   "facts": "budget column = Authorized Project Allocation and remaining contingency = SCC 90 EFC are SIMULATED Engineer choices",
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "LEN-CTC-SOUNDTRANSIT-FWLE-JAN-FEB-2023",
+   "role": "lender",
+   "skills": [
+    "cost-to-complete-and-contingency-adequacy"
+   ],
+   "tier": "T3",
+   "files": "same two APR PDFs, p.52 (Federal Way Link Extension)",
+   "observed": {
+    "flags": [
+     "NEGATIVE_COST_TO_COMPLETE SCC 30 (incurred 8.0 > EFC 4.9)",
+     "COMMITTED_EXCEEDS_FORECAST SCC 30 (11.6 > 4.9) and SCC 80 (337.0 > 303.2)",
+     "LINE_FORECAST_OVER_BUDGET SCC 10/20/30/50"
+    ],
+    "printed": "Authorized allocation column adds to 2,451.7 vs printed 2,451.5: WITHIN_STATED_ROUNDING (10 figures x 0.05)",
+    "libreoffice": "ok"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "LEN-PS-CSP-AUG-SEP-2021",
+   "role": "lender",
+   "skills": [
+    "programme-slippage-monitor"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.sfmta.com/media/42267/download",
+     "retrieved": "2026-12-07",
+     "sha256": "c6569d0b819d4e7fd0408b3fa30bdc4b322826978941ab4eb05c71fd5dffe99a",
+     "cache_path": "/home/user/qs-corpus/D5/pmoc/sf_42267.pdf",
+     "licence_note": "FTA PMOC report published by SFMTA; public document; cached outside the repo, never committed or redistributed"
+    },
+    {
+     "source_url": "https://www.sfmta.com/media/42266/download",
+     "retrieved": "2026-12-07",
+     "sha256": "c9e55290e9ea6b5e57083609a1618e64f2828980b4b5792fa5a916089ca6b5a7",
+     "cache_path": "/home/user/qs-corpus/D5/pmoc/sf_42266.pdf",
+     "licence_note": "public document; cached outside the repo, never committed or redistributed"
+    }
+   ],
+   "note": "same project as round 3 (Central Subway) but different reports (Aug/Sep 2021)",
+   "finding": "September report says the RSD 'represents a decrease of three days from the RSD stated in the prior monitoring report' while both reports give May 20, 2022 (sentence carried over): stated_change -3 vs computed 0 asked as DOCUMENT_CONFLICT; LATE_AGAINST_CONTRACT_DATE 1241 days",
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "LEN-PS-SOUNDTRANSIT-LYNNWOOD",
+   "role": "lender",
+   "skills": [
+    "programme-slippage-monitor"
+   ],
+   "tier": "T2",
+   "files": "same two APR PDFs p.81 and p.85",
+   "observed": {
+    "rsd": "2024-07-17 both (slip 0)",
+    "float": "51 -> 59 days",
+    "conflict": "'July 2024' (p.81) recorded as a second statement was asked; recording it as consistent month-only text is an agent reading"
+   },
+   "verdict": "PASS"
+  },
+  {
+   "case_id": "LEN-PS-PUBLIC-SAMPLE-FILES",
+   "role": "lender",
+   "skills": [
+    "programme-slippage-monitor"
+   ],
+   "tier": "T2",
+   "files": "p6xer-mcp-server examples/series update-1 / update-2 (public samples); downtown_bank.xml (MSP sample with 26 Task/Baseline entries)",
+   "observed": {
+    "series": "update-1 has no remaining dates: 4 dates asked in ONE ask_table",
+    "msp_baseline": "Baseline0 read for A-36 / A-34, 0 days variance; oracle = raw XML grep of Task/Baseline"
+   },
+   "verdict": "PARTIAL (sample files, not real project updates; files-mode name/WBS matching shown only synthetically)"
+  },
+  {
+   "case_id": "LEN-DV-INVOICE-REGISTER",
+   "role": "lender",
+   "skills": [
+    "drawdown-verification"
+   ],
+   "tier": "T1",
+   "files": [],
+   "verdict": "NOT RUN on a real document: no public draw package with soft-cost invoices and a lender register was found this round; behaviour locked by a synthetic test only"
+  }
+ ]
+}

@@ -206,6 +206,14 @@ def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
                          "بأي وحدة جدول التمويل (مثلا 1000 لعمود بالألف)؟", impact="DECISIVE")
             funding = funding * mult if funding is not None and mult is not None else None
     prev = _previous(fb, cfg, lines)
+    unit = None
+    if "stated_rounding_unit" in cfg:
+        # only when the report states in words that its figures are rounded (cite the sentence, e.g. "rounded to the
+        # first decimal ... totals may not equal line item sums due to rounding"); never inferred from the figures
+        unit = cited(fb, cfg, "stated_rounding_unit", "stated_rounding_unit",
+                     "To what unit does the report state its figures are rounded (quote the sentence)?",
+                     "إلى أي وحدة يذكر التقرير أن أرقامه مقرّبة؟", impact="MATERIAL", minimum=Decimal(0))
+    tol = (lambda n: Decimal(n) * unit / 2) if unit is not None else (lambda n: None)  # noqa: E731
 
     # ---- per-line arithmetic and internal consistency (every line whose facts are known) ----
     for L in lines:
@@ -219,7 +227,8 @@ def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
             if L["fc_stated"] is not None:
                 printed_check(fb, cfg, f"line.{L['code']}.forecast_final", f"{L['code']} forecast final cost",
                               L["forecast"], {"value": str(L["fc_stated"]), "source": fact_source(ln, "forecast_final")},
-                              findings, inputs_note=f"incurred {L['incurred']} + cost to complete {L['ctc']}")
+                              findings, inputs_note=f"incurred {L['incurred']} + cost to complete {L['ctc']}",
+                              tolerance=tol(2))
         else:
             L["forecast"] = L["fc_stated"]
             L["ctc"] = L["fc_stated"] - L["incurred"]
@@ -230,7 +239,8 @@ def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
             pv = (ln.get("printed") or {}).get(k)
             if pv is not None:
                 printed_check(fb, cfg, f"line.{L['code']}.{k}", f"{L['code']} {k.replace('_', ' ')}", val, pv, findings,
-                              inputs_note="budget - incurred" if k == "remaining_budget" else "budget - forecast")
+                              inputs_note="budget - incurred" if k == "remaining_budget" else "budget - forecast",
+                              tolerance=tol(3))
         if L["variance"] < 0:
             flags.append({"flag": "LINE_FORECAST_OVER_BUDGET", "subject": L["code"],
                           "detail": f"forecast {L['forecast']} exceeds budget {L['budget']} by {-L['variance']}",
@@ -250,8 +260,20 @@ def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
     for k, pk in names.items():
         if pk in pt and all_ready:
             printed_check(fb, cfg, f"total.{pk}", f"Printed subtotal of {pk.replace('_', ' ')}", tot[k], pt[pk], findings,
+                          tolerance=tol(len(lines) + 1),
                           inputs_note=f"sum of the {len(lines)} cited lines")
     movement = _movement(prev, lines, remaining, flags) if prev is not None else None
+    pm = (cfg.get("previous_report") or {}).get("printed_movement") or {}
+    for k, src_key in MOVE:
+        if src_key in pm and src_key in pt and src_key in ((cfg.get("previous_report") or {}).get("printed_totals") or {}):
+            # the report's own statement of this period's movement against its two printed totals
+            cur_t = cited(fb, pt, src_key, f"printed_totals.{src_key}", f"Printed total {src_key}?", f"الإجمالي {src_key}؟")
+            prv_t = cited(fb, cfg["previous_report"]["printed_totals"], src_key, f"previous_report.printed_totals.{src_key}",
+                          f"Previous printed total {src_key}?", f"الإجمالي السابق {src_key}؟")
+            if cur_t is not None and prv_t is not None:
+                printed_check(fb, cfg, f"movement.{src_key}", f"Stated movement in {src_key.replace('_', ' ')} this "
+                              "period", cur_t - prv_t, pm[src_key], findings,
+                              inputs_note=f"printed total {cur_t} - previous printed total {prv_t}", tolerance=tol(2))
     comp_total = sum((c["amount"] for c in comps), Decimal(0)) if comps and all(c["amount"] is not None
                                                                                for c in comps) else None
     if comp_total is not None and "printed_total" in cont:

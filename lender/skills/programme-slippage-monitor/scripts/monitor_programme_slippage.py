@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from qs_commercial_xlsx import excel_serial, reconcile_cells  # noqa: E402
 from qs_eitl import FactBook, NeedsEngineer  # noqa: E402
 from qs_excel_engine import auto_fit_columns  # noqa: E402
-from qs_party_facts import (Ctx, GateError, cited, emit, dec, fact_source, gate, mark_input, parse_date, src_text,  # noqa: E402
+from qs_party_facts import (Ctx, GateError, cited, emit, printed_check, dec, fact_source, gate, mark_input, parse_date, src_text,  # noqa: E402
                             style_header, write_flags, write_provenance)
 from qs_schedule_engine import parse_schedule_file  # noqa: E402
 
@@ -220,7 +220,7 @@ def from_files(cfg: dict[str, Any], prev: dict[str, Any], cur: dict[str, Any], c
         if ap["hours_per_day"] != ac["hours_per_day"]:
             flags.append({"flag": "CALENDAR_CHANGED", "subject": r["name"],
                           "detail": f"day length {ap['hours_per_day']} h -> {ac['hours_per_day']} h: float days not comparable"})
-    return {"fb": fb, "flags": flags, "rows": rows, "dd_prev": dd_prev, "dd_cur": dd_cur, "ctx": ctx,
+    return {"fb": fb, "flags": flags, "rows": rows, "dd_prev": dd_prev, "dd_cur": dd_cur, "ctx": ctx, "cfg": cfg,
             "labels": (prev["file_name"], cur["file_name"]), "mode": "PROGRAMME_FILES",
             "activity_counts": (len(prev_codes), len(cur_codes), len(set(prev_codes) - set(cur_codes)),
                                 len(set(cur_codes) - set(prev_codes)))}
@@ -250,8 +250,16 @@ def from_reports(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
         contract = cited(fb, kd, "contract_date", f"key_dates[{name}].contract_date",
                          f"What contractual / baseline date applies to '{name}'?", f"ما التاريخ التعاقدي لـ '{name}'؟",
                          kind="text", impact="MATERIAL") if "contract_date" in kd else None
+        tfs = []
+        for u, lb in zip(ups, labels):
+            fl = u.get("float_days") or {}
+            tfs.append(cited(fb, fl, name, f"updates[{lb}].float_days.{name}", f"What float does '{lb}' report for "
+                             f"'{name}' (in its own day unit)?", f"ما الفائض الزمني الذي يذكره '{lb}' لـ '{name}'؟",
+                             impact="MATERIAL") if name in fl else None)
+        stated = (ups[1].get("stated_change") or {}).get(name)
         rows.append({"name": name, "code": "", "cur_code": "", "which": "", "prev": vals[0][0], "cur": vals[1][0],
-                     "s_prev": vals[0][1], "s_cur": vals[1][1], "tf_prev": None, "tf_cur": None, "baselines": {},
+                     "s_prev": vals[0][1], "s_cur": vals[1][1], "tf_prev": tfs[0], "tf_cur": tfs[1], "baselines": {},
+                     "stated_change": stated,
                      "contract": parse_date(contract, f"{name} contract date") if contract else None})
     rows = [r for r in rows if r["prev"] is not None and r["cur"] is not None]
     dd_prev = parse_date(dds[0], "previous data date") if dds[0] else None
@@ -260,12 +268,17 @@ def from_reports(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
         flags.append({"flag": "DATA_DATE_NOT_ADVANCED", "subject": "updates",
                       "detail": f"'{labels[1]}' data date {dd_cur} is not after '{labels[0]}' {dd_prev}"})
     return {"fb": fb, "flags": flags, "rows": rows, "dd_prev": dd_prev, "dd_cur": dd_cur, "labels": tuple(labels),
-            "mode": "REPORTED_KEY_DATES", "activity_counts": None, "ctx": ctx}
+            "mode": "REPORTED_KEY_DATES", "activity_counts": None, "ctx": ctx, "cfg": cfg}
 
 
 def finish(res: dict[str, Any]) -> None:
     for r in res["rows"]:
         r["slip"] = (r["cur"] - r["prev"]).days
+        if r.get("stated_change") is not None:
+            # the report's own sentence about how far the date moved ("a decrease of three days from the prior report")
+            printed_check(res["fb"], res.get("cfg") or {}, f"stated_change.{r['name']}", f"Movement of '{r['name']}' as "
+                          "the current report states it", Decimal(r["slip"]), r["stated_change"], res["ctx"].findings,
+                          inputs_note=f"{r['cur']} - {r['prev']} (calendar days, signed)")
         r["to_contract"] = (r["cur"] - r["contract"]).days if r["contract"] else None
         if r["slip"] > 0:
             res["flags"].append({"flag": "KEY_DATE_SLIPPED", "subject": r["name"],

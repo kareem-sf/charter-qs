@@ -34,6 +34,10 @@ optional `funding.committed_funding` and `funding.multiplier`.
 - Month-on-month movement (`previous_report`: label, lines by code, contingency_remaining): `Movement` sheet and flags
   `SPENT_MORE_THAN_PREVIOUS_COST_TO_COMPLETE`, `FORECAST_INCREASED`, `INCURRED_DECREASED`, `BUDGET_CHANGED`,
   `LINE_NEW_SINCE_PREVIOUS`, `LINE_REMOVED_SINCE_PREVIOUS`, `LINE_RENAMED_SINCE_PREVIOUS`, `CONTINGENCY_DRAWN_THIS_PERIOD`.
+- `stated_rounding_unit` (only when the report says in words that its figures are rounded, e.g. "rounded to the
+  first decimal ... totals may not equal line item sums"): subtotal, line and movement checks then accept the
+  difference that rule allows (figures combined x half the unit) as `WITHIN_STATED_ROUNDING` and ask only beyond it.
+  `previous_report.printed_totals` + `printed_movement` check a sentence such as "$41.9M was incurred this period".
 - Several stated figures for remaining contingency: DOCUMENT_CONFLICT asked first, with every citation.
 - A risk stated on a different basis from the test basis: asks for its exposure on the test basis.
 - Flags: `LINE_FORECAST_OVER_BUDGET`, `COMMITTED_EXCEEDS_FORECAST`, `NEGATIVE_COST_TO_COMPLETE`,

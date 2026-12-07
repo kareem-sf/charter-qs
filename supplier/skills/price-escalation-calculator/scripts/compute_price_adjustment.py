@@ -221,7 +221,18 @@ def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
 
     period = cfg.get("period") or {}
     cum = prev = None
-    if "value_of_work" in period:
+    vw = period.get("value_of_work")
+    if isinstance(vw, dict) and "product_of" in vw:
+        # e.g. tons placed x binder content x base price: each factor a cited Fact, multiplied exactly
+        value = Decimal(1)
+        for i, f in enumerate(vw.get("product_of") or []):
+            label = str(f.get("label") or f"factor {i + 1}")
+            v = cited(fb, f, "fact", f"period.value_of_work.{label}",
+                      f"What is '{label}' in the value adjusted this period, and where is it stated?",
+                      f"ما قيمة '{label}' في القيمة المعدّلة لهذه الفترة، وأين وردت؟", impact="DECISIVE")
+            value = value * v if (v is not None and value is not None) else None
+        gate(bool(vw.get("product_of")), "period.value_of_work.product_of is empty.")
+    elif "value_of_work" in period:
         value = cited(fb, period, "value_of_work", "period.value_of_work",
                       "What value of work (at contract prices, before adjustment) does this certificate adjust?",
                       "ما قيمة الأعمال (بأسعار العقد قبل التعديل) التي تعدّلها هذه الشهادة؟", impact="DECISIVE")
@@ -247,6 +258,12 @@ def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
                           "Beyond the threshold, is the full change paid (FULL_IF_EXCEEDED) or only the excess (EXCESS_ONLY)?",
                           "عند تجاوز الحد، هل يُدفع كامل التغير أم الزيادة عن الحد فقط؟", kind="enum",
                           choices=["FULL_IF_EXCEEDED", "EXCESS_ONLY"], impact="DECISIVE")
+    band_excess = band_incl = None
+    if band_applies and band_mode == "EXCESS_ONLY" and "excess_over_pct" in band:
+        # some clauses trigger at one figure and pay the excess over another (e.g. trigger 10.1 %, excess over 10.0 %)
+        band_excess = cited(fb, band, "excess_over_pct", "dead_band.excess_over_pct",
+                            "Over which percentage is the excess paid, when it differs from the trigger threshold?",
+                            "فوق أي نسبة تُدفع الزيادة إذا اختلفت عن حد التفعيل؟", kind="percent", impact="DECISIVE")
 
     # ---- everything the cited facts already establish, before any pending question stops the run ----
     printed = cfg.get("printed") or {}
@@ -308,23 +325,33 @@ def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
     res: dict[str, Any] = {"fb": fb, "currency": currency, "cur_dp": cur_dp, "formula_source": formula_src,
                            "basis": basis, "scale": scale, "a": a, "rows": rows, "value": value, "cum": cum,
                            "prev": prev, "r_term": r_term, "r_factor": r_factor, "r_money": r_money,
-                           "band": (band_applies, band_pct, band_mode), "flags": flags, "findings": findings,
+                           "band": (band_applies, band_pct, band_mode, band_excess), "flags": flags, "findings": findings,
                            "conversion_rule": conv_rule}
     if terms_ok and a is not None and r_factor is not None and basis is not None:
         factor_scaled = _q(r_factor, a + term_sum)
         pn = factor_scaled / scale
         delta_pct = (pn - 1) * 100
         eff = pn
-        if band_applies is not None and (not band_applies or (band_pct is not None and band_mode is not None)):
+        if band_applies and band_pct is not None and abs(delta_pct) == band_pct:
+            # only a change exactly AT the threshold needs the inclusive / exclusive reading: asked then, never assumed
+            band_incl = cited(fb, band, "trigger_inclusive", "dead_band.trigger_inclusive",
+                              f"The change is exactly {band_pct}%. Does reaching the threshold trigger the adjustment "
+                              "(true: 'at least') or must it be exceeded (false: 'more than')?",
+                              "التغير يساوي الحد تمامًا. هل يكفي بلوغ الحد لتفعيل التعديل أم يجب تجاوزه؟", kind="bool",
+                              impact="DECISIVE")
+        if band_applies is not None and (not band_applies or (band_pct is not None and band_mode is not None)) and \
+                not (band_applies and abs(delta_pct) == band_pct and band_incl is None):
             if band_applies:
-                if abs(delta_pct) <= band_pct:
+                inside = abs(delta_pct) < band_pct or (abs(delta_pct) == band_pct and not band_incl)
+                if inside:
                     eff = Decimal(1)
                     flags.append({"flag": "WITHIN_DEAD_BAND", "subject": "Pn",
                                   "detail": f"change {delta_pct}% is within the {band_pct}% threshold: no adjustment"})
                 elif band_mode == "EXCESS_ONLY":
                     sign = Decimal(1) if delta_pct > 0 else Decimal(-1)
-                    eff = 1 + sign * (abs(delta_pct) - band_pct) / 100
-            res.update({"factor": factor_scaled, "pn": pn, "eff": eff})
+                    over = band_excess if band_excess is not None else band_pct
+                    eff = 1 + sign * (abs(delta_pct) - over) / 100
+            res.update({"factor": factor_scaled, "pn": pn, "eff": eff, "band_incl": band_incl})
             if "factor" in printed:
                 printed_check(fb, cfg, "factor", "Adjustment factor", factor_scaled, printed["factor"], findings,
                               inputs_note=f"a {a} + sum of element terms {term_sum}", exact=r_factor != "NONE")
@@ -388,15 +415,20 @@ def write_workbook(out: Path, res: dict[str, Any]) -> list[tuple[str, str, Decim
     ws.append(["Pn (fraction)", None, None, None, f"=E{f_row}/{res['scale']}", "", ""])
     pn_row = ws.max_row
     expected.append(("Adjustment", f"E{pn_row}", res["pn"]))
-    band_applies, band_pct, band_mode = res["band"]
+    band_applies, band_pct, band_mode, band_excess = res["band"]
     if band_applies:
         ws.append(["Threshold (%)", float(band_pct), None, None, None, band_mode, ""])
         mark_input(ws.cell(ws.max_row, 2))
         t = ws.max_row
+        ws.append(["Excess paid over (%)", float(band_excess if band_excess is not None else band_pct), None, None,
+                   None, "", ""])
+        mark_input(ws.cell(ws.max_row, 2))
+        x = ws.max_row
+        within = f"ABS((E{pn_row}-1)*100){'<=' if res.get('band_incl') is False else '<'}B{t}"
         if band_mode == "EXCESS_ONLY":
-            eff_f = (f"=IF(ABS((E{pn_row}-1)*100)<=B{t},1,1+SIGN(E{pn_row}-1)*(ABS((E{pn_row}-1)*100)-B{t})/100)")
+            eff_f = f"=IF({within},1,1+SIGN(E{pn_row}-1)*(ABS((E{pn_row}-1)*100)-B{x})/100)"
         else:
-            eff_f = f"=IF(ABS((E{pn_row}-1)*100)<=B{t},1,E{pn_row})"
+            eff_f = f"=IF({within},1,E{pn_row})"
         ws.append(["Effective factor after threshold", None, None, None, eff_f, "", ""])
     else:
         ws.append(["Effective factor", None, None, None, f"=E{pn_row}", "", ""])

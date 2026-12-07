@@ -33,6 +33,7 @@ language) and re-run.
   contradicts what it adds up to is flagged `PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE` and asked.
 - **Tax base and tax rounding**: asked unless a clause states them (never reverse-engineered from a printed tax).
   `EACH_LINE` / `EACH_LINE_AND_CHARGE` compute and round the tax line by line when the document states line tax;
+  `EACH_UNIT` rounds the tax per unit and multiplies by the quantity (vehicle / equipment quotes print it so);
   printed per-line tax (`lines[].printed_tax`) is checked.
 - **Delivery term**: rule set (Incoterms 2020 / 2010, UCC, delivered to site), term and named place, then ALL the
   responsibilities (carriage, insurance, export / import clearance, unloading, risk point) as ONE cited matrix: when it is

@@ -1631,6 +1631,10 @@ optional `funding.committed_funding` and `funding.multiplier`.
 - Month-on-month movement (`previous_report`: label, lines by code, contingency_remaining): `Movement` sheet and flags
   `SPENT_MORE_THAN_PREVIOUS_COST_TO_COMPLETE`, `FORECAST_INCREASED`, `INCURRED_DECREASED`, `BUDGET_CHANGED`,
   `LINE_NEW_SINCE_PREVIOUS`, `LINE_REMOVED_SINCE_PREVIOUS`, `LINE_RENAMED_SINCE_PREVIOUS`, `CONTINGENCY_DRAWN_THIS_PERIOD`.
+- `stated_rounding_unit` (only when the report says in words that its figures are rounded, e.g. "rounded to the
+  first decimal ... totals may not equal line item sums"): subtotal, line and movement checks then accept the
+  difference that rule allows (figures combined x half the unit) as `WITHIN_STATED_ROUNDING` and ask only beyond it.
+  `previous_report.printed_totals` + `printed_movement` check a sentence such as "$41.9M was incurred this period".
 - Several stated figures for remaining contingency: DOCUMENT_CONFLICT asked first, with every citation.
 - A risk stated on a different basis from the test basis: asks for its exposure on the test basis.
 - Flags: `LINE_FORECAST_OVER_BUDGET`, `COMMITTED_EXCEEDS_FORECAST`, `NEGATIVE_COST_TO_COMPLETE`,
@@ -1766,6 +1770,8 @@ metadata:
   `KEY_ACTIVITY_RENAMED`, `ACTUAL_DATE_REWRITTEN`, `ACTUAL_DATE_REMOVED`, `ACTUAL_AFTER_DATA_DATE`,
   `FORECAST_BEFORE_DATA_DATE`, `DATA_DATE_NOT_ADVANCED`.
 - The same date stated differently (report text vs table): DOCUMENT_CONFLICT, asked first.
+- Reported mode also takes `updates[].float_days` and the current report's own sentence about the movement
+  (`stated_change`, signed calendar days): a sentence that contradicts the two cited dates is asked.
 - Key activities are matched by code AND by name / WBS path: a missing code matched by exactly one activity with the
   same name and WBS is used and flagged `KEY_ACTIVITY_RECODED`; when the code and the name point to different
   activities, or several share the name, the engine asks with each candidate cited.
@@ -2117,6 +2123,7 @@ language) and re-run.
   contradicts what it adds up to is flagged `PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE` and asked.
 - **Tax base and tax rounding**: asked unless a clause states them (never reverse-engineered from a printed tax).
   `EACH_LINE` / `EACH_LINE_AND_CHARGE` compute and round the tax line by line when the document states line tax;
+  `EACH_UNIT` rounds the tax per unit and multiplies by the quantity (vehicle / equipment quotes print it so);
   printed per-line tax (`lines[].printed_tax`) is checked.
 - **Delivery term**: rule set (Incoterms 2020 / 2010, UCC, delivered to site), term and named place, then ALL the
   responsibilities (carriage, insurance, export / import clearance, unloading, risk point) as ONE cited matrix: when it is

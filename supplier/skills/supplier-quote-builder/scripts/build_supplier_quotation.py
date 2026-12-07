@@ -430,11 +430,13 @@ def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
                      f"ما نسبة '{name}' المطبقة، وأين وردت؟", kind="percent", impact="MATERIAL")
         base = cited(fb, tx, "base", f"taxes[{name}].base",
                      f"How is '{name}' charged: on the lines total (LINES), on lines plus charges (LINES_AND_CHARGES), "
-                     "or line by line, each line's tax computed and rounded on its own (EACH_LINE / "
-                     "EACH_LINE_AND_CHARGE)? Cite where the document states it (a base reverse-engineered from a printed "
-                     "tax figure is not a Fact).",
+                     "line by line, each line's tax computed and rounded on its own (EACH_LINE / "
+                     "EACH_LINE_AND_CHARGE), or per unit, rounded per unit and multiplied by the quantity (EACH_UNIT)? "
+                     "Cite where the document states it (a base reverse-engineered from a printed tax figure is not a "
+                     "Fact).",
                      f"كيف تُحتسب '{name}': على إجمالي البنود، أم البنود والرسوم، أم لكل بند على حدة؟", kind="enum",
-                     choices=["LINES", "LINES_AND_CHARGES", "EACH_LINE", "EACH_LINE_AND_CHARGE"], impact="MATERIAL")
+                     choices=["LINES", "LINES_AND_CHARGES", "EACH_LINE", "EACH_LINE_AND_CHARGE", "EACH_UNIT"],
+                     impact="MATERIAL")
         trnd = _rounding(fb, tx, "rounding", f"taxes[{name}].rounding", f"the '{name}' amount", f"مبلغ '{name}'")
         taxes.append({"name": name, "rate": rate, "base": base, "rnd": trnd, "printed": tx.get("printed_amount")})
 
@@ -539,7 +541,23 @@ def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
         t["amount"] = t["base_amount"] = None
         if t["rate"] is None or t["base"] is None or t["rnd"] is None:
             continue
-        if t["base"] in ("EACH_LINE", "EACH_LINE_AND_CHARGE"):
+        if t["base"] == "EACH_UNIT":
+            items = [(L, L["printed_tax"].get(t["name"])) for L in lines_out if L["taxable"]]
+            if any(L["amount"] is None for L, _ in items):
+                continue
+            t["per_item"], t["per_unit"] = {}, {}
+            for L, ptax in items:
+                unit_net = L["price"] * (1 - L["disc"] / 100)
+                t["per_unit"][L["ref"]] = _q(t["rnd"], unit_net * t["rate"] / 100)
+                v = t["per_unit"][L["ref"]] * L["order_qty"]
+                t["per_item"][L["ref"]] = v
+                if ptax is not None:
+                    printed_check(fb, cfg, f"tax.{t['name']}.{L['ref']}", f"{t['name']} on {L['ref']}", v, ptax,
+                                  findings, inputs_note=f"round({unit_net} x {t['rate']}%) x {L['order_qty']}",
+                                  exact=t["rnd"] != "NONE")
+            t["base_amount"] = sum((L["amount"] for L, _ in items), Decimal(0))
+            t["amount"] = sum(t["per_item"].values(), Decimal(0))
+        elif t["base"] in ("EACH_LINE", "EACH_LINE_AND_CHARGE"):
             items = [(L["ref"], L["amount"], L["printed_tax"].get(t["name"])) for L in lines_out if L["taxable"]]
             if t["base"] == "EACH_LINE_AND_CHARGE":
                 items += [(f"charge {c['name']}", c["amount"], None) for c in charges]
@@ -615,7 +633,7 @@ def write_workbook(out: Path, r: dict[str, Any], pending: list[dict[str, Any]] |
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Quotation"
-    line_taxes = [t for t in r["taxes"] if t["base"] in ("EACH_LINE", "EACH_LINE_AND_CHARGE")]
+    line_taxes = [t for t in r["taxes"] if t["base"] in ("EACH_LINE", "EACH_LINE_AND_CHARGE", "EACH_UNIT")]
     hdr = ["Ref", "Description", "RFQ qty", "RFQ unit", "Factor (price units per RFQ unit)", "Price unit",
            "Qty in price units", "Pack size", "Qty ordered", "Unit price", "Discount %", f"Amount ({r['currency']})",
            "Conversion basis", "Valid until", "Citation"] + [f"Tax {t['name']} ({t['rate']}%)" for t in line_taxes]
@@ -643,7 +661,10 @@ def write_workbook(out: Path, r: dict[str, Any], pending: list[dict[str, Any]] |
             exp.append(("Quotation", f"L{n}", L["amount"]))
         for t in line_taxes:
             c = tax_col[t["name"]]
-            if t.get("per_item") and L["ref"] in t["per_item"]:
+            if t.get("per_item") and L["ref"] in t["per_item"] and t["base"] == "EACH_UNIT":
+                ws.cell(n, c).value = "=" + _xl(t["rnd"], f"J{n}*(1-K{n}/100)*{t['rate']}/100") + f"*I{n}"
+                exp.append(("Quotation", f"{ws.cell(n, c).column_letter}{n}", t["per_item"][L["ref"]]))
+            elif t.get("per_item") and L["ref"] in t["per_item"]:
                 ws.cell(n, c).value = "=" + _xl(t["rnd"], f"L{n}*{t['rate']}/100")
                 exp.append(("Quotation", f"{ws.cell(n, c).column_letter}{n}", t["per_item"][L["ref"]]))
             elif L["taxable"]:
@@ -667,7 +688,7 @@ def write_workbook(out: Path, r: dict[str, Any], pending: list[dict[str, Any]] |
         n = ws.max_row + 1
         if t["amount"] is None:
             f: Any = PENDING
-        elif t["base"] in ("EACH_LINE", "EACH_LINE_AND_CHARGE"):
+        elif t["base"] in ("EACH_LINE", "EACH_LINE_AND_CHARGE", "EACH_UNIT"):
             col = ws.cell(1, tax_col[t["name"]]).column_letter
             f = f"=SUM({col}2:{col}{last})"
             if t["base"] == "EACH_LINE_AND_CHARGE":

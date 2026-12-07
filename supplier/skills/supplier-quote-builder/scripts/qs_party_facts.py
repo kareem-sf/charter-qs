@@ -220,12 +220,16 @@ def _resolution(fb: FactBook, cfg: dict[str, Any], key: str, en: str, ar: str, i
 
 def printed_check(fb: FactBook, cfg: dict[str, Any], key: str, label: str, computed: Decimal,
                   printed: dict[str, Any] | None, findings: list[dict[str, Any]], *, inputs_note: str,
-                  impact: str = "DECISIVE", exact: bool = False) -> None:
+                  impact: str = "DECISIVE", exact: bool = False, tolerance: Decimal | None = None) -> None:
     """Compare `computed` with a printed figure at the printed figure's own precision.
 
     Tolerance: half a unit of the last printed decimal (display rounding) - unless `exact` (the engine already applied
     the document's own stated rounding to `computed`, so the two must be identical) or the computed figure is itself
     exact at the printed precision (no rounding was needed, so any difference is an error, not display).
+    `tolerance` is used instead when the document itself states that its figures are rounded (a cited rule such as
+    "figures rounded to the first decimal; totals may not equal the sum of lines"): the caller passes the bound that
+    rule allows (number of rounded figures combined x half the stated unit), and a difference inside it is recorded
+    as WITHIN_STATED_ROUNDING, not asked.
     A difference is a DOCUMENT_CONFLICT: INPUTS (the printed figure is an error) or PRINTED (an input is wrong).
     """
     if not isinstance(printed, dict) or not ("value" in printed or "statements" in printed):
@@ -237,9 +241,12 @@ def printed_check(fb: FactBook, cfg: dict[str, Any], key: str, label: str, compu
     unit = Decimal(1).scaleb(-dp)
     exact_at_print = computed == computed.quantize(unit)
     tol = Decimal(0) if (exact or exact_at_print) else unit / 2
+    if tolerance is not None:
+        tol = max(tol, tolerance)
     if abs(computed - pv) <= tol:
-        findings.append({"check": key, "label": label, "status": "MATCHES_PRINTED", "printed": str(pv),
-                         "computed": str(computed), "source": psrc})
+        findings.append({"check": key, "label": label, "printed": str(pv), "computed": str(computed), "source": psrc,
+                         "status": "MATCHES_PRINTED" if abs(computed - pv) <= (unit / 2 if not (exact or exact_at_print)
+                                                                               else 0) else "WITHIN_STATED_ROUNDING"})
         return
     within_display = abs(computed - pv) <= unit / 2
     why_note = (" (smaller than half a unit of the printed precision, but not a display rounding: "

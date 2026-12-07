@@ -231,3 +231,73 @@ def test_month_on_month_movement(tmp_path: Path) -> None:
     mv = {m["code"]: m for m in out["movement_since_previous"]}
     assert mv["10"]["incurred"] == "200" and mv["10"]["forecast"] == "450" and mv["CONTINGENCY_REMAINING"]["contingency"] == "-40"
     assert json.dumps(out)  # serialisable
+
+
+# ------------------------------------------------------------------ generalisation fixes (round-4 real documents)
+def test_trigger_and_excess_thresholds_can_differ_and_value_is_a_product(tmp_path: Path, recalc_status: str) -> None:
+    cfg = {"currency": F("USD"), "currency_decimals": F(2), "formula_source": F("MPA formula"),
+           "coefficient_basis": F("FRACTION"), "fixed_coefficient": F("0"),
+           "index_dates": {"base_date_rule": F("month before letting"), "current_date_rule": F("month of placement")},
+           "rounding": {"element_term": F("NONE"), "factor": F("NONE"), "adjustment": F({"decimals": 2, "mode": "ROUND_HALF_UP"})},
+           "late_completion": {"after_time_for_completion": F(False)},
+           "dead_band": {"applies": F(True), "threshold_pct": F("10.1"), "mode": F("EXCESS_ONLY"), "excess_over_pct": F("10.0")},
+           "elements": [{"name": "Binder", "coefficient": F("1"), "index_source": F("index"), "base_index": F("645"),
+                         "current_index": F("715")}],
+           "period": {"value_of_work": {"product_of": [{"label": "tons", "fact": F("1712.32")}, {"label": "Pb", "fact": F("0.041")},
+                                                       {"label": "LI", "fact": F("645")}]}},
+           "printed": {"adjustment": F("386.13")}}
+    code, out = run(PA, cfg, tmp_path)
+    # 1712.32 x 0.041 x 645 x (70/645 - 0.100) = 70.20512 x (70 - 64.5) = 386.13
+    assert code == 0 and out["adjustment"] == "386.13" and out["formula_verification"]["status"] == recalc_status
+    cfg["elements"][0]["current_index"] = F("710.145")  # exactly +10.1 %: inclusive or exclusive is asked, never assumed
+    cfg.pop("printed")
+    code, out = run(PA, cfg, tmp_path, name="eq")
+    assert code == 3 and out["ask_now"]["field"] == "dead_band.trigger_inclusive"
+
+
+def test_tax_per_unit_differs_from_tax_per_line_by_a_cent(tmp_path: Path) -> None:
+    cfg = sq_cfg()
+    cfg.pop("printed")
+    ln = cfg["lines"][0]
+    ln.update({"rfq_quantity": F("2"), "rfq_unit": F("each"), "price_unit": F("each"), "unit_price": F("415335.99"),
+               "printed_tax": {"tax": F("68945.78")}})
+    cfg["taxes"][0].update({"rate_pct": F("8.3"), "base": F("EACH_UNIT")})
+    cfg["taxes"][0].pop("printed_amount")
+    code, out = run(SQ, cfg, tmp_path)
+    # per unit round(415,335.99 x 8.3%) = 34,472.89, x 2 = 68,945.78; on the line round(830,671.98 x 8.3%) = 68,945.77
+    assert code == 0 and out["taxes"][0]["amount"] == "68945.78"
+    cfg["taxes"][0]["base"] = F("EACH_LINE")
+    code, out = run(SQ, cfg, tmp_path, name="line")
+    assert code == 3 and out["ask_now"]["field"] == "printed_resolution.tax.tax.C1"
+
+
+def test_stated_rounding_bounds_subtotal_checks_and_stated_movement(tmp_path: Path) -> None:
+    cfg = {"currency": F("USD m"), "currency_decimals": F(1),
+           "lines": [{"code": c, "budget": F(b), "incurred": F(i), "forecast_final": F(e)} for c, b, i, e in
+                     (("10", "791.8", "599.0", "801.5"), ("20", "333.8", "338.0", "440.9"))],
+           "printed_totals": {"incurred": F("937.1"), "budget": F("1125.5")},
+           "contingency": {"remaining": F("25.7"), "definition": F("SCC 90")},
+           "previous_report": {"label": F("Jan"), "lines": {"10": {"incurred": F("576.2")}, "20": {"incurred": F("336.3")}},
+                               "printed_totals": {"incurred": F("912.4")}, "printed_movement": {"incurred": F("24.6")}}}
+    code, out = run(CTC, cfg, tmp_path)
+    # lines add to 1125.6 / 937.0 against printed 1125.5 / 937.1; movement 937.1 - 912.4 = 24.7 against stated 24.6
+    assert code == 3 and {m["field"] for m in out["missing"]} == {"printed_resolution.total.budget",
+                                                                 "printed_resolution.total.incurred",
+                                                                 "printed_resolution.movement.incurred"}
+    cfg["stated_rounding_unit"] = F("0.1", "p.82 'rounded to the first decimal ... totals may not equal line item sums'")
+    code, out = run(CTC, cfg, tmp_path, name="ok")
+    st = {c["check"]: c["status"] for c in out["printed_checks"]}
+    assert code == 0 and st["total.budget"] == "WITHIN_STATED_ROUNDING" and st["movement.incurred"] == "WITHIN_STATED_ROUNDING"
+    cfg["printed_totals"]["budget"] = F("1125.9")  # 0.3 off with 2 lines: beyond 3 x 0.05, still asked
+    code, out = run(CTC, cfg, tmp_path, name="far")
+    assert code == 3 and out["ask_now"]["field"] == "printed_resolution.total.budget"
+
+
+def test_report_sentence_about_its_own_slip_is_checked(tmp_path: Path) -> None:
+    cfg = {"key_dates": [{"name": "RSD"}],
+           "updates": [{"label": "Aug", "data_date": F("2021-08-31"), "dates": {"RSD": F("2022-05-20")}},
+                       {"label": "Sep", "data_date": F("2021-09-30"), "dates": {"RSD": F("2022-05-20")},
+                        "stated_change": {"RSD": F("-3", "'a decrease of three days from the prior report'")},
+                        "float_days": {"RSD": F("59")}}]}
+    code, out = run(PS, cfg, tmp_path)
+    assert code == 3 and out["ask_now"]["field"] == "printed_resolution.stated_change.RSD"
