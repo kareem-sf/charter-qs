@@ -165,8 +165,11 @@ def test_invalid_dates_and_out_of_sequence_progress_are_measured(tmp_path: Path)
     assert h["invalid_dates_count"] == 2
     assert assess_schedule_quality(res, _facts())["overall"] in ("FAIL", "NOT_ASSESSABLE")
     oos = res["out_of_sequence_links"]
-    assert len(oos) == 1 and oos[0]["pred"] == "A130" and oos[0]["succ"] == "A120"
-    assert h["out_of_sequence_count"] == 1
+    # A130 (open FS predecessor) and A110 (complete, but finished 2026-02-02 17:00 after A120 started 2026-01-20).
+    kinds = {(o["pred"], o["succ"]): o["kind"] for o in oos}
+    assert kinds == {("A130", "A120"): "SUCCESSOR_STARTED_PREDECESSOR_NOT_COMPLETE",
+                     ("A110", "A120"): "SUCCESSOR_STARTED_BEFORE_PREDECESSOR_FINISHED"}
+    assert h["out_of_sequence_count"] == 2
 
 
 def test_missing_resources_is_none_without_taskrsrc_and_counted_with_it(tmp_path: Path) -> None:
