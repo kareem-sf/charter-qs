@@ -50,8 +50,8 @@ If a user pasted the CharterQS GitHub repository link into a browser chat along 
 - `qto-takeoff-verifier`: Multi-geometry CAD `.dxf` + STEP BIM `.ifc` (`IfcElementQuantity`) takeoff vs. Client BOQ variance reconciler (`REMEASURED` vs `LUMP_SUM`); asks UNIT_CHECK_REQUIRED when an IFC's declared unit contradicts its magnitudes, and raises type-vs-occurrence quantity conflicts and DXF duplicate / unclosed / exploded-block readings as cited questions.
 - `boq-packager`: Schema-bound hierarchical BOQ parser, Make-vs-Buy planner, 100% conservation gate & sanitized RFQ generator.
 - `bid-leveler`: Returned `RFQ_*.xlsx` extractor, stealth unit/qty/desc tampering detector, FX/VAT normalizer and plug rates from Engineer-confirmed Facts (never defaults; the peer rule only where two or more bidders priced the line), returned quotes in any declared layout, every change to the issued RFQ flagged & `Bid_Comparison.xlsx`.
-- `dry-cost-builder`: Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Zero-Blank Gate, Pareto 80/20 & `Master_Dry_Cost_Workbook.xlsx`.
-- `commercial-closer`: Site Preliminaries, Logistic S-Curve Cash-Flow & Net Financing Cost model, differential markup spreader & non-destructive Client `.xlsx` BOQ rate write-back.
+- `dry-cost-builder`: Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Zero-Blank Gate, Pareto cost drivers (cut-off only as a stated fact) & `Master_Dry_Cost_Workbook.xlsx`.
+- `commercial-closer`: Site Preliminaries, cash-flow & net financing cost from the programme's cited cash profile (no built-in curve), differential markup spreader & non-destructive Client `.xlsx` BOQ rate write-back.
 - `xlsx`, `pdf`, `docx`, `pptx`, `company-branding`: Construction spreadsheet formula verifier, 300-DPI Vision prep + OCR math trap, OOXML Tracked-Changes redliner, adjudication slide deck & corporate branding engines.
 
 ### Consultant / PQS (`consultant/skills/` - 6 Skills)

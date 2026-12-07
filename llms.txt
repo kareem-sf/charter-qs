@@ -15,8 +15,8 @@
 - [qto-takeoff-verifier](contractor/skills/qto-takeoff-verifier/SKILL.md): CAD `.dxf` + BIM `.ifc` (`IfcElementQuantity`) takeoff vs. Client BOQ variance reconciler (`REMEASURED` vs `LUMP_SUM`).
 - [boq-packager](contractor/skills/boq-packager/SKILL.md): Hierarchical BOQ parser (`Ditto`/Preambles), Make-vs-Buy planner & sanitized zero-leak RFQ generator.
 - [bid-leveler](contractor/skills/bid-leveler/SKILL.md): Returned `RFQ_*.xlsx` quote extractor, stealth tampering detector, Engineer-confirmed plug rates & live-formula Bid Comparison Matrix.
-- [dry-cost-builder](contractor/skills/dry-cost-builder/SKILL.md): Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Pareto 80/20 & `Master_Dry_Cost_Workbook.xlsx`.
-- [commercial-closer](contractor/skills/commercial-closer/SKILL.md): Site Preliminaries, Logistic S-Curve Financing Cost, differential markup spreader & non-destructive Client `.xlsx` BOQ rate write-back.
+- [dry-cost-builder](contractor/skills/dry-cost-builder/SKILL.md): Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Pareto drivers (cut-off as a stated fact) & `Master_Dry_Cost_Workbook.xlsx`.
+- [commercial-closer](contractor/skills/commercial-closer/SKILL.md): Site Preliminaries, cash-flow financing cost from a cited cash profile, differential markup spreader & non-destructive Client `.xlsx` BOQ rate write-back.
 - [xlsx](contractor/skills/xlsx/SKILL.md): Landscape unclipped QS spreadsheet authoring & headless LibreOffice formula verification.
 - [pdf](contractor/skills/pdf/SKILL.md): Schema-bound PDF BOQ table extraction, 300-DPI Vision prep & OCR Decimal math verification.
 - [docx](contractor/skills/docx/SKILL.md): Tender Briefs, Cover Letters & OOXML Tracked-Change Contract Redlines.

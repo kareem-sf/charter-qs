@@ -47,7 +47,7 @@ flowchart LR
     B --> C["Agent + Engineer<br/>schema contract (one question at a time)"]
     C --> D["Pass 2<br/>Decimal · SQLite FTS5 · DCMA-14 · CAD/IFC QTO"]
     D --> E["tender-map.html hub"]
-    D --> F["Cost plans · RFQs · leveling · dry cost · S-curve · client BOQ write-back"]
+    D --> F["Cost plans · RFQs · leveling · dry cost · cash flow · client BOQ write-back"]
 ```
 
 The `tender-graph` skill renders everything into one offline `tender-map.html` hub. It makes no network requests, follows your light/dark setting, and works in Arabic (RTL) and English.
@@ -119,8 +119,8 @@ Forty-two self-contained skills in seven role packs. Each pack has a router that
 | `qto-takeoff-verifier` | Compares DXF and IFC take-off against the client BOQ (`REMEASURED` vs `LUMP_SUM`) |
 | `boq-packager` | Parses the BOQ hierarchy, plans make-vs-buy, checks 100% quantity conservation and writes price-free RFQs |
 | `bid-leveler` | Extracts returned RFQs, flags tampered units, quantities or descriptions, reads returned quotes in any declared layout, flags every change to the issued RFQ, normalises FX/VAT, plugs missing rates from Engineer-confirmed Facts (the peer rule only where two or more bidders priced the line) and builds `Bid_Comparison.xlsx` |
-| `dry-cost-builder` | First-principles M + L + P + S rate cards, zero-blank gate, Pareto drivers and `Master_Dry_Cost_Workbook.xlsx` |
-| `commercial-closer` | Preliminaries, S-curve cash flow and net financing cost, markup spread and non-destructive client BOQ write-back |
+| `dry-cost-builder` | First-principles M + L + P + S rate cards, zero-blank gate, Pareto drivers (cut-off only as a stated fact) and `Master_Dry_Cost_Workbook.xlsx` |
+| `commercial-closer` | Preliminaries, cash flow and net financing cost from the programme's cited cash profile (no built-in curve), markup spread and non-destructive client BOQ write-back |
 | `xlsx` | QS workbook builder and formula checker (LibreOffice recalculation, or a static check without it) |
 | `pdf` | Streaming PDF triage, schema-bound BOQ table extraction, 300 DPI crops for vision and OCR arithmetic checks |
 | `docx` | Track-changes qualifications, addendum redlines and RFQ cover letters |
@@ -192,7 +192,7 @@ Every row below is a command you can run. The numbers are from a local run of th
 | Command | What it checks | Result |
 |---|---|---|
 | `python scripts/validate_repo.py` | Manifests and version sync, skill frontmatter, referenced files, no symlinks | 0 errors |
-| `pytest -q` | End-to-end CLI tests for all seven packs, strict-EITL fact-gate and detection regressions, real-corpus regressions, real-browser hub tests (XSS, GZIP, RTL, dark mode) | 387 passed |
+| `pytest -q` | End-to-end CLI tests for all seven packs, strict-EITL fact-gate and detection regressions, real-corpus regressions, real-browser hub tests (XSS, GZIP, RTL, dark mode) | 454 passed |
 | `python scripts/run_evals_and_benchmarks.py` | 42 skill specs, 49 cross-role Arabic/English routing cases, routing collision gate | 42/42 valid · 49/49 routed |
 | `python scripts/build_llms_full.py --check` | `llms-full.txt` is rebuilt from `CLAUDE.md`, `llms.txt` and every `SKILL.md` | no drift |
 | `python evals/artificial_analysis_extreme_evals.py` | Float traps, Arabic-Indic digits and bidi, RFQ sabotage, FTS5 injection, GZIP/XSS | 12/12 |

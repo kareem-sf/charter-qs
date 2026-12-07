@@ -203,3 +203,15 @@ def test_envelope_carries_findings_already_established(tmp_path: Path) -> None:
         """), encoding="utf-8")
     env = json.loads(subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8").stdout)
     assert env["findings_so_far"] == [{"flag": "RETENTION_ABOVE_LIMIT", "excess": "43131.34"}]
+
+
+def test_engineer_rulings_and_standing_instructions_are_never_asked_twice() -> None:
+    ans = {"value": "half_up", "source": ENG}
+    fb = FactBook({"engineer_rulings": {"rounding.mode": ans}})
+    assert fb.get("rounding.mode", q("rounding.mode"), kind="text") == "half_up"
+    fb.require_complete()
+    firm = FactBook({"standing_instructions": {"markup_pct": {"value": "12", "source": ENG}}})
+    assert firm.get("markup_pct", q("markup_pct"), kind="percent") == Decimal("12")
+    # a ruling without an Engineer source is not an answer: the fact stays missing
+    bad = FactBook({"engineer_rulings": {"rounding.mode": {"value": "half_up", "source": DOC}}})
+    assert bad.get("rounding.mode", q("rounding.mode"), kind="text") is None

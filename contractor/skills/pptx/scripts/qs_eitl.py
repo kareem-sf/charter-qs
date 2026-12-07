@@ -134,6 +134,24 @@ class FactBook:
         self.used: list[dict[str, Any]] = []
         self.missing: list[dict[str, Any]] = []
 
+    def _remembered(self, path: str, q: Question) -> dict[str, Any] | None:
+        """The Engineer's earlier answer, so the same thing is never asked twice (CLAUDE.md section 0).
+
+        Looks in `engineer_rulings` (answers given in this project, keyed by the question's field or the fact path),
+        then `standing_instructions` (firm-level rules the Engineer confirmed once). Only an engineer-sourced Fact is
+        accepted; anything else is ignored and the fact stays missing.
+        """
+        for bucket in ("engineer_rulings", "standing_instructions"):
+            store = self.cfg.get(bucket)
+            if not isinstance(store, dict):
+                continue
+            for key in (q.field, path):
+                hit = store.get(key)
+                if isinstance(hit, dict) and "value" in hit and (hit.get("source") or {}).get("type") == "engineer" \
+                        and _source_problem(hit.get("source")) is None:
+                    return {**hit, "remembered_from": bucket}
+        return None
+
     def _miss(self, q: Question, reason: str, candidates: Iterable[dict[str, Any]] | None) -> None:
         opts = list(q.options)
         for c in candidates or []:
@@ -162,6 +180,8 @@ class FactBook:
                 raise ValueError(f"impact must be DECISIVE, MATERIAL or PRESENTATION, got {impact!r}")
             q.impact = impact
         raw = _get_path(self.cfg, path)
+        if raw is None:
+            raw = self._remembered(path, q)
         if raw is None:
             self._miss(q, "is not in the documents read so far and was not confirmed by the Engineer", candidates)
             return None
