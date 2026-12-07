@@ -68,3 +68,12 @@ Read `references/ipc-rules-guide.md` first.
 
 `IPC_Summary` (lines A to L), `Valuation_Items`, `Materials_On_Site`, `Retention_Workings` (live retention formula with limit),
 and `Flags_and_Discrepancies`.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- **Document arithmetic at printed precision (no rounding rule needed):** each line's `qty x rate = amount` and `previous + current = cumulative` (give `current_qty` / `current_amount` and `applied_cumulative_amount` as printed); a difference larger than the printed precision is a DECISIVE `DOCUMENT_CONFLICT` showing every reading, including an adjacent-digit transposition; a smaller one is PRESENTATION. Resolve a quantity conflict by recording the Engineer's `cumulative_qty`, or `arithmetic_rulings.<check>`.
+- `change_order_summary` {previous_period, this_period, net_change, source} is checked against the approved register (`CHANGE_ORDER_DOUBLE_COUNTED` when the difference equals a change order); `contractor_application` lines are checked for their own arithmetic and `gross_to_date` against the sum of the schedule lines.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+- **Rulings are tied to what they decided:** an Engineer ruling on a document conflict records `decided` (the statement values, the readings shown, the previous-certificate figure or the change value); if the documents change, the ruling is not applied (`RULING_NOT_APPLIED`) and the conflict is asked again. Spreadsheet floats are read at 15 significant digits.

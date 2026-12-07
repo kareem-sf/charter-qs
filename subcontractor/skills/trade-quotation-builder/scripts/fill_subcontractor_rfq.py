@@ -49,14 +49,18 @@ from qs_commercial_xlsx import ROUNDING_MODES, Rounding, reconcile_cells  # noqa
 from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
 from qs_excel_engine import to_decimal  # noqa: E402
 from qs_rfq_contract import AgentSchemaRequired, load_contract, read_pricing_rows  # noqa: E402
+from qs_rule_facts import emit_provisional, screen_engineer_sources, stop_with  # noqa: E402
 
 PRICED_KINDS = ("MEASURED", "LUMP_SUM", "RATE_ONLY")
 
 
+def _need(field: str, reason: str, en: str, ar: str, options: list[dict[str, Any]] | None = None, impact: str = "MATERIAL") -> dict[str, Any]:
+    return {"field": field, "reason": f"'{field}' {reason}", "question": Question(field, reason, en, ar, list(options or []), impact).as_dict()}
+
+
 def _stop(field: str, reason: str, en: str, ar: str, options: list[dict[str, Any]] | None = None, impact: str = "MATERIAL") -> None:
     """A human decision is needed: raise the shared NEEDS_ENGINEER envelope (exit 3), never a bare [FAIL] line."""
-    raise NeedsEngineer([{"field": field, "reason": f"'{field}' {reason}",
-                          "question": Question(field, reason, en, ar, list(options or []), impact).as_dict()}])
+    raise NeedsEngineer([_need(field, reason, en, ar, options, impact)])
 
 
 def _item_fact(fb: FactBook, obj: dict[str, Any], key: str, field: str, en: str, ar: str, **kw: Any) -> Any:
@@ -79,9 +83,10 @@ def _pricing_multiplier(fb: FactBook, cfg: dict[str, Any]) -> tuple[Decimal | No
                  "source": cfg["markup_pct"].get("source") if isinstance(cfg["markup_pct"], dict) else None},
                 {"value": f"gross_margin_pct {cfg['gross_margin_pct'].get('value') if isinstance(cfg['gross_margin_pct'], dict) else cfg['gross_margin_pct']}",
                  "source": cfg["gross_margin_pct"].get("source") if isinstance(cfg["gross_margin_pct"], dict) else None}]
-        _stop("pricing_basis", "both a markup on cost and a gross margin on selling price are given; they price differently",
-              "Both a markup on cost and a gross margin on selling price are given. Which one prices this quotation?",
-              "تم إعطاء نسبة إضافة على التكلفة وهامش ربح على سعر البيع معا. أيهما يسعر هذا العرض؟", opts, "DECISIVE")
+        fb.missing.append(_need("pricing_basis", "both a markup on cost and a gross margin on selling price are given; they price differently",
+                                "Both a markup on cost and a gross margin on selling price are given. Which one prices this quotation?",
+                                "تم إعطاء نسبة إضافة على التكلفة وهامش ربح على سعر البيع معا. أيهما يسعر هذا العرض؟", opts, "DECISIVE"))
+        return None, ""
     if has_gm:
         gm = fb.get("gross_margin_pct", Question("gross_margin_pct", "the selling rates depend on it",
                                                  "What gross margin on selling price applies to this quotation?",
@@ -102,14 +107,16 @@ def _pricing_multiplier(fb: FactBook, cfg: dict[str, Any]) -> tuple[Decimal | No
 
 def populate_rfq_quote(rfq_in: Path, quote_cfg_json: Path, rfq_out: Path, schema_json: Path | None = None) -> dict[str, Any]:
     cfg = json.loads(quote_cfg_json.read_text(encoding="utf-8-sig"))
+    refusals = screen_engineer_sources(cfg)
     quotes_list: list[dict[str, Any]] = cfg.get("items") or []
-    if not quotes_list:
-        _stop("items", "is empty: no quote line (supply and install dry cost per RFQ line) was given",
-              "No quote lines were given. Which RFQ lines are we quoting, and what are the supply and install dry costs of each "
-              "(from our build-ups or supplier quotes)?",
-              "لم تُعطَ بنود العرض. ما بنود طلب العرض التي نسعرها، وما تكلفة التوريد والتركيب الصافية لكل منها (من التحليلات أو عروض الموردين)؟",
-              impact="DECISIVE")
     fb = FactBook(cfg)
+    # Every missing fact is collected and listed (ordered by impact); the run never stops at the first one.
+    if not quotes_list:
+        fb.missing.append(_need("items", "is empty: no quote line (supply and install dry cost per RFQ line) was given",
+                                "No quote lines were given. Which RFQ lines are we quoting, and what are the supply and install dry costs of each "
+                                "(from our build-ups or supplier quotes)?",
+                                "لم تُعطَ بنود العرض. ما بنود طلب العرض التي نسعرها، وما تكلفة التوريد والتركيب الصافية لكل منها (من التحليلات أو عروض الموردين)؟",
+                                impact="DECISIVE"))
     mult, pricing_basis = _pricing_multiplier(fb, cfg)
 
     wb_probe = openpyxl.load_workbook(str(rfq_in), data_only=False)
@@ -222,11 +229,10 @@ def populate_rfq_quote(rfq_in: Path, quote_cfg_json: Path, rfq_out: Path, schema
             else:
                 pct_facts[rw.line_key] = (pct, [str(t) for t in tg])
     unclassified = [rw for rw in rows if rw.row_kind == "UNCLASSIFIED"]
-    if unclassified:
-        rw0 = unclassified[0]
+    for rw0 in unclassified:  # every row, not only the first
         fb.missing.append({"field": f"pricing.row_kind_overrides.{rw0.line_key}",
-                           "reason": f"{len(unclassified)} RFQ rows have a blank or unmapped quantity ({rw0.qty_raw!r} "
-                                     f"at {rw0.sheet}!{rw0.row}); their kind is not guessed",
+                           "reason": f"RFQ row {rw0.line_key} has a blank or unmapped quantity ({rw0.qty_raw!r} "
+                                     f"at {rw0.sheet}!{rw0.row}); its kind is not guessed ({len(unclassified)} such rows)",
                            "question": Question(f"pricing.row_kind_overrides.{rw0.line_key}",
                                                 "a row priced as rate-only is not extended into the total",
                                                 f"RFQ line {rw0.line_key} ({rw0.description[:60]}) has quantity {rw0.qty_raw!r}. "
@@ -234,27 +240,24 @@ def populate_rfq_quote(rfq_in: Path, quote_cfg_json: Path, rfq_out: Path, schema
                                                 f"البند {rw0.line_key} كميته {rw0.qty_raw!r}. كيف يُسعَّر؟",
                                                 [{"value": k} for k in ("RATE_ONLY", "LUMP_SUM", "EXCLUDED",
                                                                         "PROVISIONAL_SUM")]).as_dict()})
-    fb.require_complete()
+    for key in unquoted:
+        fb.missing.append(_need(f"items[{key}]", f"is not quoted ({len(unquoted)} priced RFQ line(s) have no quote line)",
+                                f"RFQ line {key} is not priced. Give its supply and install dry cost, or confirm with the Main Contractor that it is "
+                                "excluded from our scope.", f"البند {key} في طلب العرض غير مسعر. أعط تكلفة التوريد والتركيب أو أكد استبعاده من نطاقنا.",
+                                impact="DECISIVE"))
+    for cell in formula_conflicts:
+        fb.missing.append(_need(f"pricing.rate_cells[{cell}]", "holds a Main Contractor formula that writing a rate would overwrite",
+                                f"Rate cell {cell} holds a Main Contractor formula. Writing our rate would overwrite it. Should we ask the Main "
+                                "Contractor for a clean rate column, or quote that line in a separate schedule?",
+                                f"خلية السعر {cell} تحتوي معادلة للمقاول الرئيسي وسيتم استبدالها. هل نطلب عمود أسعار نظيفا أم نسعر البند في جدول منفصل؟"))
+    for key in sorted(set(q_by_key) - {r.line_key for r in rows}):
+        fb.missing.append(_need(f"items[{key}].line_key", "names an RFQ line that does not exist",
+                                f"Quote line {key} does not match any RFQ line. Which RFQ line is it (or is it an alternative to offer separately)?",
+                                f"بند العرض {key} لا يطابق أي بند في طلب العرض. ما البند المقابل (أم هو بديل يقدم منفصلا)؟"))
+    stop_with(fb, refusals + [{"flag": "UNQUOTED_RFQ_LINES", "count": len(unquoted), "lines": unquoted}] if unquoted else refusals)
     rnd = Rounding(dec, mode)
     q2 = rnd.q
     vat_mult = Decimal("1") + vat_pct / Decimal("100") if basis == "INCLUSIVE" else Decimal("1")
-    if unquoted:
-        _stop(f"items[{unquoted[0]}]", f"is not quoted: {len(unquoted)} priced RFQ line(s) have no quote line {unquoted[:10]}",
-              f"{len(unquoted)} RFQ line(s) are not priced (first: {unquoted[0]}). Give the supply and install dry cost of line {unquoted[0]}, "
-              "or confirm with the Main Contractor that it is excluded from our scope.",
-              f"{len(unquoted)} بند في طلب العرض غير مسعر (أولها {unquoted[0]}). أعط تكلفة التوريد والتركيب للبند {unquoted[0]} أو أكد استبعاده من نطاقنا.",
-              impact="DECISIVE")
-    if formula_conflicts:
-        _stop("pricing.rate_cells", f"hold Main Contractor formulas that writing a rate would overwrite {formula_conflicts[:10]}",
-              f"Rate cell {formula_conflicts[0]} holds a Main Contractor formula. Writing our rate would overwrite it. Should we ask the Main "
-              "Contractor for a clean rate column, or quote that line in a separate schedule?",
-              f"خلية السعر {formula_conflicts[0]} تحتوي معادلة للمقاول الرئيسي وسيتم استبدالها. هل نطلب عمود أسعار نظيفا أم نسعر البند في جدول منفصل؟")
-    unknown_keys = sorted(set(q_by_key) - {r.line_key for r in rows})
-    if unknown_keys:
-        _stop(f"items[{unknown_keys[0]}].line_key", f"names RFQ lines that do not exist {unknown_keys[:10]}",
-              f"Quote line {unknown_keys[0]} does not match any RFQ line. Which RFQ line is it (or is it an alternative to offer separately)?",
-              f"بند العرض {unknown_keys[0]} لا يطابق أي بند في طلب العرض. ما البند المقابل (أم هو بديل يقدم منفصلا)؟")
-
     rfq_out.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(rfq_in, rfq_out)
     wb = openpyxl.load_workbook(str(rfq_out), data_only=False)
@@ -379,7 +382,8 @@ def main() -> None:
         res = populate_rfq_quote(Path(args.rfq_in), Path(args.quote_json), Path(args.out),
                                  Path(args.schema_json) if args.schema_json else None)
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=json.loads(Path(args.quote_json).read_text(encoding="utf-8-sig")).get("language"))
+        emit_provisional(err, language=json.loads(Path(args.quote_json).read_text(encoding="utf-8-sig")).get("language"),
+                         findings=getattr(err, "findings", None), provisional=getattr(err, "provisional", None))
         return
     except AgentSchemaRequired as exc:  # the agent (not the Engineer) must write or fix the RfqWorkbookContract
         print(json.dumps({"status": "AGENT_SCHEMA_REQUIRED", "exit_code": 4, "detail": str(exc)}, ensure_ascii=False))

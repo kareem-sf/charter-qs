@@ -26,7 +26,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_contract_ledger import (  # noqa: E402
-    NOT_APPLIED, FactBook, Money, add_provenance_sheet, ask, check_source, dec, gap, load_config, money_from_facts, rule_or_not_applied,
+    NOT_APPLIED, FactBook, Money, add_provenance_sheet, ask, begin, check_source, dec, gap, load_config, money_from_facts, parts_vs_total,
+    stop_with, rule_or_not_applied,
     run_engine, source_text,
 )
 from qs_excel_engine import FILL_NAVY, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx, to_decimal  # noqa: E402
@@ -72,6 +73,7 @@ def _amount_profile(fb: FactBook, path: str, months: int | None, en: str, ar: st
 
 
 def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
+    begin(cfg)
     fb = FactBook(cfg)
     f: dict[str, Any] = {"money": money_from_facts(fb)}
     f["months"] = fb.get("construction_months", ask(
@@ -134,9 +136,28 @@ def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
     return fb, f
 
 
+def document_checks(cfg: dict[str, Any], fb: FactBook) -> list[dict[str, Any]]:
+    """A duration or a budget the documents state as a total and again as its parts: the total against the sum of its
+    cited parts (sequential programme phases, approved packages). A difference is a DOCUMENT_CONFLICT with both readings."""
+    out: list[dict[str, Any]] = []
+    phases = cfg.get("programme_phases")
+    if isinstance(phases, list) and phases and cfg.get("construction_months") is not None:
+        fnd = parts_vs_total(fb, "construction_months", "construction period stated as a total vs the sum of its sequential phases",
+                             cfg["construction_months"], [(p.get("months"), p.get("source")) for p in phases], impact="DECISIVE", rounded_terms=1)
+        if fnd:
+            out.append(fnd)
+    if cfg.get("stated_base_capex") is not None and cfg.get("capex_packages"):
+        fnd = parts_vs_total(fb, "stated_base_capex", "base CapEx stated as a total vs the sum of the approved packages", cfg["stated_base_capex"],
+                             [(p.get("amount"), p.get("source")) for p in cfg["capex_packages"]], impact="DECISIVE", rounded_terms=1)
+        if fnd:
+            out.append(fnd)
+    return out
+
+
 def build_capex_model(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     fb, f = read_facts(cfg)
-    fb.require_complete()
+    findings = document_checks(cfg, fb)
+    stop_with(fb, findings)
     m: Money = f["money"]
     dur_m: int = f["months"]
     cont_pct, adv_pct, ret_pct = f["cont_pct"], f["adv_pct"], f["ret_pct"]

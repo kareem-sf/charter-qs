@@ -97,7 +97,7 @@ def test_ccb_value_in_a_gap_between_bands_is_a_document_conflict_never_a_pick(tm
     assert q["field"] == "change_requests[C1].required_authority_ruling" and q["impact"] == "DECISIVE"
     assert [o["value"] for o in q["options"]] == ["PM", "Director"] and all(o["source"]["type"] == "document" for o in q["options"])
     assert "GAP" in env["missing"][0]["reason"]
-    cfg["change_requests"][0]["required_authority_ruling"] = F("Director", _eng("Director (policy owner's ruling)"))
+    cfg["change_requests"][0]["required_authority_ruling"] = {**F("Director", _eng("Director (policy owner's ruling)")), "decided": {"value": "22000"}}
     res = _run(CCB, cfg, tmp_path, "gap_ruled")
     assert res["required_authority"]["C1"] == "Director" and "AUTHORITY_EXCEEDED" not in _types(res)
 
@@ -154,7 +154,8 @@ def test_ipc_less_previous_is_cross_checked_against_the_previous_certificate(tmp
     q = env["ask_now"]
     assert q["field"] == "previous_certificates_total" and {o["value"] for o in q["options"]} == {"36000", "30000.00"}
     assert {o["source"]["file"] for o in q["options"]} == {"Contract.pdf", "IPC_02.pdf"}
-    cfg["previous_certificates_total"] = F("36000", _eng("36,000 is right; a certificate was issued in between"))
+    cfg["previous_certificates_total"] = {**F("36000", _eng("36,000 is right; a certificate was issued in between")),
+                                          "decided": {"previous_document": "30000.00"}}
     ruled = _run(IPC, cfg, tmp_path, "prev_ruled")
     assert ruled["previous_certificate_checks"][0]["status"] == "MISMATCH_RULED_BY_ENGINEER" and ruled["amount_due"] == "19000.00"
     pays = _run(IPC, _ipc_cfg(previous_payments=[L(id="P1", amount="20000"), L(id="P2", amount="15000")]), tmp_path, "pays", expect=3)

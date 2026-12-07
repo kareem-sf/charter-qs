@@ -120,6 +120,9 @@ def audit_and_sanitize_tender_boq(cfg: dict[str, Any], boq_xlsx: Path, schema_js
     removed_defined_names_count = 0
     cleared_rate_cells = 0
     cleared_amount_cells = 0
+    if isinstance(cfg, dict):
+        from qs_rule_facts import screen_engineer_sources  # noqa: PLC0415
+        cfg.setdefault("_engineer_source_refusals", screen_engineer_sources(cfg))
     fb = FactBook(cfg)
 
     if clean_out_xlsx is not None:

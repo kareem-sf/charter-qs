@@ -52,7 +52,11 @@ from qs_excel_engine import (  # noqa: E402
     probe_workbook_structure,
 )
 from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
-from qs_rfq_contract import AgentSchemaRequired, col_index, hidden_structure, load_contract, norm_text, read_pricing_rows, row_hidden  # noqa: E402
+from qs_rfq_contract import (  # noqa: E402
+    AgentSchemaRequired, col_index, compare_rfq_to_source, hidden_structure, load_contract, norm_text, numbering_anomalies, read_pricing_rows,
+    row_hidden, tax_basis_statements,
+)
+from qs_rule_facts import screen_engineer_sources  # noqa: E402
 
 UNALLOCATED = "UNALLOCATED"
 MULTIPLE = "MULTIPLE_ALLOCATED"
@@ -367,7 +371,7 @@ def _party_labels(spec: dict[str, Any]) -> list[str]:
     return sorted({x for x in labels if x and x != "None"})
 
 
-def audit(rfq: Path, schema_json: Path | None, out_xlsx: Path | None) -> dict[str, Any]:
+def audit(rfq: Path, schema_json: Path | None, out_xlsx: Path | None, source_boq: Path | None = None) -> dict[str, Any]:
     is_pdf = rfq.suffix.lower() == ".pdf"
     contract: dict[str, Any]
     if is_pdf:
@@ -405,15 +409,39 @@ def audit(rfq: Path, schema_json: Path | None, out_xlsx: Path | None) -> dict[st
                 for r in pricing_rows if "PREFILLED_BY_MAIN_CONTRACTOR" in r.flags
             ],
             "rate_cells_with_formulas": [f"{r.sheet}!{c}" for r in pricing_rows for c in r.rate_cells_with_formulas],
+            # Item numbering of the priced rows, sheet by sheet in document order (a skipped number may be a dropped line).
+            "numbering_anomalies": [a for sh in dict.fromkeys(r.sheet for r in pricing_rows)
+                                    for a in numbering_anomalies([(r.item_code, r.citation(rfq.name)) for r in pricing_rows if r.sheet == sh])],
             "unclassified_items": [{"line_key": r.line_key, "description": r.description[:120], "qty_raw": r.qty_raw,
                                     "flags": r.flags, "citation": r.citation(rfq.name)}
                                    for r in pricing_rows if r.row_kind == "UNCLASSIFIED"],
             **diag,
         }
 
+    # RFQ against the client BOQ it was copied from (when both are supplied): dropped lines, changed quantities,
+    # units, descriptions and fixed amounts, and the tax basis each document states (cells declared by the agent).
+    if source_boq is not None and not is_pdf:
+        boq_spec = contract.get("source_boq")
+        if not boq_spec:
+            raise AgentSchemaRequired("[AGENT_SCHEMA_REQUIRED] --source-boq needs contract.source_boq (the BOQ's own sheets / columns, "
+                                      "same shape as contract.pricing; run --probe on the BOQ).")
+        wbb_f = openpyxl.load_workbook(str(source_boq), data_only=False)
+        wbb_v = openpyxl.load_workbook(str(source_boq), data_only=True)
+        boq_rows, _ = read_pricing_rows(wbb_f, wbb_v, {"pricing": boq_spec})
+        cmp_ = compare_rfq_to_source(pricing_rows, boq_rows, rfq.name, source_boq.name)
+        wr_v = openpyxl.load_workbook(str(rfq), data_only=True)
+        cmp_["tax_basis"] = tax_basis_statements({"rfq": wr_v, "source_boq": wbb_v}, contract.get("tax_basis_statements") or [])
+        wr_v.close()
+        wbb_f.close()
+        wbb_v.close()
+        result["rfq_vs_source_boq"] = cmp_
+
     att_rows: list[dict[str, Any]] = []
     headings: list[dict[str, Any]] = []
     att_spec = contract.get("attendance")
+    refusals = screen_engineer_sources(contract)
+    if refusals:
+        result["engineer_source_refusals"] = refusals
     fb = FactBook({"our_party": (att_spec or {}).get("our_party")})
     our_party = ""
     if att_spec:
@@ -462,18 +490,35 @@ def audit(rfq: Path, schema_json: Path | None, out_xlsx: Path | None) -> dict[st
                 + len(att.get("unmapped_allocation_text", [])) + len(att.get("ambiguous_tick_position", [])))
     hidden_priced = (result.get("pricing") or {}).get("hidden_pricing_rows") or []
     hidden_att = att.get("hidden_rows") or []
+    src_cmp = result.get("rfq_vs_source_boq") or {}
+    serious = [d for d in src_cmp.get("differences", []) if d["type"] in ("LINE_DROPPED_FROM_RFQ", "QUANTITY_CHANGED", "FIXED_AMOUNT_CHANGED", "UNIT_CHANGED")]
     if hidden_priced or hidden_att:
         first = (hidden_priced or hidden_att)[0]
         where = f"{first.get('sheet', '')} row {first.get('row', '')}".strip() if hidden_priced else first.get("citation", "")
         q = (f"{len(hidden_priced)} pricing row(s) and {len(hidden_att)} attendance row(s) are HIDDEN in the Main Contractor's RFQ "
              f"(first: {where}). A) Ask the Main Contractor whether hidden rows are part of the scope  B) Price them as visible rows  "
              "C) Exclude them in our qualifications")
+    elif serious or (src_cmp.get("tax_basis") or {}).get("conflict"):
+        c = src_cmp.get("counts") or {}
+        q = (f"The RFQ differs from the client BOQ it was copied from: {c.get('LINE_DROPPED_FROM_RFQ', 0)} line(s) dropped, "
+             f"{c.get('QUANTITY_CHANGED', 0)} quantity change(s), {c.get('FIXED_AMOUNT_CHANGED', 0)} fixed amount change(s), "
+             f"{c.get('UNIT_CHANGED', 0)} unit change(s)" + ("; the two documents state different tax (VAT) bases for the rates"
+                                                           if (src_cmp.get("tax_basis") or {}).get("conflict") else "")
+             + (f" (first: {serious[0]['type']} item {serious[0]['item']})" if serious else "")
+             + ". A) Raise one RFI to the Main Contractor listing every difference before pricing  B) Price the RFQ as issued and qualify "
+               "the differences  C) Price the client BOQ figures and qualify")
     elif att.get("conflicting_multiple_allocation"):
         q = (f"{len(att['conflicting_multiple_allocation'])} attendance item(s) are ticked for more than one party. "
              "A) Raise RFI to the Main Contractor  B) Price them ourselves  C) Exclude them in our offer qualifications")
     elif open_att:
         q = (f"{open_att} of {att.get('rows_count', 0)} attendance items have no party allocated. "
              "A) Raise one consolidated RFI before pricing  B) Price as ours where we need them  C) Exclude them in our qualifications")
+    elif (result.get("pricing") or {}).get("numbering_anomalies") and any(
+            a["type"] in ("NUMBERING_GAP", "REPEATED_ITEM_NUMBER") for a in result["pricing"]["numbering_anomalies"]):
+        a = next(a for a in result["pricing"]["numbering_anomalies"] if a["type"] in ("NUMBERING_GAP", "REPEATED_ITEM_NUMBER"))
+        q = (f"The priced rows skip or repeat item numbers (first: {a['type']} {a.get('after_item', a.get('item'))} -> "
+             f"{a.get('next_item', '')} {a.get('citation', a.get('again', ''))}). A) Ask the Main Contractor whether lines were removed  "
+             "B) Price as issued and qualify  C) Ignore (numbering is not continuous by design)")
     elif result.get("pricing", {}).get("unclassified_items"):
         u = result["pricing"]["unclassified_items"]
         q = (f"{len(u)} pricing row(s) cannot be classified from the RFQ (first: {u[0]['line_key']} {u[0]['citation']}). "
@@ -495,6 +540,7 @@ def main() -> None:
     parser.add_argument("--schema-json", help="Agent-synthesized RfqWorkbookContract JSON")
     parser.add_argument("--probe", action="store_true", help="Pass 1: emit structural X-ray and exit")
     parser.add_argument("--out-xlsx", help="Optional attendance risk register workbook")
+    parser.add_argument("--source-boq", help="The client BOQ the RFQ was copied from (.xlsx); needs contract.source_boq")
     args = parser.parse_args()
     rfq = Path(args.rfq)
     if args.probe:
@@ -508,7 +554,8 @@ def main() -> None:
         print(json.dumps(res, ensure_ascii=False, indent=2, default=str))
         return
     try:
-        res = audit(rfq, Path(args.schema_json) if args.schema_json else None, Path(args.out_xlsx) if args.out_xlsx else None)
+        res = audit(rfq, Path(args.schema_json) if args.schema_json else None, Path(args.out_xlsx) if args.out_xlsx else None,
+                    Path(args.source_boq) if args.source_boq else None)
     except AgentSchemaRequired as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(4)

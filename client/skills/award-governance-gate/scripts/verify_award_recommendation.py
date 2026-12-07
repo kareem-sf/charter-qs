@@ -21,12 +21,13 @@ from typing import Any
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from qs_contract_ledger import NOT_APPLIED, FactBook, ask, get_rule, load_config, rule_or_not_applied, run_engine  # noqa: E402
+from qs_contract_ledger import NOT_APPLIED, FactBook, ask, begin, get_rule, load_config, rule_or_not_applied, run_engine  # noqa: E402
 
 ZERO = Decimal("0")
 
 
 def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
+    begin(cfg)
     fb = FactBook(cfg)
     f: dict[str, Any] = {}
     f["budget"] = fb.get("approved_package_budget", ask(

@@ -26,9 +26,10 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_contract_ledger import (  # noqa: E402
-    FactBook, Money, add_provenance_sheet, ask, check_source, dec, gap, load_config, money_from_facts, pct, reconcile_formulas, run_engine,
-    source_text,
+    FactBook, Money, NeedsEngineer, add_provenance_sheet, ask, begin, check_source, dec, gap, load_config, money_from_facts, pct,
+    reconcile_formulas, run_engine, source_text, stated, statement_values, stop_with,
 )
+from qs_rule_facts import arithmetic_conflict, extension_check, sum_check  # noqa: E402
 from qs_excel_engine import FILL_NAVY, FILL_SECTION, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx  # noqa: E402
 
 ZERO = Decimal("0")
@@ -44,6 +45,7 @@ def _err(field: str, reason: str, en: str, ar: str) -> Exception:
 
 def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
     """Read the account's Facts and validate every record's citation before any arithmetic."""
+    begin(cfg)
     fb = FactBook(cfg)
     f: dict[str, Any] = {"money": money_from_facts(fb)}
     f["original"] = fb.get("contract.original_contract_sum", ask(
@@ -129,10 +131,113 @@ def value_variation(v: dict[str, Any], m: Money) -> tuple[Decimal, str, list[dic
     return m.q(amt), "=G{r}", notes
 
 
+class ExactMoney:
+    """No rounding: used only to compute the flags the documents already show before the rounding rule is known."""
+    decimals = 0
+    number_format = "#,##0.00"
+
+    def q(self, value: Decimal) -> Decimal:
+        return value
+
+    def excel_round(self, expr: str) -> str:
+        return f"({expr})"
+
+
+def precheck(cfg: dict[str, Any], fb: FactBook) -> list[dict[str, Any]]:
+    """Before any question: each remeasured line's own arithmetic at its printed precision (a transposed quantity is a
+    DOCUMENT_CONFLICT, a quantity printed with less precision than the measurement is PRESENTATION and is governed by
+    `final_amount_basis`), and the variation / change-order summary against its register (double counting)."""
+    findings: list[dict[str, Any]] = []
+    raw_dec = (cfg.get("rounding") or {}).get("minor_unit_decimals") if isinstance(cfg.get("rounding"), dict) else None
+    decimals = int(raw_dec["value"]) if isinstance(raw_dec, dict) and str(raw_dec.get("value", "")).isdigit() else None
+    for it in cfg.get("remeasured_items") or []:
+        iid = str(it.get("id"))
+        for qk, ak, what in (("contract_qty", "contract_amount", "contract"), ("final_qty", "stated_final_amount", "final")):
+            res = extension_check(it.get(qk), it.get("unit_rate"), it.get(ak), decimals=decimals)
+            if res is None:
+                continue
+            f = {"flag": f"{what.upper()}_EXTENSION_" + ("WITHIN_QTY_PRECISION" if res["kind"] == "QTY_PRECISION" else "ARITHMETIC"),
+                 "item": iid, **{k: v for k, v in res.items() if k != "kind"}}
+            if res["kind"] == "ARITHMETIC":
+                readings = [{"value": res["amount"], "reading": f"{what} amount as printed"},
+                            {"value": res["qty_x_rate"], "reading": f"{what} quantity {res['qty']} x rate {res['rate']}"}]
+                readings += [{"value": r["amount"], "reading": r["reading"]} for r in res["transposition_readings"]]
+                f["open"] = arithmetic_conflict(fb, f"remeasured_items[{iid}].arithmetic_rulings.{what}_extension",
+                                                f"Remeasured item {iid}: {what} quantity {res['qty']} x rate {res['rate']} = {res['qty_x_rate']} "
+                                                f"but the {what} amount printed is {res['amount']}", it.get("source"), readings,
+                                                impact="DECISIVE", at_stake=res["difference"],
+                                                ruling=(it.get("arithmetic_rulings") or {}).get(f"{what}_extension"))
+            else:
+                f["impact"] = "PRESENTATION"
+            findings.append(f)
+    for v in cfg.get("variations") or []:
+        if v.get("valuation_method") in ("contract_rate", "omission", "star_rate") and v.get("stated_amount") is not None:
+            res = extension_check(v.get("qty"), v.get("unit_rate"), v.get("stated_amount"), decimals=decimals)
+            if res is not None and res["kind"] == "ARITHMETIC":
+                readings = [{"value": res["amount"], "reading": "variation amount as printed"},
+                            {"value": res["qty_x_rate"], "reading": f"quantity {res['qty']} x rate {res['rate']}"}]
+                readings += [{"value": r["amount"], "reading": r["reading"]} for r in res["transposition_readings"]]
+                arithmetic_conflict(fb, f"variations[{v.get('id')}].arithmetic_rulings.extension",
+                                    f"Variation {v.get('id')}: quantity {res['qty']} x rate {res['rate']} = {res['qty_x_rate']} but the amount printed is "
+                                    f"{res['amount']}", v.get("source"), readings, impact="DECISIVE", at_stake=res["difference"],
+                                    ruling=(v.get("arithmetic_rulings") or {}).get("extension"))
+                findings.append({"flag": "VARIATION_EXTENSION_ARITHMETIC", "item": str(v.get("id")), **{k: x for k, x in res.items() if k != "kind"}})
+    # The summary of agreed variations (or approved change orders) printed on the account against the register.
+    agreed = [v for v in cfg.get("variations") or [] if str(v.get("status") or "").upper() == "AGREED"]
+    refs = [str(v.get("instruction_ref") or "") for v in agreed]
+    for dup in sorted({r for r in refs if r and refs.count(r) > 1}):
+        findings.append({"flag": "INSTRUCTION_VALUED_TWICE", "item": dup, "detail": f"instruction / change order {dup} is the reference of {refs.count(dup)} agreed variations"})
+    summ = cfg.get("agreed_variations_summary")
+    if summ is not None:
+        vals = []
+        for v in agreed:
+            sv = statement_values(v.get("stated_amount") if v.get("stated_amount") is not None else v.get("amount"))
+            vals.append(sv[0][0] if sv else None)
+        sv_total = statement_values(summ)
+        if sv_total and all(x is not None for x in vals):
+            res = sum_check(str(sv_total[0][0]), [str(x) for x in vals], decimals=decimals, rounded_terms=1)
+            if res is not None:
+                diff = Decimal(res["difference"])
+                doubled = [str(v.get("id")) for v, x in zip(agreed, vals) if x == abs(diff)]
+                src = summ.get("source") if isinstance(summ, dict) else None
+                f = {"flag": "VARIATION_DOUBLE_COUNTED" if doubled else "VARIATION_SUMMARY_VS_REGISTER", "item": "agreed_variations_summary",
+                     "detail": f"summary {res['stated_total']} vs register {res['sum_of_parts']} (difference {diff})"
+                               + (f"; equals variation {doubled} counted twice" if doubled else ""), "difference": str(diff)}
+                f["open"] = arithmetic_conflict(fb, "agreed_variations_summary", f"Agreed variations on the account summary {res['stated_total']} differ from the "
+                                                f"register of agreed variations {res['sum_of_parts']}" + (f" (variation {doubled} appears counted twice)" if doubled else ""),
+                                                src, [{"value": res["stated_total"], "reading": "summary as printed"},
+                                                      {"value": res["sum_of_parts"], "reading": f"sum of the {len(vals)} agreed variations"}],
+                                                impact="DECISIVE", at_stake=diff, ruling=summ.get("ruling") if isinstance(summ, dict) else None)
+                findings.append(f)
+    return findings
+
+
 def build(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     fb, facts = read_facts(cfg)
-    fb.require_complete()
+    findings = precheck(cfg, fb)
+    if fb.missing:
+        # Flags that do not depend on the rounding rule (an overpayment, a claim gap) are computed on exact figures
+        # and reported with the question; a difference smaller than the line count in minor units is left to rounding.
+        provisional = None
+        try:
+            if all(facts.get(k) is not None for k in ("original", "basis")) and not any(
+                    ".arithmetic_rulings" in str(m.get("field")) or m.get("field") == "agreed_variations_summary" for m in fb.missing):
+                exact = compute(cfg, facts, ExactMoney())
+                provisional = {"status": "PROVISIONAL", "note": "exact figures, no rounding; not a final account",
+                               **{k: (None if exact[k] is None else str(exact[k])) for k in
+                                  ("final_account", "anticipated", "agreed_var", "pending_var", "disputed_var", "ps_adj", "rm_adj", "balance")}}
+                findings += [{**fl, "computed": "exact, before rounding"} for fl in exact["flags"]
+                             if fl["type"] in ("OVERPAYMENT_RECOVERABLE", "CONTRACTOR_FINAL_ACCOUNT_DIFFERS", "CLAIMED_VS_VALUED",
+                                               "VARIATION_WITHOUT_INSTRUCTION", "STAR_RATE_BUILD_UP_MISMATCH", "DAYWORK_SHEET_NOT_REFERENCED")]
+        except (NeedsEngineer, TypeError, ArithmeticError, KeyError):
+            pass
+        stop_with(fb, findings, provisional=provisional)
     m: Money = facts["money"]
+    c = compute(cfg, facts, m)
+    return write_outputs(cfg, fb, facts, m, c, findings, out_xlsx)
+
+
+def compute(cfg: dict[str, Any], facts: dict[str, Any], m: Any) -> dict[str, Any]:
     original = facts["original"]
     flags: list[dict[str, Any]] = []
 
@@ -232,6 +337,18 @@ def build(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         flags.append({"type": "CONTRACTOR_FINAL_ACCOUNT_DIFFERS", "item": "FINAL_ACCOUNT", "detail": f"contractor {m.q(claim)} vs PQS {final_account} (difference {claim_gap})"})
     if balance is not None and balance < 0:
         flags.append({"type": "OVERPAYMENT_RECOVERABLE", "item": "FINAL_PAYMENT", "detail": f"balance {balance} is due from the Contractor"})
+
+    return dict(locals())
+
+
+def write_outputs(cfg: dict[str, Any], fb: FactBook, facts: dict[str, Any], m: Money, c: dict[str, Any], findings: list[dict[str, Any]],
+                  out_xlsx: Path) -> dict[str, Any]:
+    original, flags, ps_rows, rm_rows, var_rows, adj_rows = c["original"], c["flags"], c["ps_rows"], c["rm_rows"], c["var_rows"], c["adj_rows"]
+    ps_adj, rm_adj, agreed_var, pending_var, disputed_var, other_adj = (c["ps_adj"], c["rm_adj"], c["agreed_var"], c["pending_var"],
+                                                                       c["disputed_var"], c["other_adj"])
+    final_account, anticipated, growth_pct, ret_held, deductions, ded_total = (c["final_account"], c["anticipated"], c["growth_pct"],
+                                                                               c["ret_held"], c["deductions"], c["ded_total"])
+    prev_cert, balance, claim_gap, basis = c["prev_cert"], c["balance"], c["claim_gap"], c["basis"]
 
     # ---------------- Workbook with live formulas ----------------
     wb = openpyxl.Workbook()
@@ -336,6 +453,7 @@ def build(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         "retention_still_held": str(ret_held),
         "deductions_total": str(ded_total),
         "final_payment_balance": None if balance is None else str(balance),
+        "document_checks": findings,
         "contractor_claim_gap": None if claim_gap is None else str(claim_gap),
         "flags": flags,
         "provenance": fb.ledger(),

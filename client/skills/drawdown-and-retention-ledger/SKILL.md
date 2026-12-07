@@ -46,3 +46,11 @@ and proves every link with live formulas reconciled in LibreOffice. Read `refere
 ## Output Workbook
 
 `Ledger_Summary`, `Certificate_Ledger` (recomputed amount, chain check, retention limit, paid), `Payments`, `Funding_Draws`, `Flags`.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Every certificate value may be stated twice (summary line and its own schedule; this certificate's 'previous' and the previous certificate's net): give `statements`. Arithmetic, chain, retention-limit, overpayment and draw flags are computed on the exact printed figures before the rounding question and returned with it.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+- **Rulings are tied to what they decided:** an Engineer ruling on a document conflict records `decided` (the statement values, the readings shown, the previous-certificate figure or the change value); if the documents change, the ruling is not applied (`RULING_NOT_APPLIED`) and the conflict is asked again. Spreadsheet floats are read at 15 significant digits.

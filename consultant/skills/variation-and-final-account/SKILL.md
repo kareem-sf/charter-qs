@@ -51,3 +51,11 @@ with live Excel formulas reconciled to a Decimal engine. Read `references/final-
 
 `Final_Account_Summary` (lines 1 to 13, live formulas), `Remeasurement`, `Variations`, `Provisional_Sums`,
 `Other_Adjustments` and `Flags`.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Remeasured `contract_qty x unit_rate` vs `contract_amount` and `final_qty x unit_rate` vs `stated_final_amount` are judged at the printed precision: within the quantity's own precision it is governed by `final_amount_basis`; beyond it (a transposed figure) it is a DECISIVE `DOCUMENT_CONFLICT`. `agreed_variations_summary` is checked against the agreed variations (`VARIATION_DOUBLE_COUNTED`), and an instruction valued twice is flagged.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+- **Rulings are tied to what they decided:** an Engineer ruling on a document conflict records `decided` (the statement values, the readings shown, the previous-certificate figure or the change value); if the documents change, the ruling is not applied (`RULING_NOT_APPLIED`) and the conflict is asked again. Spreadsheet floats are read at 15 significant digits.

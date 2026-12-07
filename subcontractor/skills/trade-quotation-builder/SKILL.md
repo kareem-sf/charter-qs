@@ -40,3 +40,11 @@ Every value that changes a rate or a total is a Fact: `{"value": ..., "source": 
    - Exit 5: LibreOffice recalculation disagrees with the Decimal engine. Do not submit.
 4. `formula_verification.status` must be `ok`. Quote `total_quotation_excl_tax`, or `total_quotation_incl_tax` with `total_quotation_excl_tax_equivalent`. Attach the `provenance` ledger (also the `Provenance` sheet).
 5. Report `rate_only_items_priced_not_extended` separately: these rates carry no quantity and are invisible in the total.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Every missing fact is listed in one envelope ordered by impact (each unquoted, unclassified or unknown line, each formula rate cell, markup and margin both given, tax basis, rounding last); the run never stops at the first one.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+

@@ -29,10 +29,11 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_contract_ledger import (  # noqa: E402
-    CARRY, NOT_APPLIED, FactBook, Money, add_provenance_sheet, ask, check_source, conflict, dec, gap, get_rule, load_config,
-    money_from_facts, pct, reconcile_formulas, rule_or_not_applied, run_engine, source_text,
+    CARRY, NOT_APPLIED, FactBook, Money, add_provenance_sheet, ask, begin, check_source, conflict, dec, gap, get_rule, line_arithmetic,
+    load_config, money_from_facts, parts_vs_total, pct, reconcile_formulas, rule_or_not_applied, run_engine, source_text, stated,
+    statement_values, stop_with,
 )
-from qs_rule_facts import read_stage  # noqa: E402
+from qs_rule_facts import arithmetic_conflict, is_engineer_ruled, read_stage, ruling_decides, sum_check  # noqa: E402
 from qs_excel_engine import FILL_ALERT, FILL_NAVY, FILL_SECTION, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx  # noqa: E402
 
 ZERO = Decimal("0")
@@ -82,6 +83,7 @@ def _measured_value(it: dict[str, Any], key_prefix: str, m: Money) -> tuple[Deci
 
 def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
     """Read every commercial Fact and validate every record's citation first, so all questions are known at once."""
+    begin(cfg)
     fb = FactBook(cfg)
     ret_cfg = cfg.get("retention") or {}
     f: dict[str, Any] = {"money": money_from_facts(fb)}
@@ -237,17 +239,30 @@ def check_previous_certificate(fb: FactBook, cfg: dict[str, Any]) -> list[dict[s
         raw: Any = fb.cfg
         for part in path.split("."):
             raw = raw.get(part) if isinstance(raw, dict) else None
-        if not isinstance(raw, dict) or "value" not in raw:
+        if not isinstance(raw, dict) or ("value" not in raw and "statements" not in raw):
             continue  # the fact itself is missing: FactBook asks for it
-        mine = dec(raw.get("value"), path)
+        vals = statement_values(raw)
+        if "statements" in raw and isinstance(raw.get("ruling"), dict):
+            vals = statement_values(raw["ruling"])
+        elif len({v for v, _ in vals}) != 1:
+            continue  # this certificate states it twice with different figures: FactBook asks that conflict
+        if not vals:
+            continue
+        mine = vals[0][0]
         theirs = dec(other, f"previous_certificate.{key}")
-        src = raw.get("source") or {}
+        src = (raw.get("ruling") or {}).get("source") if "statements" in raw and isinstance(raw.get("ruling"), dict) else (raw.get("source") or vals[0][1] or {})
         if mine == theirs:
             checks.append({"check": f"{path} vs {what}", "status": "MATCH", "value": str(mine), "previous_source": source_text(other_src)})
-        elif src.get("type") == "engineer":
+        elif src.get("type") == "engineer" and ruling_decides(raw.get("ruling") if "statements" in raw else raw,
+                                                              {"previous_document": theirs}) is None:
+            # The Engineer's figure applies only to the mismatch it decided (`decided.previous_document`).
             checks.append({"check": f"{path} vs {what}", "status": "MISMATCH_RULED_BY_ENGINEER", "this_certificate": str(mine),
                            "previous_document": str(theirs), "previous_source": source_text(other_src)})
         else:
+            if src.get("type") == "engineer":
+                checks.append({"check": f"{path} vs {what}", "status": "RULING_NOT_APPLIED", "this_certificate": str(mine),
+                               "previous_document": str(theirs), "reason": ruling_decides(raw.get("ruling") if "statements" in raw else raw,
+                                                                                         {"previous_document": theirs})})
             fb.missing.append(conflict(
                 path, f"is {mine} on this certificate but {what} is {theirs}",
                 f"'Less previous' does not agree with the previous certificate: this certificate uses {mine} ({source_text(src)}) but {what} is "
@@ -259,9 +274,132 @@ def check_previous_certificate(fb: FactBook, cfg: dict[str, Any]) -> list[dict[s
 
 
 
+def _cited_decimals(cfg: dict[str, Any]) -> int | None:
+    raw = (cfg.get("rounding") or {}).get("minor_unit_decimals") if isinstance(cfg.get("rounding"), dict) else None
+    v = raw.get("value") if isinstance(raw, dict) else None
+    return int(v) if v is not None and str(v).isdigit() else None
+
+
+def precheck(cfg: dict[str, Any], fb: FactBook) -> list[dict[str, Any]]:
+    """Everything the documents already show without a rounding rule, computed before any question is asked:
+    each line's own arithmetic (qty x rate = amount; previous + this period = to date), the change-order summary
+    against the change-order register (double counting), the certificate's printed summary against its schedule and its
+    own arithmetic. A difference larger than the printed precision is a DOCUMENT_CONFLICT (a transposed figure is never a
+    rounding question); a smaller one is reported as PRESENTATION and never blocks."""
+    findings: list[dict[str, Any]] = []
+    decimals = _cited_decimals(cfg)
+    for key in ("measured_items", "variation_items"):
+        for it in cfg.get(key) or []:
+            iid = str(it.get("id") or "")
+            ruled_qty = is_engineer_ruled(it.get("cumulative_qty"))
+            for k in ("unit_rate", "contract_qty", "previous_qty", "cumulative_qty", "previous_amount", "cumulative_amount",
+                      "current_qty", "current_amount", "applied_cumulative_amount", "cumulative_pct", "previous_pct"):
+                if isinstance(it.get(k), dict):  # a value the documents state twice (e.g. schedule and measurement sheet)
+                    v = stated(fb, it[k], f"{key}[{iid}].{k}", f"What is the {k.replace('_', ' ')} of item {iid}?",
+                               f"ما قيمة {k} للبند {iid}؟", impact="DECISIVE")
+                    it[k] = None if v is None else str(v)
+                    if k == "cumulative_qty" and ruled_qty:
+                        it["_qty_ruled"] = True
+            ln = {"rate": it.get("unit_rate"), "arithmetic_rulings": it.get("arithmetic_rulings")}
+            for stage, alias in (("contract", None), ("previous", None), ("current", None), ("cumulative", "applied_cumulative_amount")):
+                ln[f"{stage}_qty"] = it.get(f"{stage}_qty")
+                ln[f"{stage}_amount"] = it.get(f"{stage}_amount") if it.get(f"{stage}_amount") is not None else (it.get(alias) if alias else None)
+            if it.get("_qty_ruled"):
+                ln["cumulative_qty"] = None  # the Engineer has already decided the quantity
+            findings += line_arithmetic(fb, f"{key}[{iid}]", ln, it.get("source"), decimals=decimals, impact="DECISIVE")
+    # Change orders: the summary line against the register.
+    cos = cfg.get("change_orders") or []
+    approved = [c for c in cos if str(c.get("status", "")).upper() == "APPROVED"]
+    ids = [str(c.get("id")) for c in cos]
+    for dup in sorted({i for i in ids if ids.count(i) > 1}):
+        findings.append({"flag": "CHANGE_ORDER_LISTED_TWICE", "item": dup, "detail": f"change order {dup} appears {ids.count(dup)} times in the register"})
+    seen: dict[tuple[str, str], str] = {}
+    for c in approved:
+        k = (str(statement_values(c.get("amount"))[0][0]) if statement_values(c.get("amount")) else "", " ".join(str(c.get("description") or "").lower().split()))
+        if k[1] and k in seen and seen[k] != str(c.get("id")):
+            findings.append({"flag": "POSSIBLE_DUPLICATE_CHANGE_ORDER", "item": f"{seen[k]}, {c.get('id')}", "detail": f"same amount {k[0]} and description"})
+        seen.setdefault(k, str(c.get("id")))
+    summ = cfg.get("change_order_summary")
+    if isinstance(summ, dict):
+        ssrc = summ.get("source")
+        net_raw = summ.get("net_change")
+        parts = [(summ.get(k), ssrc) for k in ("previous_period", "this_period") if summ.get(k) is not None]
+        if net_raw is not None and len(parts) == 2:
+            fnd = parts_vs_total(fb, "change_order_summary.net_change", "change-order summary: previous period + this period vs net change",
+                                 {"value": net_raw, "source": ssrc}, parts, impact="DECISIVE", decimals=decimals, rounded_terms=1)
+            if fnd:
+                findings.append(fnd)
+        reg_vals = [(statement_values(c.get("amount"))[0][0], c.get("source")) for c in approved if statement_values(c.get("amount"))]
+        if net_raw is not None and len(reg_vals) == len(approved):
+            res = sum_check(net_raw, [str(v) for v, _ in reg_vals], decimals=decimals, rounded_terms=1)
+            if res is not None:
+                diff = Decimal(res["difference"])
+                doubled = [str(c.get("id")) for c, (v, _) in zip(approved, reg_vals) if v == abs(diff)]
+                f = {"flag": "CHANGE_ORDER_DOUBLE_COUNTED" if doubled else "CHANGE_ORDER_SUMMARY_VS_REGISTER", "item": "change_order_summary",
+                     "detail": f"summary net change {res['stated_total']} vs approved register {res['sum_of_parts']} (difference {diff})"
+                               + (f"; the difference equals change order {doubled} counted twice" if doubled else ""), "difference": str(diff)}
+                readings = [{"value": res["stated_total"], "reading": "net change by change orders as printed on the certificate summary"},
+                            {"value": res["sum_of_parts"], "reading": f"sum of the {len(reg_vals)} approved change orders in the register"}]
+                f["open"] = arithmetic_conflict(fb, "change_order_summary.net_change", f"Net change by change orders {res['stated_total']} differs from the "
+                                                f"approved change-order register {res['sum_of_parts']}" + (f" (change order {doubled} appears counted twice)" if doubled else ""),
+                                                ssrc, readings, impact="DECISIVE", at_stake=diff, ruling=summ.get("ruling"))
+                if f["open"]:
+                    fb.missing[-1]["question"]["options"][1]["source"] = {"type": "document", "file": "change-order register",
+                                                                          "locator": "; ".join(source_text(s2) for _, s2 in reg_vals)[:400] or "register"}
+                findings.append(f)
+    # The certificate's own printed summary (Contractor's application): its arithmetic and its schedule.
+    app = cfg.get("contractor_application")
+    if isinstance(app, dict):
+        asrc = app.get("source")
+        v = {k: (statement_values(app.get(k))[0][0] if len(statement_values(app.get(k))) == 1 else None) for k in app if k != "source"}
+        idents = (("contract_sum_to_date", ["original_contract_sum", "net_change_orders"], "+"),
+                  ("earned_less_retention", ["gross_to_date", "retention_held"], "-"),
+                  ("amount_due", ["earned_less_retention", "previous_certificates"], "-"),
+                  ("balance_to_finish_incl_retention", ["contract_sum_to_date", "earned_less_retention"], "-"))
+        for tot, (a, b), op in ((t, ps, o) for t, ps, o in idents):
+            if v.get(tot) is None or v.get(a) is None or v.get(b) is None:
+                continue
+            calc = v[a] + v[b] if op == "+" else v[a] - v[b]
+            if calc != v[tot]:
+                findings.append({"flag": "APPLICATION_ARITHMETIC", "item": tot, "detail": f"{tot} printed {v[tot]} but {a} {op} {b} = {calc} (difference {v[tot] - calc})",
+                                 "difference": str(v[tot] - calc), "source": source_text(asrc)})
+        sched = [(it.get("cumulative_amount", it.get("applied_cumulative_amount")), it.get("source"))
+                 for key in ("measured_items", "variation_items") for it in cfg.get(key) or []]
+        mos_adds = any(cfg.get(k) for k in ("materials_on_site", "other_additions"))
+        if app.get("gross_to_date") is not None and sched and all(a is not None for a, _ in sched) and not mos_adds:
+            fnd = parts_vs_total(fb, "contractor_application.gross_to_date", "gross to date on the certificate summary vs the sum of its schedule lines",
+                                 app.get("gross_to_date") if isinstance(app.get("gross_to_date"), dict) else {"value": app.get("gross_to_date"), "source": asrc},
+                                 sched, impact="DECISIVE", decimals=decimals, rounded_terms=len(sched) + 1)
+            if fnd:
+                findings.append(fnd)
+    return findings
+
+
+def provisional_valuation(cfg: dict[str, Any], fb: FactBook) -> dict[str, Any]:
+    """What can be valued before the open questions are answered: each line's exact quantity x rate (no rounding), with
+    every line that carries an open question left blank. It is not a certificate."""
+    pending = {str(m.get("field", "")).split(".arithmetic_rulings")[0] for m in fb.missing}
+    rows, total, blank = [], ZERO, []
+    for key in ("measured_items", "variation_items"):
+        for it in cfg.get(key) or []:
+            tag = f"{key}[{it.get('id')}]"
+            q, r = statement_values(it.get("cumulative_qty")), statement_values(it.get("unit_rate"))
+            if tag in pending or any(str(m.get("field", "")).startswith(tag) for m in fb.missing) or len(q) != 1 or len(r) != 1:
+                rows.append({"item": str(it.get("id")), "cumulative_value": None, "pending": True})
+                blank.append(str(it.get("id")))
+                continue
+            v = q[0][0] * r[0][0]
+            total += v
+            rows.append({"item": str(it.get("id")), "cumulative_value": str(v), "pending": False})
+    return {"status": "PROVISIONAL", "note": "quantity x rate per line, unrounded; blank lines wait for an answer; not a certificate",
+            "lines": rows, "valued_lines_total": str(total), "pending_lines": blank}
+
+
 def certify(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     fb, f = read_facts(cfg)
-    fb.require_complete()
+    findings = precheck(cfg, fb)
+    if fb.missing:
+        stop_with(fb, findings, provisional=provisional_valuation(cfg, fb))
     m: Money = f["money"]
     m.stages.update({k: v for k, v in f["stages"].items() if v is not None})
     cert = cfg.get("certificate") or {}
@@ -634,6 +772,7 @@ def certify(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         "negative_certificate": due < 0,
         "rounding_stages": dict(m.stages),
         "previous_certificate_checks": f["checks"],
+        "document_checks": findings,
         "flags": flags,
         "application_discrepancies": discrepancies,
         "item_discrepancies": item_discrepancies,

@@ -43,8 +43,8 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
 from qs_excel_engine import FILL_ALERT, FILL_NAVY, FONT_HEADER, auto_fit_columns, to_decimal  # noqa: E402
-from qs_number_words import ends_with_number_words, word_figure_pairs  # noqa: E402
-from qs_rule_facts import get_rule  # noqa: E402
+from qs_number_words import ends_with_number_words, normalize as nw_normalize, word_figure_pairs, words_value  # noqa: E402
+from qs_rule_facts import get_rule, screen_engineer_sources  # noqa: E402
 
 PREAMBLE = "PREAMBLE"
 
@@ -157,7 +157,7 @@ def strip_lines(lines: list[dict[str, Any]], declared: list[Any]) -> tuple[list[
 
 
 def segment_clauses(lines: list[dict[str, Any]], pattern: str, max_label_x: float | None,
-                    label_x_positions: list[float] | None = None) -> list[dict[str, Any]]:
+                    label_x_positions: list[float] | None = None, running: set[str] | None = None) -> list[dict[str, Any]]:
     """Split lines into clauses at structural numbering labels.
 
     `label_x_positions` (from the probe's `label_x`) restricts labels to the document's numbering margins,
@@ -167,6 +167,12 @@ def segment_clauses(lines: list[dict[str, Any]], pattern: str, max_label_x: floa
     clauses: list[dict[str, Any]] = []
     cur: dict[str, Any] | None = None
     pre: dict[str, Any] | None = None
+    # The words of a "words (figures)" pair may end on one page and the figure start the next, with a running header
+    # or footer between them: the last line of body text (not a line repeated on several pages) is what the figure
+    # follows. `running` holds the digit-masked texts that repeat across pages (the probe's own candidates).
+    if running is None:
+        running = {r["masked_text"] for r in repeated_line_candidates(lines)}
+    last_body = ""
     for ln in lines:
         text = norm(ln["text"]).translate(_ARABIC_DIGITS)
         if not text:
@@ -176,8 +182,20 @@ def segment_clauses(lines: list[dict[str, Any]], pattern: str, max_label_x: floa
         x_ok = (max_label_x is None or ln["x0"] <= max_label_x) and (
             not label_x_positions or any(abs(ln["x0"] - x) <= 3.0 for x in label_x_positions))
         # "... within five" + next line "(10) business days": a bracketed figure after number words is the words'
-        # figure, never a new clause label.
-        figure_of_words = bool(re.fullmatch(r"[(\[]\s*\d[\d,.]*\s*[)\]]?", first)) and cur is not None and ends_with_number_words(cur["text"])
+        # figure, never a new clause label. The same holds for a figure with a sign ("(5%)", "($10,000)"), a figure whose
+        # opening bracket stayed on the previous line ("ten (" + "10) days"), and the figures-first form wrapped at the
+        # figure ("within" + "14 (fourteen) days"): the words that follow the figure name the same number.
+        prev_text = last_body
+        bracketed = bool(re.fullmatch(r"[(\[]\s*[^\w\s(\[]?\s*\d[\d,.]*\s*%?\s*[)\]]?", first))
+        open_left = bool(re.fullmatch(r"[^\w\s(\[]?\d[\d,.]*\s*%?[)\]]", first)) and prev_text.rstrip().endswith(("(", "["))
+        words_before = bool(prev_text) and ends_with_number_words(prev_text.rstrip().rstrip("([").rstrip())
+        figure_of_words = (bracketed or open_left) and words_before
+        m_fw = re.match(r"\s*[(\[]\s*([^)\]]+?)\s*[)\]]", rest)
+        if not figure_of_words and m_fw and re.fullmatch(r"\d[\d,]*", first.rstrip(".)")):
+            wv = words_value(nw_normalize(m_fw.group(1)))
+            figure_of_words = wv is not None and str(wv) == first.rstrip(".)").replace(",", "")
+        if mask_digits(text) not in running:
+            last_body = text
         if label_ok and x_ok and not figure_of_words:
             cur = {"clause": first.rstrip(".)"), "page": ln["page"], "text": rest, "x0": ln["x0"]}
             clauses.append(cur)
@@ -187,7 +205,27 @@ def segment_clauses(lines: list[dict[str, Any]], pattern: str, max_label_x: floa
             if pre is None:
                 pre = {"clause": PREAMBLE, "page": ln["page"], "text": "", "x0": ln["x0"]}
             pre["text"] = (pre["text"] + " " + text).strip()
-    return ([pre] if pre is not None else []) + clauses
+    return ([pre] if pre is not None else []) + qualify_numbering_blocks(clauses)
+
+
+def qualify_numbering_blocks(clauses: list[dict[str, Any]], names: list[str] | None = None) -> list[dict[str, Any]]:
+    """A label seen before (an appendix or schedule numbering its items 1, 2, 3 again) starts a new numbering block:
+    every label in that block is qualified ("B2/1"), so an appendix item never collides with the clause of the same
+    number (citations, review keys and words-figures rulings stay unique). The first block keeps its plain labels;
+    `names` (from the contract's `numbering_block_names`) may name the later blocks."""
+    seen: set[str] = set()
+    block = 1
+    for cl in clauses:
+        lab = cl["clause"]
+        if lab in seen:
+            block += 1
+            seen = set()
+        seen.add(lab)
+        if block > 1:
+            name = (names or [])[block - 2] if names and len(names) >= block - 1 else f"B{block}"
+            cl["clause"] = f"{name}/{lab}"
+            cl["numbering_block"] = block
+    return clauses
 
 
 def extract_numbers(text: str, duration_tokens: list[str]) -> dict[str, list[str]]:
@@ -234,6 +272,7 @@ def _reviews(contract: dict[str, Any]) -> tuple[dict[tuple[str, str], dict[str, 
 
 
 def review(path: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
+    refusals = screen_engineer_sources(contract)
     pattern = contract.get("clause_id_pattern")
     if not pattern:
         raise ValueError("[AGENT_SCHEMA_REQUIRED] clause_id_pattern is required: read the probe's line_start_shapes "
@@ -249,6 +288,12 @@ def review(path: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBo
         lines = [ln for ln in lines if not any(rx.search(ln["text"]) for rx in ignore)]
     clauses = segment_clauses(lines, str(pattern), float(max_x) if max_x is not None else None,
                               [float(x) for x in (contract.get("clause_label_x_positions") or [])])
+    if contract.get("numbering_block_names"):
+        for cl in clauses:
+            if cl.get("numbering_block"):
+                lab = cl["clause"].split("/", 1)[1]
+                names = [str(n) for n in contract["numbering_block_names"]]
+                cl["clause"] = f"{names[cl['numbering_block'] - 2] if len(names) >= cl['numbering_block'] - 1 else 'B' + str(cl['numbering_block'])}/{lab}"
     prefix = str(contract.get("clause_prefix") or "")
     dur_tokens = [str(t) for t in (contract.get("duration_unit_tokens") or [])]
     reviews, fb = _reviews(contract)
@@ -289,8 +334,9 @@ def review(path: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBo
             })
     pending = [r for r in register if r["review_status"] == PROPOSED] + [n for n in not_found if n["review_status"] == PROPOSED]
     res = {"clauses_segmented": len([c for c in clauses if c["clause"] != PREAMBLE]),
+           "numbering_blocks": 1 + max([c.get("numbering_block", 1) for c in clauses] + [1]) - 1,
            "preamble_reviewed": any(c["clause"] == PREAMBLE for c in clauses), "repeated_lines_stripped": stripped,
-           "register": register, "not_found": not_found, "proposed_pending_review": len(pending), "words_figures": wf}
+           "register": register, "not_found": not_found, "engineer_source_refusals": refusals, "proposed_pending_review": len(pending), "words_figures": wf}
     if pending:
         p = pending[0]
         where = f"clause {p['clause']} {p['citation']}" if "clause" in p else "no clause (NO_MATCH)"

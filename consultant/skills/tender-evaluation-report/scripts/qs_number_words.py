@@ -45,17 +45,21 @@ _AR_TENS = {
     "عشرون": 20, "عشرين": 20, "ثلاثون": 30, "ثلاثين": 30, "اربعون": 40, "اربعين": 40, "خمسون": 50, "خمسين": 50,
     "ستون": 60, "ستين": 60, "سبعون": 70, "سبعين": 70, "ثمانون": 80, "ثمانين": 80, "تسعون": 90, "تسعين": 90,
 }
-_AR_HUNDREDS = {"مائه": 100, "مئه": 100, "مايه": 100, "مائتان": 200, "مائتين": 200, "مئتان": 200, "مئتين": 200}
+_AR_HUNDREDS = {"مائه": 100, "مئه": 100, "مايه": 100, "مائتان": 200, "مائتين": 200, "مئتان": 200, "مئتين": 200,
+                "مائتا": 200, "مئتا": 200, "مائتي": 200, "مئتي": 200}
 for _w, _v in (("ثلاث", 3), ("اربع", 4), ("خمس", 5), ("ست", 6), ("سبع", 7), ("ثمان", 8), ("تسع", 9)):
     for _h in ("مائه", "مئه"):
         _AR_HUNDREDS[_w + _h] = _v * 100
 _AR_SCALES = {"الف": 10 ** 3, "الاف": 10 ** 3, "مليون": 10 ** 6, "ملايين": 10 ** 6, "مليار": 10 ** 9, "مليارات": 10 ** 9,
               "بليون": 10 ** 9}
 _AR_DUAL_SCALES = {"الفان": 2 * 10 ** 3, "الفين": 2 * 10 ** 3, "مليونان": 2 * 10 ** 6, "مليونين": 2 * 10 ** 6,
-                   "ملياران": 2 * 10 ** 9, "مليارين": 2 * 10 ** 9}
+                   "ملياران": 2 * 10 ** 9, "مليارين": 2 * 10 ** 9,
+                   # construct state before a noun ("ألفا ريال", "مليونا درهم")
+                   "الفا": 2 * 10 ** 3, "الفي": 2 * 10 ** 3, "مليونا": 2 * 10 ** 6, "مليوني": 2 * 10 ** 6, "مليارا": 2 * 10 ** 9}
+_HALF = {"half", "نصف"}
 _AR_JOIN = {"و"}
 
-_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789.,")
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
 _DIACRITICS = re.compile(r"[ً-ٰٟـ]")
 
 
@@ -84,7 +88,11 @@ def _classify(tok: str) -> tuple[str, int] | None:
         return "scale", _EN_SCALES[low]
     if low in _EN_JOIN:
         return "join", 0
+    if low in ("a", "an"):
+        return "article", 0
     ar = _ar_norm(tok)
+    if low in _HALF or ar in _HALF or (ar.startswith("و") and ar[1:] in _HALF):
+        return "half", 0
     if ar in _AR_JOIN:
         return "join", 0
     for cand in (ar, ar[1:] if ar.startswith("و") and len(ar) > 1 else None):
@@ -111,8 +119,18 @@ def tokens(text: str) -> list[str]:
 
 def _value(seq: list[tuple[str, int]]) -> int | None:
     """Exact value of one run of number words, or None when the run is not a well-formed cardinal number."""
-    words = [s for s in seq if s[0] != "join"]
+    words = [s for s in seq if s[0] not in ("join", "article")]
     if not words:
+        return None
+    if words[-1][0] == "half":
+        # "one million and a half" / "مليون ونصف": half of the scale it follows; anything else is not a cardinal number
+        base = words[:-1]
+        if not base or base[-1][0] not in ("scale", "dual_scale"):
+            return None
+        whole = _value(base)
+        scale = base[-1][1] if base[-1][0] == "scale" else base[-1][1] // 2
+        return None if whole is None else whole + scale // 2
+    if any(k == "half" for k, _ in words):
         return None
     total, current = 0, 0
     last_scale = None
@@ -171,6 +189,12 @@ def amount_in_words(text: str, minor_unit_decimals: int, minor_unit_words: tuple
     after the last 'and' before that word are the minor part. Anything else (three runs, a minor part not below one
     major unit) returns None so the engine asks."""
     t = normalize(text)
+    # "1.5 million", "2 مليون": a numeral followed by a scale word is the numeral times the scale, exactly.
+    mixed = re.fullmatch(r"\D*?(\d[\d,]*(?:\.\d+)?)\s+(\S+)(?:\s+\D*)?", t)
+    if mixed:
+        sc = _classify(mixed.group(2))
+        if sc is not None and sc[0] == "scale" and not re.search(r"\d", t[mixed.end(2):]):
+            return Decimal(mixed.group(1).replace(",", "")) * sc[1]
     frac = None
     m = re.search(r"(\d+)\s*/\s*(100|1000|10)\b", t)
     if m:
@@ -201,7 +225,20 @@ def amount_in_words(text: str, minor_unit_decimals: int, minor_unit_words: tuple
         return None
     major = Decimal(vals[0])
     if len(vals) == 2:
+        # A second run is a minor-unit amount only when the form's own minor-unit word follows it; otherwise it may be
+        # a per-unit figure in the description ("... at five dollars per metre"): not read, asked.
         if frac is not None:
+            return None
+        toks = tokens(t)
+        isnum = [_classify(tok) is not None and _classify(tok)[0] not in ("join", "article") for tok in toks]
+        ends = [i for i in range(len(toks)) if isnum[i] and (i + 1 == len(toks) or not isnum[i + 1])]
+        after = [toks[i + 1].casefold() if i + 1 < len(toks) else "" for i in ends]
+        if minor_set:
+            if not any(tok.casefold() in minor_set for tok in toks[ends[-1] + 1:]):
+                return None
+        elif len(after) >= 2 and after[-1] == after[0]:
+            # "Twelve Thousand Dollars at five dollars per metre": the second figure is in the major unit again
+            # (a per-unit figure in the description), not a minor-unit amount: not read, asked.
             return None
         minor = Decimal(vals[1])
         if minor_unit_decimals <= 0 or minor >= Decimal(10) ** minor_unit_decimals:

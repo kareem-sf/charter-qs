@@ -38,9 +38,10 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_contract_ledger import (  # noqa: E402
-    NOT_APPLIED, FactBook, NeedsEngineer, add_provenance_sheet, ask, check_rule_record, check_source, conflict, dec, gap, get_rule,
-    load_config, money_from_facts, reconcile_formulas, rule_or_not_applied, run_engine, source_text,
+    NOT_APPLIED, FactBook, NeedsEngineer, add_provenance_sheet, ask, begin, check_rule_record, check_source, conflict, dec, gap, get_rule,
+    load_config, money_from_facts, reconcile_formulas, rule_or_not_applied, run_engine, source_text, stated, stop_with,
 )
+from qs_rule_facts import ruling_decides  # noqa: E402
 from qs_excel_engine import FILL_ALERT, FILL_NAVY, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx  # noqa: E402
 
 ZERO = Decimal("0")
@@ -61,6 +62,7 @@ def _hdr(ws: Any, headers: list[str]) -> None:
 
 def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
     """Read the employer's governance Facts and validate every record's citation before any decision."""
+    begin(cfg)
     fb = FactBook(cfg)
     f: dict[str, Any] = {"money": money_from_facts(fb)}
     f["original"] = fb.get("contract.original_contract_sum", ask(
@@ -141,7 +143,173 @@ def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
             fb.missing.append(gap(f"change_requests[{cid}].time_impact_days", "is not stated although completion-date changes escalate approval",
                                   f"Does change request {cid} change the completion date? Give the days (0 if none).",
                                   f"هل يغير طلب التغيير {cid} تاريخ الإنجاز؟ اذكر عدد الأيام (0 إن لم يغير).").missing[0])
+    # Who must approve each change is DECISIVE and needs no rounding rule: a value in a GAP or an OVERLAP of the cited
+    # bands, or on an edge whose inclusiveness is unstated, is asked now, whatever the change's status and whether or
+    # not an approver is recorded, so it is never hidden behind a threshold or rounding question.
+    f["values"] = {}
+    try:
+        doa_recs = read_doa(cfg) if doa else []
+    except NeedsEngineer as err:
+        fb.missing.extend(err.missing)
+        doa_recs = []
+    bands = Bands(doa_recs) if doa_recs else None
+    for i, cr in enumerate(cfg.get("change_requests") or []):
+        cid = str(cr.get("id", i))
+        status = str(cr.get("status") or "").upper()
+        v = stated(fb, cr.get("pqs_valued_amount"), f"change_requests[{cid}].pqs_valued_amount",
+                   f"What value did the PQS put on change request {cid}, and where is it written?", f"ما القيمة التي قدرها مسؤول الكميات لطلب التغيير {cid} وأين وردت؟",
+                   impact="DECISIVE", required=status in ("APPROVED", "PENDING"))
+        f["values"][cid] = v
+        has_ruling = isinstance(cr.get("required_authority_ruling"), dict)
+        if has_ruling and v is not None:
+            why = ruling_decides(cr["required_authority_ruling"], {"value": v})
+            if why:  # a ruling for another value (the change was revalued) never decides this one
+                f.setdefault("stale_rulings", []).append({"flag": "RULING_NOT_APPLIED", "item": cid, "reason": why})
+                cr["_stale_required_authority_ruling"] = cr.pop("required_authority_ruling")
+                has_ruling = False
+        if bands is not None and v is not None and status != "WITHDRAWN" and not has_ruling:
+            bands.required_role(v, cid, None)
+    if bands is not None:
+        fb.missing.extend(q for q in bands.questions if q["field"] not in {m["field"] for m in fb.missing})
     return fb, f
+
+
+class Bands:
+    """The cited delegation matrix as bands or ceilings. `required_role` returns the role a value needs, or None with a
+    question recorded (a gap, an overlap or an unstated edge); it never depends on who approved or on the status."""
+
+    def __init__(self, doa: list[dict[str, Any]]) -> None:
+        self.doa = doa
+        self.band_mode = any(d["min"] is not None for d in doa)
+        self.rank = {d["role"]: i for i, d in enumerate(doa)}
+        self.questions: list[dict[str, Any]] = []
+        self._asked: set[str] = set()
+
+    def _opt(self, d: dict[str, Any]) -> dict[str, Any]:
+        return {"value": d["role"], "source": d["raw_source"], "band": _band_txt(d)}
+
+    def _edge(self, d: dict[str, Any], key: str, cid: str, amount: Decimal) -> None:
+        side = "lower" if key == "min_inc" else "upper"
+        self._q({"field": f"delegated_authority[{d['role']}].{'min_inclusive' if key == 'min_inc' else 'max_inclusive'}",
+                          "reason": f"change {cid} ({amount}) sits exactly on the {side} edge of the band of {d['role']} {_band_txt(d)} and the policy "
+                                    "wording recorded does not say whether the edge is included",
+                          "question": ask(f"delegated_authority[{d['role']}].{'min_inclusive' if key == 'min_inc' else 'max_inclusive'}",
+                                         f"Change {cid} is exactly {amount}, the {side} limit of the band of {d['role']} {_band_txt(d)}. Does that band "
+                                         f"include {amount} itself (for example 'or less', 'not less than', 'between ... and ... inclusive') or not "
+                                         "('below', 'exceeding')? Cite the policy words.",
+                                         f"طلب التغيير {cid} قيمته {amount} وهي الحد {'الأدنى' if side == 'lower' else 'الأعلى'} لنطاق {d['role']}. هل يشمل النطاق "
+                                         "هذه القيمة نفسها؟ اذكر نص السياسة.", "the band edge decides who must approve",
+                                         [self._opt(d)], impact="DECISIVE").as_dict()})
+
+    def _covers(self, d: dict[str, Any], v: Decimal, cid: str) -> bool | None:
+        if d["min"] is not None:
+            if v < d["min"]:
+                return False
+            if v == d["min"]:
+                if not isinstance(d["min_inc"], bool):
+                    self._edge(d, "min_inc", cid, v)
+                    return None
+                if not d["min_inc"]:
+                    return False
+        if d["limit"] is not None:
+            if v > d["limit"]:
+                return False
+            if v == d["limit"]:
+                if not isinstance(d["max_inc"], bool):
+                    self._edge(d, "max_inc", cid, v)
+                    return None
+                if not d["max_inc"]:
+                    return False
+        return True
+
+    def required_role(self, amount: Decimal, cid: str, ruling: str | None) -> str | None:
+        v = abs(amount)
+        if ruling:
+            if ruling not in self.rank and ruling != BOARD:
+                raise gap(f"change_requests[{cid}].required_authority_ruling", f"names '{ruling}', not a delegated-authority role",
+                          f"Which delegated-authority role must approve change {cid}?", f"ما الدور المفوض الذي يجب أن يعتمد التغيير {cid}؟", impact="DECISIVE")
+            return ruling
+        cover = [(d, self._covers(d, v, cid)) for d in self.doa]
+        if any(c is None for _, c in cover):
+            return None
+        hits = [d for d, c in cover if c]
+        if not self.band_mode:
+            return hits[0]["role"] if hits else BOARD
+        roles = sorted({d["role"] for d in hits})
+        if len(roles) == 1:
+            return roles[0]
+        if roles:
+            opts = [self._opt(d) for d in hits]
+            what = "an OVERLAP of the bands of " + ", ".join(roles)
+        else:
+            below = [d for d in self.doa if d["limit"] is not None and d["limit"] <= v]
+            above = [d for d in self.doa if d["min"] is not None and d["min"] >= v]
+            opts = [self._opt(d) for d in (below[-1:] + sorted(above, key=lambda d: d["min"])[:1])] or [self._opt(d) for d in self.doa]
+            what = "a GAP between the delegated bands"
+        self._q(conflict(
+            f"change_requests[{cid}].required_authority_ruling", f"value {v} falls in {what}; the engine does not pick an approver",
+            f"Change {cid} is valued {v}, which falls in {what} of the delegation policy. Which authority must approve it? The cited bands "
+            f"are shown as options; record the policy owner's or Engineer's ruling.",
+            f"قيمة طلب التغيير {cid} هي {v} وتقع في {'تداخل' if roles else 'فجوة'} بين نطاقات التفويض. من السلطة التي يجب أن تعتمده؟ النطاقات الموثقة معروضة كخيارات.",
+            opts, why="who must approve depends on it"))
+        return None
+
+    def _q(self, entry: dict[str, Any]) -> None:
+        if entry["field"] not in self._asked:
+            self._asked.add(entry["field"])
+            self.questions.append(entry)
+
+
+def read_doa(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    doa = []
+    for d in cfg.get("delegated_authority") or []:
+        unlimited = bool(d.get("unlimited"))
+        lim = None if unlimited else dec(d.get("max_single_change"), f"delegated_authority.{d.get('role')}.max_single_change", allow_negative=False)
+        lo = dec(d.get("min_single_change"), f"delegated_authority.{d.get('role')}.min_single_change", allow_negative=False, required=False)
+        doa.append({"role": str(d.get("role")), "limit": lim, "min": lo, "min_inc": d.get("min_inclusive"), "max_inc": d.get("max_inclusive"),
+                    "source": source_text(d.get("source")), "raw_source": d.get("source")})
+    doa.sort(key=lambda r: (r["limit"] is None, r["limit"] or ZERO))
+    return doa
+
+
+def split_findings(cfg: dict[str, Any], facts: dict[str, Any], rows: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Possible split orders, with or without a recorded approver: changes sharing a scope reference (or, for live changes,
+    the same approval date) whose values each need a lower authority than their total needs. Uses only cited values and
+    the cited bands; no threshold is assumed. Band questions raised here are not asked again (they are already open)."""
+    try:
+        doa = read_doa(cfg)
+    except NeedsEngineer:
+        return []
+    if not doa:
+        return []
+    probe = Bands(doa)
+    out: list[dict[str, Any]] = []
+    recs = rows if rows is not None else [
+        {"id": str(cr.get("id", i)), "status": str(cr.get("status") or "").upper(), "value": facts.get("values", {}).get(str(cr.get("id", i))),
+         "scope_ref": str(cr.get("scope_ref") or ""), "approved_on": str(cr.get("approved_on") or ""), "approver": str(cr.get("approved_by_role") or "")}
+        for i, cr in enumerate(cfg.get("change_requests") or [])]
+    live = [r for r in recs if r["status"] in ("APPROVED", "PENDING") and r.get("value") is not None]
+    for key in ("scope_ref", "approved_on"):
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for r in live:
+            if r.get(key):
+                groups.setdefault(r[key], []).append(r)
+        for kv, grp in groups.items():
+            if len(grp) < 2:
+                continue
+            total = sum((abs(r["value"]) for r in grp), ZERO)
+            each = [probe.required_role(abs(r["value"]), r["id"], None) for r in grp]
+            whole = probe.required_role(total, "+".join(r["id"] for r in grp), None)
+            if whole is None or any(e is None for e in each):
+                continue
+            rank = {d["role"]: i for i, d in enumerate(doa)}
+            rk = lambda role: len(doa) if role == BOARD else rank.get(role, -1)  # noqa: E731
+            if rk(whole) > max(rk(e) for e in each):
+                approvers = sorted({r.get("approver") or "not recorded" for r in grp})
+                out.append({"type": "POSSIBLE_SPLIT_CHANGE", "item": ", ".join(r["id"] for r in grp),
+                            "detail": f"{len(grp)} changes sharing {key} {kv} each need {sorted(set(each))} but together ({total}) need {whole}; "
+                                      f"approvers recorded: {approvers}"})
+    return out
 
 
 def _band_txt(d: dict[str, Any]) -> str:
@@ -152,7 +320,10 @@ def _band_txt(d: dict[str, Any]) -> str:
 
 def run(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     fb, facts = read_facts(cfg)
-    fb.require_complete()
+    if fb.missing:
+        stop_with(fb, split_findings(cfg, facts) + facts.get("stale_rulings", []), provisional={
+            "status": "PROVISIONAL", "note": "exact values; required authority blank where a band question is open",
+            "changes": [{"id": k, "value": None if v is None else str(v)} for k, v in facts["values"].items()]})
     m = facts["money"]
     original = facts["original"]
     cont_amt = None
@@ -162,14 +333,7 @@ def run(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         cont_amt = m.q(original * facts["cont_value"] / HUNDRED)
     src_of = {row["field"]: source_text(row["source"]) for row in fb.ledger()}
 
-    doa = []
-    for d in cfg.get("delegated_authority") or []:
-        unlimited = bool(d.get("unlimited"))
-        lim = None if unlimited else dec(d.get("max_single_change"), f"delegated_authority.{d.get('role')}.max_single_change", allow_negative=False)
-        lo = dec(d.get("min_single_change"), f"delegated_authority.{d.get('role')}.min_single_change", allow_negative=False, required=False)
-        doa.append({"role": str(d.get("role")), "limit": lim, "min": lo, "min_inc": d.get("min_inclusive"), "max_inc": d.get("max_inclusive"),
-                    "source": source_text(d.get("source")), "raw_source": d.get("source")})
-    doa.sort(key=lambda r: (r["limit"] is None, r["limit"] or ZERO))
+    doa = read_doa(cfg)
     band_mode = any(d["min"] is not None for d in doa)
     rank = {d["role"]: i for i, d in enumerate(doa)}
     doa_by_role = {d["role"]: d for d in doa}
@@ -198,76 +362,9 @@ def run(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         escalations.append({"condition": cond, "role": None if action else str(e.get("role")), "action": action or None,
                             "source": source_text(e.get("source"))})
 
-    questions: list[dict[str, Any]] = []
-
-    def _opt(d: dict[str, Any]) -> dict[str, Any]:
-        return {"value": d["role"], "source": d["raw_source"], "band": _band_txt(d)}
-
-    def _edge(d: dict[str, Any], key: str, cid: str, amount: Decimal) -> None:
-        side = "lower" if key == "min_inc" else "upper"
-        questions.append({"field": f"delegated_authority[{d['role']}].{'min_inclusive' if key == 'min_inc' else 'max_inclusive'}",
-                          "reason": f"change {cid} ({amount}) sits exactly on the {side} edge of the band of {d['role']} {_band_txt(d)} and the policy "
-                                    "wording recorded does not say whether the edge is included",
-                          "question": ask(f"delegated_authority[{d['role']}].{'min_inclusive' if key == 'min_inc' else 'max_inclusive'}",
-                                         f"Change {cid} is exactly {amount}, the {side} limit of the band of {d['role']} {_band_txt(d)}. Does that band "
-                                         f"include {amount} itself (for example 'or less', 'not less than', 'between ... and ... inclusive') or not "
-                                         "('below', 'exceeding')? Cite the policy words.",
-                                         f"طلب التغيير {cid} قيمته {amount} وهي الحد {'الأدنى' if side == 'lower' else 'الأعلى'} لنطاق {d['role']}. هل يشمل النطاق "
-                                         "هذه القيمة نفسها؟ اذكر نص السياسة.", "the band edge decides who must approve",
-                                         [_opt(d)], impact="DECISIVE").as_dict()})
-
-    def _covers(d: dict[str, Any], v: Decimal, cid: str) -> bool | None:
-        if d["min"] is not None:
-            if v < d["min"]:
-                return False
-            if v == d["min"]:
-                if not isinstance(d["min_inc"], bool):
-                    _edge(d, "min_inc", cid, v)
-                    return None
-                if not d["min_inc"]:
-                    return False
-        if d["limit"] is not None:
-            if v > d["limit"]:
-                return False
-            if v == d["limit"]:
-                if not isinstance(d["max_inc"], bool):
-                    _edge(d, "max_inc", cid, v)
-                    return None
-                if not d["max_inc"]:
-                    return False
-        return True
-
-    def required_role(amount: Decimal, cid: str, ruling: str | None) -> str | None:
-        v = abs(amount)
-        if ruling:
-            if ruling not in rank and ruling != BOARD:
-                raise gap(f"change_requests[{cid}].required_authority_ruling", f"names '{ruling}', not a delegated-authority role",
-                          f"Which delegated-authority role must approve change {cid}?", f"ما الدور المفوض الذي يجب أن يعتمد التغيير {cid}؟", impact="DECISIVE")
-            return ruling
-        cover = [(d, _covers(d, v, cid)) for d in doa]
-        if any(c is None for _, c in cover):
-            return None
-        hits = [d for d, c in cover if c]
-        if not band_mode:
-            return hits[0]["role"] if hits else BOARD
-        roles = sorted({d["role"] for d in hits})
-        if len(roles) == 1:
-            return roles[0]
-        if roles:
-            opts = [_opt(d) for d in hits]
-            what = "an OVERLAP of the bands of " + ", ".join(roles)
-        else:
-            below = [d for d in doa if d["limit"] is not None and d["limit"] <= v]
-            above = [d for d in doa if d["min"] is not None and d["min"] >= v]
-            opts = [_opt(d) for d in (below[-1:] + sorted(above, key=lambda d: d["min"])[:1])] or [_opt(d) for d in doa]
-            what = "a GAP between the delegated bands"
-        questions.append(conflict(
-            f"change_requests[{cid}].required_authority_ruling", f"value {v} falls in {what}; the engine does not pick an approver",
-            f"Change {cid} is valued {v}, which falls in {what} of the delegation policy. Which authority must approve it? The cited bands "
-            f"are shown as options; record the policy owner's or Engineer's ruling.",
-            f"قيمة طلب التغيير {cid} هي {v} وتقع في {'تداخل' if roles else 'فجوة'} بين نطاقات التفويض. من السلطة التي يجب أن تعتمده؟ النطاقات الموثقة معروضة كخيارات.",
-            opts, why="who must approve depends on it"))
-        return None
+    bands = Bands(doa)
+    questions = bands.questions
+    required_role = bands.required_role
 
     def higher(a: str, b: str) -> str:
         if a == BOARD or b == BOARD:
@@ -287,7 +384,8 @@ def run(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         if status not in STATUSES:
             raise gap(f"{cid}.status", f"must be one of {sorted(STATUSES)}", f"Is change request {cid} approved, pending, rejected or withdrawn?",
                       f"هل طلب التغيير {cid} معتمد، أم معلق، أم مرفوض، أم مسحوب؟")
-        val = dec(cr.get("pqs_valued_amount"), f"{cid}.pqs_valued_amount", required=status in ("APPROVED", "PENDING"))
+        val = facts["values"].get(cid) if isinstance(cr.get("pqs_valued_amount"), dict) else dec(
+            cr.get("pqs_valued_amount"), f"{cid}.pqs_valued_amount", required=status in ("APPROVED", "PENDING"))
         val = ZERO if val is None else m.q(val)
         quote = dec(cr.get("contractor_quoted_amount"), f"{cid}.contractor_quoted_amount", required=False)
         if quote is not None and m.q(quote) > val and status in ("APPROVED", "PENDING"):
@@ -328,7 +426,8 @@ def run(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
                      "cause": str(cr.get("cause") or "UNSPECIFIED"), "scope_ref": str(cr.get("scope_ref") or ""), "approved_on": str(cr.get("approved_on") or ""),
                      "scope_classification": scope_cls, "days": cr.get("time_impact_days"), "source": source_text(cr.get("source"))})
     if questions:
-        raise NeedsEngineer(questions)
+        fb.missing.extend(questions)
+        stop_with(fb, flags + split_findings(cfg, facts))
 
     # Approvals just under the approver's own limit (sourced window): each is listed; two or more sharing a scope reference
     # or an approval date are a possible split (policy anti-splitting rules state the intent, not a figure).
@@ -356,6 +455,9 @@ def run(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     for r in rows:
         if r["status"] == "APPROVED" and r["scope_ref"]:
             groups.setdefault((r["scope_ref"], r["approver"]), []).append(r)
+    for f_ in split_findings(cfg, facts, rows=rows):
+        if f_ not in flags:
+            flags.append(f_)
     for (scope, approver), grp in groups.items():
         if len(grp) > 1 and approver in doa_by_role and doa_by_role[approver]["limit"] is not None:
             tot = sum((abs(g["value"]) for g in grp), ZERO)

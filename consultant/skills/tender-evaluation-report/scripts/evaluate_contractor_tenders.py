@@ -39,9 +39,10 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_contract_ledger import (  # noqa: E402
-    NOT_APPLIED, FactBook, Money, NeedsEngineer, add_provenance_sheet, ask, check_source, gap, get_rule, load_config, money_from_facts,
-    recalc_cell_values, rule_or_not_applied, run_engine, source_text,
+    NOT_APPLIED, FactBook, Money, NeedsEngineer, add_provenance_sheet, ask, begin, check_source, gap, get_rule, load_config,
+    money_from_facts, recalc_cell_values, rule_or_not_applied, run_engine, source_text, stop_with,
 )
+from qs_rule_facts import places, unit_of  # noqa: E402
 from qs_number_words import amount_in_words  # noqa: E402
 from qs_rule_facts import CARRY, ROUND, read_stage  # noqa: E402
 from qs_excel_engine import FILL_ALERT, FILL_BEST, FILL_NAVY, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx, to_decimal  # noqa: E402
@@ -74,9 +75,104 @@ def _ids_fact(fb: FactBook, path: str, en: str, ar: str) -> set[str] | None:
     return {str(x) for x in raw["value"]}
 
 
+CORRECTION_Q = ("A bidder's rate x quantity differs from its stated amount ({ex}). What do the Instructions to Bidders say: the unit rate "
+                "governs, the amount governs, or an arithmetic error is a major deviation (the tender as read out is final and the bid is "
+                "non-responsive)?",
+                "يختلف حاصل ضرب السعر في الكمية عن المبلغ المكتوب ({ex}). ماذا تنص تعليمات المناقصين: السعر هو المعتمد، أم المبلغ، أم يعد الخطأ "
+                "الحسابي انحرافا جوهريا يستبعد العطاء؟")
+WORDS_Q = ("An amount in words differs from the same amount in figures ({ex}). What do the bidding documents say governs: the words or "
+           "the figures?", "يختلف المبلغ بالحروف عن المبلغ بالأرقام ({ex}). ماذا تنص وثائق المناقصة: الحروف هي المعتمدة أم الأرقام؟")
+
+
+def scan_bid_discrepancies(cfg: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Before any other question: every place where a bid states one figure two ways, judged at the bid's own printed
+    precision (no rounding rule is needed to see a difference of a whole printed unit or more):
+    rate x bill quantity against the bidder's amount, and words against figures (rates, amounts, the tender sum)."""
+    out: dict[str, list[dict[str, Any]]] = {"arithmetic": [], "words": []}
+    raw_dec = (cfg.get("rounding") or {}).get("minor_unit_decimals") if isinstance(cfg.get("rounding"), dict) else None
+    cited_dec = int(raw_dec["value"]) if isinstance(raw_dec, dict) and str(raw_dec.get("value", "")).isdigit() else None
+    qty = {str(it.get("master_boq_id")): it.get("quantity") for it in cfg.get("pte_items") or [] if it.get("pricing_basis") == "measured"}
+
+    def words_value_of(entry: Any, fig_raw: Any) -> Decimal | None:
+        # One reader: the agent's own recorded reading of the cited words wins (compared exactly); the engine's reader
+        # is used only when no reading is recorded, with the cited minor unit (or the figure's own printed decimals).
+        if isinstance(entry, dict) and entry.get("reading") is not None:
+            rd = entry["reading"]
+            return to_decimal(rd.get("value") if isinstance(rd, dict) else rd)
+        text = str(entry.get("text") if isinstance(entry, dict) else entry or "")
+        minor = tuple(str(w) for w in ((entry.get("minor_unit_words") if isinstance(entry, dict) else None) or []))
+        return amount_in_words(text, cited_dec if cited_dec is not None else places(fig_raw), minor)
+
+    for c in cfg.get("contractors") or []:
+        name = str(c.get("name"))
+        rates, amts = c.get("submitted_rates") or {}, c.get("submitted_amounts") or {}
+        for mid, q in qty.items():
+            r, a = to_decimal(rates.get(mid)), to_decimal(amts.get(mid))
+            qd = to_decimal(q)
+            if r is None or a is None or qd is None:
+                continue
+            if abs(a - qd * r) >= unit_of(amts.get(mid), decimals=cited_dec):
+                out["arithmetic"].append({"flag": "BID_ARITHMETIC_DISCREPANCY", "contractor": name, "item": mid, "quantity": str(qd), "rate": str(r),
+                                          "stated_amount": str(a), "rate_x_quantity": str(qd * r), "difference": str(a - qd * r), "impact": "DECISIVE"})
+        for kind, words_map, figs in (("RATE", c.get("submitted_rates_in_words") or {}, rates), ("AMOUNT", c.get("submitted_amounts_in_words") or {}, amts)):
+            for mid, entry in words_map.items():
+                text = str(entry.get("text") if isinstance(entry, dict) else entry or "")
+                fig = to_decimal(figs.get(mid))
+                wv = words_value_of(entry, figs.get(mid))
+                if wv is not None and fig is not None and wv != fig:
+                    out["words"].append({"flag": f"WORDS_FIGURES_{kind}_DISCREPANCY", "contractor": name, "item": mid, "words": text,
+                                         "words_value": str(wv), "figures": str(fig), "impact": "DECISIVE"})
+        if c.get("total_in_words") is not None and c.get("opening_readout_total") is not None:
+            entry = c["total_in_words"]
+            text = str(entry.get("text") if isinstance(entry, dict) else entry or "")
+            fig = to_decimal(c.get("opening_readout_total"))
+            wv = words_value_of(entry, c.get("opening_readout_total"))
+            if wv is not None and fig is not None and wv != fig:
+                out["words"].append({"flag": "WORDS_FIGURES_TOTAL_DISCREPANCY", "contractor": name, "item": "TENDER_SUM", "words": text,
+                                     "words_value": str(wv), "figures": str(fig), "impact": "DECISIVE"})
+    return out
+
+
+def provisional_ranking(cfg: dict[str, Any]) -> dict[str, Any]:
+    """How the governing rules would move the order of the bids, on the measured items only, before they are answered:
+    the sum of stated amounts (amounts govern) and the sum of rate x quantity (rates govern). Not a ranking."""
+    qty = {str(it.get("master_boq_id")): to_decimal(it.get("quantity")) for it in cfg.get("pte_items") or [] if it.get("pricing_basis") == "measured"}
+    rows = []
+    for c in cfg.get("contractors") or []:
+        rates, amts = c.get("submitted_rates") or {}, c.get("submitted_amounts") or {}
+        by_amt = sum((to_decimal(amts.get(k)) or (qty[k] * (to_decimal(rates.get(k)) or ZERO)) for k in qty if qty[k] is not None), ZERO)
+        by_rate = sum((qty[k] * to_decimal(rates.get(k)) if to_decimal(rates.get(k)) is not None else (to_decimal(amts.get(k)) or ZERO)
+                       for k in qty if qty[k] is not None), ZERO)
+        rows.append({"contractor": str(c.get("name")), "measured_if_amounts_govern": str(by_amt), "measured_if_rates_govern": str(by_rate),
+                     "opening_readout_total": c.get("opening_readout_total")})
+    order_a = [r["contractor"] for r in sorted(rows, key=lambda r: Decimal(r["measured_if_amounts_govern"]))]
+    order_r = [r["contractor"] for r in sorted(rows, key=lambda r: Decimal(r["measured_if_rates_govern"]))]
+    return {"status": "PROVISIONAL", "note": "measured items only, unrounded, before discounts, fixed items and provisional sums; not a ranking",
+            "bids": rows, "order_if_amounts_govern": order_a, "order_if_rates_govern": order_r,
+            "governing_rule_changes_the_order": order_a != order_r}
+
+
 def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
+    begin(cfg)
     fb = FactBook(cfg)
-    f: dict[str, Any] = {"money": money_from_facts(fb)}
+    # The governing rules decide the ranking (DECISIVE), so they are found and asked before any threshold question.
+    scan = scan_bid_discrepancies(cfg)
+    early: dict[str, Any] = {}
+    if scan["arithmetic"]:
+        a = scan["arithmetic"][0]
+        ex = f"{a['contractor']} item {a['item']}: {a['quantity']} x {a['rate']} = {a['rate_x_quantity']}, stated {a['stated_amount']}"
+        early["arithmetic_correction_rule"] = get_rule(fb, "arithmetic_correction_rule", ask(
+            "arithmetic_correction_rule", CORRECTION_Q[0].format(ex=ex), CORRECTION_Q[1].format(ex=ex),
+            f"decides each corrected total and whether the bid stays responsive ({len(scan['arithmetic'])} discrepancies)", impact="DECISIVE"),
+            kind="enum", choices=CORRECTION_RULES, impact="DECISIVE")
+    if scan["words"]:
+        w = scan["words"][0]
+        ex = f"{w['contractor']} {w['item']}: words '{w['words']}' = {w['words_value']}, figures {w['figures']}"
+        early["words_figures_rule"] = get_rule(fb, "words_figures_rule", ask(
+            "words_figures_rule", WORDS_Q[0].format(ex=ex), WORDS_Q[1].format(ex=ex),
+            f"decides the tender sum and can change the ranking ({len(scan['words'])} discrepancies)", impact="DECISIVE"),
+            kind="enum", choices=WORDS_RULES, impact="DECISIVE")
+    f: dict[str, Any] = {"money": money_from_facts(fb), "early_rules": early, "scan": scan}
     short = None
     if cfg.get("extension_rounding") is not None:
         short = get_rule(fb, "extension_rounding", ask(
@@ -153,11 +249,12 @@ def evaluate_tenders(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     if not pte_items or not contractors:
         raise gap("pte_items", "or contractors is empty", "Which bill items and which bidders' priced bills are to be evaluated?", "ما بنود المقايسة وما العطاءات المسعرة المطلوب تقييمها؟")
     fb, f = read_facts(cfg)
-    fb.require_complete()
+    if fb.missing:
+        stop_with(fb, f["scan"]["arithmetic"] + f["scan"]["words"], provisional=provisional_ranking(cfg))
     m: Money = f["money"]
     m.stages.update({k: v for k, v in f["stages"].items() if v is not None})
     reference = f["reference"]
-    lazy: dict[str, Any] = {}
+    lazy: dict[str, Any] = {k: v for k, v in f["early_rules"].items() if v is not None}
 
     def need_rule(path: str, en: str, ar: str, choices: list[str], why: str) -> str | None:
         """A DECISIVE governing rule read only when the bids actually contain the discrepancy it governs."""
