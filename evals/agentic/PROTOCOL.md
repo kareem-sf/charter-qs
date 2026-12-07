@@ -63,3 +63,18 @@ tier (or harder cases in the same tier) — the bar never stays where it was pas
 ## 6. Round logs
 Each round writes `evals/agentic/rounds/round-NN/<agent>.md` and appends results to
 `evals/agentic/scoreboard.json`.
+
+## 7. Elephant-Goldfish Model (EGM) reviews
+CharterQS uses Google's open-source [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model)
+(Apache-2.0; `claude plugin marketplace add google/elephant-goldfish-model && claude plugin install egm@egm`) for the
+parts of evaluation that are about documents and design, alongside the sealed blind benchmark (which stays the
+source of accuracy scores). The Elephant (lead, full context) drafts; Goldfish reviewers run in fresh contexts with
+no conversation history. Artifacts go to `evals/egm/` (the `EGM artifact directory` line in CLAUDE.md).
+- **Drift every round** (`egm-drift-report`): each SKILL.md, CLAUDE.md, README and llms.txt claim is checked against
+  the code, plus the two CharterQS rules (STRICT RULE: no default/guess/probability; Agentic Harness: non-blocking,
+  no needless stops, no hardcoded heuristics). A documented capability the code does not have is a defect.
+- **Design review before each development round** (`egm-review-loop`): the round's design brief is reviewed by
+  Goldfish reviewers (`design_critic`, `implementation_readiness`, `comprehension`, `zoom_out`) until two
+  consecutive clean rounds (EGM's convergence rule) before agents implement it.
+- **Engineer-facing clarity** (`comprehension` reviewer): NEEDS_ENGINEER envelopes, confirmation tables and the
+  Arabic/English questions are read by a fresh reader; an unclear or needless question is a defect.

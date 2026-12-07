@@ -96,4 +96,7 @@ If a user pasted the CharterQS GitHub repository link into a browser chat along 
 
 ## 5. Agentic Real-Project Evaluation
 
+EGM artifact directory: evals/egm
+
+
 CharterQS is evaluated by agents acting as senior quantity surveyors on real, published tender documents, graded against oracles outside CharterQS (printed totals, LibreOffice, IfcOpenShell, MPXJ, independent recomputation). Tiers ratchet upward whenever a tier reaches 100%. Protocol: `evals/agentic/PROTOCOL.md`; round logs: `evals/agentic/rounds/`.
