@@ -1,0 +1,415 @@
+{
+ "agent": "D3",
+ "round": 4,
+ "retrieved": "2026-12-07",
+ "note": "Raw files under /home/user/qs-corpus/D3 (never in the repo). Simulated Engineer answers are labelled '[simulated Engineer, D3 evaluation]'; illustrative change registers are labelled ILLUSTRATIVE. Configs and outputs: /home/user/qs-corpus/D3/runs and /home/user/qs-corpus/D3/rfq.",
+ "cases": [
+  {
+   "case_id": "D3-R4-LEDGER-MADISON-8770",
+   "role": "client",
+   "skills": [
+    "drawdown-and-retention-ledger"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8770-02.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "53c10ac5ec23dd97a80ae0ea54acdebdf4c986ade3b6abd2c4ace7944198c54b",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8770-02.pdf",
+     "licence_note": "US municipal public record"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8770-03.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "55b5c2393e74e51017603dfb6fb8a792ad796f4527431bb067f7c2c945afc006",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8770-03.pdf",
+     "licence_note": "US municipal public record"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8770-04.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "60296b9655e8f1675c633d2ac6bb56efd698629347c1df9beb3024341aab848b",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8770-04.pdf",
+     "licence_note": "US municipal public record"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8770-05.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "251a4ebbc8a08d8e7bbf6f58a7a07b8c4ec0b1b8b4cda75672c6c15c7394b872",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8770-05.pdf",
+     "licence_note": "US municipal public record"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed lines C-I, GRAND TOTAL and RETENTION schedule of each certificate; 8770-0n G = 8770-0(n-1) F (printed)",
+    "expected": "two-statement facts (summary vs own schedule; this certificate's G vs the previous one's F) accepted with both citations; recomputed H = printed H on all 4; rounding asked only after the flags; injected 1-cent differences are DECISIVE DOCUMENT_CONFLICTs asked before rounding; injected overpayment reported in findings_so_far"
+   },
+   "result": "PASS (H 178,912.26 / 179,453.37 / 79,199.40 / 74,555.06 reproduced; 2 conflicts asked first; OVERPAYMENT in findings; rounding deferred)"
+  },
+  {
+   "case_id": "D3-R4-LEDGER-MADISON-8785",
+   "role": "client",
+   "skills": [
+    "drawdown-and-retention-ledger"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8785-03.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "5a7c28cf83ac5f2884f065e1e3eb2086eab28e18f09bcb2f4f231f23aa4dd217",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8785-03.pdf",
+     "licence_note": "US municipal public record"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8785-08.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "8bbc60f265563bd5d679bb64c4581c0d4efa952132d0fb7dd0cada4b2a04296b",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8785-08.pdf",
+     "licence_note": "US municipal public record"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed lines; sequences 3 and 8 (04-07 not published)",
+    "expected": "CERTIFICATE_GAP before and between; H reproduced; injected retention-schedule cent -> conflict first"
+   },
+   "result": "PASS (132,980.79 and 34,485.95 reproduced; gap flags; conflict asked first)"
+  },
+  {
+   "case_id": "D3-R4-IPC-MADISON-LINES",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8770-04.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "60296b9655e8f1675c633d2ac6bb56efd698629347c1df9beb3024341aab848b",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8770-04.pdf",
+     "licence_note": "US municipal public record"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8785-03.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "5a7c28cf83ac5f2884f065e1e3eb2086eab28e18f09bcb2f4f231f23aa4dd217",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8785-03.pdf",
+     "licence_note": "US municipal public record"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed schedule lines (62 and 97) and summary lines D, E, H; own from-scratch line check found 0 extension or period-sum errors",
+    "expected": "0 false line conflicts; D/E/H reproduced; an injected adjacent-digit transposition of a cumulative quantity is a DECISIVE DOCUMENT_CONFLICT (with the transposed reading) asked before rounding"
+   },
+   "result": "PASS (D 710,547.66 / 823,055.31, E 18,000.00 / 37,769.58, H 79,199.40 / 132,980.79; LibreOffice reconciliation ok; 686->866 and 1544->5144 detected)"
+  },
+  {
+   "case_id": "D3-R4-IPC-MADISON-CO",
+   "role": "consultant",
+   "skills": [
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8770-05.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "251a4ebbc8a08d8e7bbf6f58a7a07b8c4ec0b1b8b4cda75672c6c15c7394b872",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8770-05.pdf",
+     "licence_note": "US municipal public record"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8785-08.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "8bbc60f265563bd5d679bb64c4581c0d4efa952132d0fb7dd0cada4b2a04296b",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8785-08.pdf",
+     "licence_note": "US municipal public record"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed Change order Summary (77,189.40 / 16,639.55) and Change Orders section CO-001 scheduled value",
+    "expected": "summary = register on the real documents; CO-001 entered twice -> CHANGE_ORDER_DOUBLE_COUNTED + DECISIVE conflict"
+   },
+   "result": "PASS"
+  },
+  {
+   "case_id": "D3-R4-CCB-UNR-EDGES",
+   "role": "client",
+   "skills": [
+    "change-control-board"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.unr.edu/administrative-manual/500-1999-fiscal-and-business-affairs/1530-change-order-policy",
+     "retrieved": "2026-12-07",
+     "sha256": "990ea0beb00482399461dda57e8cd35b5dbb7b4a901681fc5ec1919be30d092f",
+     "cache_path": "/home/user/qs-corpus/D3/ccb/unr_1530_change_order_policy.html",
+     "licence_note": "US public university policy page"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "policy words 'less than $25,000', '$25,000 or more, but less than $100,000', 'between $100,000 and $1,000,000', 'exceeding $1,000,000' (used as a value-band table)",
+    "expected": "changes of exactly 100,000 and 1,000,000 with no approver: both edge questions (DECISIVE) before the near-limit threshold and rounding"
+   },
+   "result": "PASS (change register illustrative)"
+  },
+  {
+   "case_id": "D3-R4-CCB-MARYLAND-GAP",
+   "role": "client",
+   "skills": [
+    "change-control-board"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://procurement.maryland.gov/wp-content/uploads/sites/12/2024/04/DGS-OSP-BPW-Approval-Authority-Chart-Revised-10-17-2024.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "20f6026e3542a5ae6cb7b4705682c8c6dc6deb5c03d89a94b4c4e1377dc86549",
+     "cache_path": "/home/user/qs-corpus/D3/ccb/md_dgs_osp_bpw_approval_authority_chart.pdf",
+     "licence_note": "US state public record"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "chart rows '($50,000 & under)', '($50,001 - $100,000)', '(Over $100,000 - $200,000)', '(Over $200,000)'",
+    "expected": "a modification of 50,000.50 with no approver falls in the whole-dollar gap: DOCUMENT_CONFLICT with the two cited bands; 30,000 + 45,000 on one scope flagged POSSIBLE_SPLIT_CHANGE without approvers"
+   },
+   "result": "PASS (register illustrative)"
+  },
+  {
+   "case_id": "D3-R4-CCB-WWU-SPLIT",
+   "role": "client",
+   "skills": [
+    "change-control-board"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://fdo.wwu.edu/pol-572101-issuing-and-approving-change-order-proposals",
+     "retrieved": "2026-12-07",
+     "sha256": "0871c6399705cff29f4b4f07671814bfe071f5e66bf2f4b25707c1865512a0b9",
+     "cache_path": "/home/user/qs-corpus/D3/ccb/wwu_pol_5721_01.html",
+     "licence_note": "US public university policy page"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "'individual COPs less than $5,000 / $20,000 / $50,000'; 'Any COPs at $50,000, or higher ... Steering Committee'",
+    "expected": "COP 15,000 + 12,000 on one scope, approver not recorded: POSSIBLE_SPLIT_CHANGE (each Project Manager, together Assistant Director)"
+   },
+   "result": "PASS (register illustrative)"
+  },
+  {
+   "case_id": "D3-R4-TER-RIVERDALE",
+   "role": "consultant",
+   "skills": [
+    "tender-evaluation-report"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.utah.gov/pmn/files/1452059.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "389df31a12afa1a9f542142ea86036d1aa235fb4360a650ef834b806a6fd90e8",
+     "cache_path": "/home/user/qs-corpus/D3/ter/riverdale_1200w.pdf",
+     "licence_note": "Utah Public Notice Website record"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed TOTAL BID 709,537.50 / 724,253.10 / 726,825.00 for the first three bidders (52 items); the tab's own '* denotes error in number' marks",
+    "expected": "real: no rule asked, corrected totals = printed totals, ranking = printed order; injected extension error (item 47, starred in the real tab) and words-vs-figures total: arithmetic_correction_rule then words_figures_rule asked first (DECISIVE) before 4 threshold questions and rounding"
+   },
+   "result": "PASS"
+  },
+  {
+   "case_id": "D3-R4-TER-TAMPA",
+   "role": "consultant",
+   "skills": [
+    "tender-evaluation-report"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.tampa.gov/sites/default/files/bid/docs/26-c-00010-itemized-bidtab-r3-adau.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "f7e86fcdecaf57509851e41f9a10b62f5198af6ea38934cd957520f8e802d7ad",
+     "cache_path": "/home/user/qs-corpus/D3/ter/tampa_26c00010.pdf",
+     "licence_note": "US municipal public record"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "155 parsed items x 4 bidders, every printed extension = qty x rate (own check); printed totals order 8,405,119 < 9,262,310 < 10,577,693 < 13,352,990",
+    "expected": "no false discrepancy on 620 bid lines; ranking order = printed order; injected rate-extension error and rate-in-words difference asked first"
+   },
+   "result": "PARTIAL (rules-first and no false positives PASS; my parse misses part of the bill so totals are compared by order only)"
+  },
+  {
+   "case_id": "D3-R4-AREA-CAMDEN",
+   "role": "consultant",
+   "skills": [
+    "cost-plan-nrm"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://camdocs.camden.gov.uk/CMWebDrawer/Record/9892458/file/document",
+     "retrieved": "2026-12-07",
+     "sha256": "7da58222e271deaecbf19f6200cf9b886254898eb243d635228c79c181cd9a1b",
+     "cache_path": "/home/user/qs-corpus/D3/area/camden_9892458.pdf",
+     "licence_note": "UK planning register public document"
+    },
+    {
+     "source_url": "https://camdocs.camden.gov.uk/CMWebDrawer/Record/10922839/file/document",
+     "retrieved": "2026-12-07",
+     "sha256": "c94f8d378890aebb826783408d93a3407ce80daa68be1bb5ce22d875aa4ff591",
+     "cache_path": "/home/user/qs-corpus/D3/area/camden_10922839.pdf",
+     "licence_note": "UK planning register public document"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed m2/ft2 pairs (5652.1 m2 / 60838.8 ft2; 3946 sqm / 42475 sqft) and own conversion 1 ft2 = 0.09290304 m2; floors sum 5652.12",
+    "expected": "both units accepted with both citations; floors vs total ROUNDING_LEVEL (PRESENTATION); an ft2 figure 10% off is a DOCUMENT_CONFLICT with converted readings"
+   },
+   "result": "PASS"
+  },
+  {
+   "case_id": "D3-R4-RFQ-SCHEDULES",
+   "role": "subcontractor",
+   "skills": [
+    "scope-and-attendance-auditor",
+    "trade-quotation-builder"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D3/ter/riverdale_1200w.pdf"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D3/ter/tampa_26c00010.pdf"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "item numbers as printed (Riverdale 1..52 continuous; Tampa a coded series 2100, 2102 ... with designed gaps); schedules transcribed to xlsx by my own script",
+    "expected": "Riverdale 0 anomalies; Tampa gaps flagged (flag only); injected RFQ copies: dropped line, changed quantity, changed fixed allowance and a contradicting tax note all reported and asked; quotation builder lists every missing fact (57 / 160) with rounding last"
+   },
+   "result": "PASS for detection; NOTE Tampa's designed code gaps produce 55 flags (noise the agent must dismiss)"
+  },
+  {
+   "case_id": "D3-R4-TERMS-BLOCKS",
+   "role": "subcontractor",
+   "skills": [
+    "subcontract-terms-risk-review"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://purchasing.uky.edu/sites/default/files/2020-09/uk-2098-21attacha.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "9ee8f5cc74e7158e0d4c7fd1e09e6a75893c5d644e938924f2b71dd5703a91fb",
+     "cache_path": "/home/user/qs-corpus/D3/terms/uky_2098.pdf",
+     "licence_note": "US public university procurement document"
+    },
+    {
+     "source_url": "https://swinerton.com/Subcontractors_Docs/Texas%20Subcontract%20Agreement.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "eee76bad91d33c4bc030b924d2928a555e6eaa2113ba5e889a19e28665f1813d",
+     "cache_path": "/home/user/qs-corpus/D3/terms/swinerton_tx.pdf",
+     "licence_note": "publicly posted contractor form"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/ (Standard Specifications 2025 Part I, cached by B3 in round 2)",
+     "retrieved": "2026-12-07",
+     "sha256": "985cff157830ea4a47b6b48b31226c9ef27ca898505fd57771dde69f9bb5eb54",
+     "cache_path": "/home/user/qs-corpus/B3/raw/madison_stdspec_2025_part1.pdf",
+     "licence_note": "US municipal public record"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "my reading: UKY Exhibit A (p20-21) numbers items 1..31 again; Swinerton TX restarts (1)..; Madison spec p45/46 'by seven' | running header | '(7) vertical pixel arrangement'",
+    "expected": "HEAD: 8 (UKY) and 3 (TX) duplicate clause labels, '(7' made a clause in the Madison spec; now 0 duplicates (B2/..., B3/... blocks) and the figure stays with its words"
+   },
+   "result": "PASS (figures-first wrap 'N (words)' shown only on a synthetic case: no real occurrence found)"
+  },
+  {
+   "case_id": "D3-R4-SUBPAY-MADISON-LINES",
+   "role": "subcontractor",
+   "skills": [
+    "subcontract-payment-application"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8770-03.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "55b5c2393e74e51017603dfb6fb8a792ad796f4527431bb067f7c2c945afc006",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8770-03.pdf",
+     "licence_note": "US municipal public record"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8785-03.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "5a7c28cf83ac5f2884f065e1e3eb2086eab28e18f09bcb2f4f231f23aa4dd217",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8785-03.pdf",
+     "licence_note": "US municipal public record"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed schedule lines used as a subcontract measurement (illustrative terms, simulated Engineer)",
+    "expected": "with VAT and rounding missing, VAT (MATERIAL) is asked before rounding; real over-measured lines reported; injected transposition asked first (DECISIVE)"
+   },
+   "result": "PASS"
+  },
+  {
+   "case_id": "D3-R4-TASK-TEXT-SOURCE",
+   "role": "consultant/client",
+   "skills": [
+    "drawdown-and-retention-ledger",
+    "interim-valuation-certifier"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8770-02.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "53c10ac5ec23dd97a80ae0ea54acdebdf4c986ade3b6abd2c4ace7944198c54b",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8770-02.pdf",
+     "licence_note": "US municipal public record"
+    },
+    {
+     "source_url": "https://www.cityofmadison.com/business/pw/contracts/documents/8785-03.pdf",
+     "retrieved": "2026-12-07",
+     "sha256": "5a7c28cf83ac5f2884f065e1e3eb2086eab28e18f09bcb2f4f231f23aa4dd217",
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8785-03.pdf",
+     "licence_note": "US municipal public record"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "config with task_request and two engineer sources copying it",
+    "expected": "both refused, both facts asked, refusals in findings_so_far"
+   },
+   "result": "PASS"
+  },
+  {
+   "case_id": "D3-R4-RULING-TIED-TO-VALUES",
+   "role": "client",
+   "skills": [
+    "drawdown-and-retention-ledger"
+   ],
+   "tier": "T3",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8770-03.pdf"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D3/raw/madison_8770-04.pdf"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "printed 8770-03 F 613,348.26 = 8770-04 G; injected 613,348.25 then 613,348.24",
+    "expected": "a ruling recording the two statements resolves the first injected conflict; after the document changes again the ruling is not applied (RULING_NOT_APPLIED) and the conflict is asked"
+   },
+   "result": "PASS"
+  }
+ ]
+}
