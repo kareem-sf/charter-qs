@@ -181,9 +181,11 @@ def _drawing_check(fb: FactBook, mp: dict[str, Any], label: str, cad: dict[str, 
     Returns (quantity to use or None while unanswered, evidence note)."""
     opts: list[dict[str, Any]] = []
     notes: list[str] = []
-    dup_extra = unclosed_area = unclosed_perim = hatch_open_area = Decimal(0)
+    dup_extra = hatch_open_area = cross_delta_union = cross_delta_added = Decimal(0)
     exploded = 0
     dup_cites: list[str] = []
+    open_outlines: list[tuple[Decimal, Decimal, str]] = []  # (gap in drawing units, quantity if closed, citation)
+    cross_notes: list[str] = []
     for fname, ch in cad["checks"].items():
         sc = cad["scales"].get(fname)
         if sc is None:
@@ -198,14 +200,21 @@ def _drawing_check(fb: FactBook, mp: dict[str, Any], label: str, cad: dict[str, 
                     dup_cites.append(f"{fname} handles {', '.join(o['handle'] for o in on)}")
             for op in ch.get("unclosed_outlines", []):
                 if op["layer"] in names:
-                    unclosed_area += Decimal(repr(op["raw_area_if_closed"])) * sc ** 2
-                    unclosed_perim += Decimal(repr(op["raw_perimeter_if_closed"])) * sc
-                    notes.append(f"unclosed outline {fname} {op['handle']} ({op['reason']})")
+                    q_if = (Decimal(repr(op["raw_area_if_closed"])) * sc ** 2 if metric == "closed_area"
+                            else Decimal(repr(op["raw_perimeter_if_closed"])) * sc)
+                    gap = Decimal(0) if op.get("ends_meet", op["end_gap"] <= 1e-6) else Decimal(repr(op["end_gap"]))
+                    open_outlines.append((gap, q_if, f"{fname} {op['handle']} (end gap {gap} drawing units)"))
         if kind == "CAD_LAYER" and metric == "hatch_area":
             for hh in ch.get("hatches_with_open_boundary", []):
                 if hh["layer"] in names:
                     hatch_open_area += Decimal(repr(hh["raw_area_as_measured"])) * sc ** 2
                     notes.append(f"hatch {fname} {hh['handle']} boundary gap {hh['gap']} drawing units")
+            for hm in ch.get("hatches_with_several_loops", []):
+                if hm["layer"] in names and hm.get("crossing_loops"):
+                    base = Decimal(repr(hm["raw_area_as_measured"]))
+                    cross_delta_union += (Decimal(repr(hm["area_if_loops_united"])) - base) * sc ** 2
+                    cross_delta_added += (Decimal(repr(hm["area_if_loops_added"])) - base) * sc ** 2
+                    cross_notes.append(f"hatch {fname} {hm['handle']} loops {hm['crossing_loops']} cross each other")
         if kind == "CAD_BLOCK":
             for b in names:
                 ex = (ch.get("exploded_block_copies") or {}).get(b)
@@ -218,15 +227,50 @@ def _drawing_check(fb: FactBook, mp: dict[str, Any], label: str, cad: dict[str, 
         opts.append({"value": "AS_MEASURED", "quantity": str(measured), "source": src("every outline as drawn")})
         opts.append({"value": "EXCLUDE_DUPLICATE_OUTLINES", "quantity": str(measured - dup_extra),
                      "source": src("duplicate outlines " + "; ".join(dup_cites))})
-    unc = unclosed_area if metric == "closed_area" else unclosed_perim
-    if unc:
+    if open_outlines:
+        # No gap heuristic: each open outline is listed with its actual end gap. A cited / confirmed closing
+        # tolerance (drawing units) decides which are closed; without one, each distinct gap is offered as a reading
+        # and the Engineer's choice is the tolerance.
+        tol = None
+        if "outline_closing_tolerance" in mp or "outline_closing_tolerance" in (cad.get("closing_tolerance") or {}):
+            holder = mp if "outline_closing_tolerance" in mp else cad["closing_tolerance"]
+            tol = _sub_get(fb, holder, "outline_closing_tolerance", f"{label}.outline_closing_tolerance", Question(
+                "outline_closing_tolerance", "decides which open outlines are treated as closed",
+                "Up to what end gap (drawing units) is an open outline treated as closed?",
+                "حتى أي فجوة (بوحدات الرسم) يُعامل الشكل المفتوح كأنه مغلق؟"), kind="decimal", minimum=Decimal(0))
         if not opts:
             opts.append({"value": "AS_MEASURED", "quantity": str(measured), "source": src("open outlines not closed")})
-        opts.append({"value": "CLOSE_UNCLOSED_OUTLINES", "quantity": str(measured + unc),
-                     "source": src("; ".join(n for n in notes if n.startswith("unclosed")))})
-        if dup_extra:
-            opts.append({"value": "EXCLUDE_DUPLICATES_AND_CLOSE_UNCLOSED", "quantity": str(measured - dup_extra + unc),
-                         "source": src("both")})
+        meet = [o for o in open_outlines if o[0] == 0]  # ends coincide: closed in fact, only the flag is missing
+        gapped = sorted((o for o in open_outlines if o[0] > 0), key=lambda o: o[0])
+        add_meet = sum((o[1] for o in meet), Decimal(0))
+        if meet:
+            opts.append({"value": "CLOSE_UNCLOSED_OUTLINES", "quantity": str(measured + add_meet),
+                         "source": src("; ".join(o[2] for o in meet[:20]))})
+            if dup_extra:
+                opts.append({"value": "EXCLUDE_DUPLICATES_AND_CLOSE_UNCLOSED",
+                             "quantity": str(measured - dup_extra + add_meet), "source": src("both")})
+        if gapped and tol is not None:
+            within = [o for o in gapped if o[0] <= tol]
+            if within:
+                add = add_meet + sum((o[1] for o in within), Decimal(0))
+                opts.append({"value": "CLOSE_OUTLINES_WITHIN_TOLERANCE", "quantity": str(measured + add),
+                             "tolerance_drawing_units": str(tol), "source": src("; ".join(o[2] for o in within[:20]))})
+        elif gapped:
+            for g in sorted({o[0] for o in gapped}):
+                within = [o for o in gapped if o[0] <= g]
+                add = add_meet + sum((o[1] for o in within), Decimal(0))
+                opts.append({"value": f"CLOSE_OUTLINES_WITH_GAP_UP_TO:{g}", "quantity": str(measured + add),
+                             "outlines_closed": len(within) + len(meet),
+                             "source": src("; ".join(o[2] for o in within[:20]))})
+        notes.extend(f"open outline {o[2]}" for o in open_outlines[:20])
+    if cross_notes:
+        if not opts:
+            opts.append({"value": "AS_MEASURED", "quantity": str(measured), "source": src("hatch loops, even-odd fill")})
+        opts.append({"value": "HATCH_CROSSING_LOOPS_UNITED", "quantity": str(measured + cross_delta_union),
+                     "source": src("; ".join(cross_notes))})
+        opts.append({"value": "HATCH_CROSSING_LOOPS_ADDED", "quantity": str(measured + cross_delta_added),
+                     "source": src("; ".join(cross_notes))})
+        notes.extend(cross_notes)
     if hatch_open_area:
         opts.append({"value": "AS_MEASURED", "quantity": str(measured), "source": src("hatch areas on implicitly closed boundaries")})
         opts.append({"value": "EXCLUDE_OPEN_HATCHES", "quantity": str(measured - hatch_open_area), "source": src("; ".join(notes))})
@@ -243,7 +287,8 @@ def _drawing_check(fb: FactBook, mp: dict[str, Any], label: str, cad: dict[str, 
         f"الرسم يعطي أكثر من قراءة للكمية على {names}: " + "؛ ".join(f"{o['value']} = {o['quantity']}" for o in opts)
         + ". أي قراءة تُعتمد؟", options=opts), kind="enum", choices=choices, impact="DECISIVE")
     if ans is None:
-        return None, "awaits the Engineer's reading of the drawing"
+        return None, "awaits the Engineer's reading of the drawing (readings: " + "; ".join(
+            f"{o['value']} = {o['quantity']}" for o in opts) + ")"
     chosen = next(o for o in opts if o["value"] == ans)
     return Decimal(chosen["quantity"]), f"drawing check: {ans} ({'; '.join(notes) or 'duplicates'})"
 
@@ -281,15 +326,19 @@ def _aggregate_ifc(fb: FactBook, ifc_entries: list[Any], envelope: tuple[Decimal
                 if v is not None and v > 0:
                     confirmed[utype] = v
             override: dict[str, Decimal] = {}
-            chk = ifc_length_unit_check(q)
+            chk = ifc_length_unit_check(q, documented_units=[d for d in (e.get("documented_length_units") or [])
+                                                             if isinstance(d, dict)])
             if chk is not None and wanted:
                 # UNIT_CHECK_REQUIRED: the declared length unit contradicts the model's own magnitudes. The engine
                 # never rescales by itself; the Engineer confirms the declared unit or names the scale.
                 opts = [{"value": "DECLARED", "label": f"keep the declared {chk['declared']['name']} "
                          f"(scale {chk['declared']['scale_to_si']})", "evidence": chk["evidence_si"],
                          "source": {"type": "document", "file": f.name, "locator": "IfcUnitAssignment LENGTHUNIT"}}]
-                opts += [{"value": c["value"], "label": f"length values are x{c['factor_vs_declared']} the declared "
-                          "unit", "evidence": chk["evidence_si"]} for c in chk["candidates"]]
+                # Only a unit whose scale is a definition (SI prefix of the metre, international inch / foot / yard /
+                # mile) or a unit a document states is offered; never an undocumented power of ten.
+                opts += [{"value": c["value"], "label": f"{c['unit']} (x{c['factor_vs_declared']} the declared unit; "
+                          f"{c['basis'].lower()})", "evidence": chk["evidence_si"],
+                          **({"source": c["source"]} if c.get("source") else {})} for c in chk["candidates"]]
                 ans = _sub_get(fb, e, "length_unit_check", f"ifc_files[{f.name}].length_unit_check", Question(
                     "length_unit_check", "UNIT_CHECK_REQUIRED: " + "; ".join(chk["reasons"]),
                     f"UNIT_CHECK_REQUIRED for '{f.name}': it declares {chk['declared']['name']} but "
@@ -303,6 +352,11 @@ def _aggregate_ifc(fb: FactBook, ifc_entries: list[Any], envelope: tuple[Decimal
                         override["LENGTHUNIT"] = Decimal(str(ans))
                     except ArithmeticError:
                         _fail(f"ifc_files[{f.name}].length_unit_check must be DECLARED or a scale to metres.")
+                    raw_ans = e.get("length_unit_check") or {}
+                    offered = {Decimal(c["value"]) for c in chk["candidates"]}
+                    if override["LENGTHUNIT"] not in offered and (raw_ans.get("source") or {}).get("type") != "engineer":
+                        _fail(f"ifc_files[{f.name}].length_unit_check {ans} is neither a definitional unit nor a "
+                              "documented one; only the Engineer can state another scale.")
                 agg["unit_check"][f.name] = {**chk, "engineer_answer": ans}
             resolution: dict[tuple[str, str], str] = {}
             for (cls, key), lst in sorted(q["type_occurrence_conflict_keys"].items()):
@@ -312,6 +366,9 @@ def _aggregate_ifc(fb: FactBook, ifc_entries: list[Any], envelope: tuple[Decimal
                 c0 = lst[0]
                 occ_vals = sorted({c["occurrence_value"] for c in lst})
                 typ_vals = sorted({c["type_value"] for c in lst})
+                inv = next((ci for ci in q.get("conflicted_quantity_inventory") or []
+                            if ci["ifc_class"] == cls and ci["key"] == key), None)
+                tot = {r["value"]: r["total"] for r in (inv or {}).get("readings", [])}
                 ch = _sub_get(fb, {"choice": (e.get("type_occurrence_resolution") or {}).get(f"{cls}.{key}")}, "choice",
                               f"ifc_files[{f.name}].type_occurrence_resolution.{cls}.{key}", Question(
                     "type_occurrence_resolution", f"{len(lst)} {cls} elements carry {c0['quantity']} on the element "
@@ -321,8 +378,10 @@ def _aggregate_ifc(fb: FactBook, ifc_entries: list[Any], envelope: tuple[Decimal
                     f"({c0['type_source']['locator']}). Which value governs?",
                     f"في '{f.name}'، {len(lst)} عنصرًا من {cls} تذكر {c0['quantity']} = {', '.join(occ_vals)} على العنصر "
                     f"و{', '.join(typ_vals)} على النوع. أي قيمة تُعتمد؟",
-                    options=[{"value": "OCCURRENCE", "quantity_values": occ_vals, "source": c0["occurrence_source"]},
-                             {"value": "TYPE", "quantity_values": typ_vals, "source": c0["type_source"]}]),
+                    options=[{"value": "OCCURRENCE", "quantity_values": occ_vals, "total": tot.get("OCCURRENCE"),
+                              "source": c0["occurrence_source"]},
+                             {"value": "TYPE", "quantity_values": typ_vals, "total": tot.get("TYPE"),
+                              "source": c0["type_source"]}]),
                     kind="enum", choices=["OCCURRENCE", "TYPE"], impact="DECISIVE")
                 if ch is not None:
                     resolution[(cls, key)] = ch
@@ -451,6 +510,8 @@ def reconcile_qto(cfg: dict[str, Any], out_xlsx: Path, db_path: Path | None = No
               "such as 'UNBILLED-01').")
 
     cad = _aggregate_cad(fb, list(cfg.get("dxf_files") or []), _envelope(fb, cfg, "dxf_extent_m"))
+    cad["closing_tolerance"] = ({"outline_closing_tolerance": cfg["outline_closing_tolerance"]}
+                                if "outline_closing_tolerance" in cfg else {})
     wanted = [([c.upper() for c in _as_list(mp.get("ifc_class"))], str(mp.get("quantity_name") or "").upper())
               for mp in mappings if str(mp.get("source_type") or "").upper() == "IFC_QUANTITY"]
     bim = _aggregate_ifc(fb, list(cfg.get("ifc_files") or []), _envelope(fb, cfg, "ifc_median_length_m"), wanted)
@@ -488,7 +549,31 @@ def reconcile_qto(cfg: dict[str, Any], out_xlsx: Path, db_path: Path | None = No
             scale, scale_basis = Decimal(1), f"BOQ unit '{boq_unit}' is the measured SI unit '{si_unit}'"
         rows.append({"mp": mp, "mid": mid, "boq_q": boq_q, "qty": qty, "status": status, "evidence": evidence,
                      "scale": scale, "scale_basis": scale_basis, "si_unit": si_unit})
-    fb.require_complete()
+    if fb.missing:
+        # Non-blocking: every quantity the files already give is returned with the questions; a line whose BOQ
+        # quantity, unit factor or reading is pending keeps it blank (never filled).
+        pend = {m_["field"] for m_ in fb.missing}
+        prov = []
+        for row in rows:
+            q_ = row["qty"] * row["scale"] if row["qty"] is not None and row["scale"] is not None else None
+            lbl = f"mappings[{row['mid']}]"
+            prov.append({"master_boq_id": row["mid"], "measured_si": None if row["qty"] is None else str(row["qty"]),
+                         "si_unit": row["si_unit"], "qto_qty_in_boq_unit": None if q_ is None else str(q_),
+                         "boq_qty": None if row["boq_q"] is None else str(row["boq_q"]),
+                         "variance_pct": (str((q_ - row["boq_q"]) / row["boq_q"] * 100)
+                                          if q_ is not None and row["boq_q"] not in (None, 0) else None),
+                         "model_status": row["status"], "evidence": row["evidence"],
+                         "pending": sorted(f_ for f_ in pend if f_.startswith(lbl))})
+        try:
+            fb.require_complete()
+        except NeedsEngineer as err:
+            err.provisional = {  # type: ignore[attr-defined]
+                "status": "PROVISIONAL", "line_items": prov,
+                "drawing_checks": {f: c for f, c in cad["checks"].items() if c.get("flags")},
+                "ifc_unit_checks": bim["unit_check"], "type_occurrence_conflicts": bim["type_occurrence_conflicts"],
+                "unreadable_sources": {**cad["unreadable"], **bim["unreadable"]},
+                "drawing_unit_basis": cad["unit_source"]}
+            raise
     if contract_type is None:
         significant = False
         for row in rows:
@@ -626,7 +711,10 @@ def main() -> None:
     try:
         res = reconcile_qto(cfg, Path(args.out), Path(args.db) if args.db else None)
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=args.language)
+        prov = getattr(err, "provisional", None)
+        emit_needs_engineer(err, language=args.language or cfg.get("language"),
+                            findings=[{"flag": "PROVISIONAL_RESULT", "result": json.loads(json.dumps(prov, default=str))}]
+                            if prov else [])
     print(json.dumps(res, ensure_ascii=False, indent=2))
 
 
