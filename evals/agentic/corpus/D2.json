@@ -1,0 +1,341 @@
+{
+ "agent": "D2",
+ "round": 4,
+ "retrieved": "2026-12-06/07",
+ "cases": [
+  {
+   "case_id": "D2-SCHED-OOS-HISTORIC",
+   "role": "contractor",
+   "skills": [
+    "tender-brief",
+    "tender-graph"
+   ],
+   "tier": "T3",
+   "capability": "gap 2/5",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D2/xer/CCA_R03.xer",
+     "sha256": "8f00d46101be2c56e23f761bd9fadfb10471ea77c79cb604f0510c4922a9e7d8",
+     "source_url": "https://raw.githubusercontent.com/MutahirAbbas/xer-checker/main/data/CCA_R03_dt_24Oct11SC.xer",
+     "retrieved": "2026-12-06/07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/xer/harbour.xer",
+     "sha256": "b9547eb91c30af1750933a64409d8b2a4a2c1dbe4c0be276a04ab150c8a50167",
+     "source_url": "https://raw.githubusercontent.com/djouallah/Xer-Reader-PowerBI/master/xerfile/Harbour%20Pointe%20Assisted%20Living%20Center.xer",
+     "retrieved": "2026-12-06/07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/xer/dhtmlx_project.xer",
+     "sha256": "caf1c7a2310d2ebfe2d87fb8e069d4244343b5d61c2e9ad674e3d3d4a682dc44",
+     "source_url": "https://raw.githubusercontent.com/DHTMLX/gantt/master/samples/common/PROJECT.xer",
+     "retrieved": "2026-12-06/07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/xer/aeco_update-integrity.xer",
+     "sha256": "6309d7d5db29f13a04db2234e06b049f207e352542faf86b11a5913f38092404",
+     "source_url": "https://raw.githubusercontent.com/awesome-aeco/p6xer-mcp-server/HEAD/examples/samples/update-integrity.xer",
+     "retrieved": "2026-12-06/07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "MPXJ 13 relations + actual dates (independent script) and a raw-table reader",
+    "CCA_R03": "MPXJ FS_hist 2099 / engine 2098 (the one link has a blank lag: never read as 0); FS_open 2061, SS 192+456, FF 14+24 = engine",
+    "harbour": "5 historic FS = engine (round 3 reported 0 out-of-sequence)",
+    "dhtmlx": "3 open FS = engine",
+    "update-integrity": "3 = engine",
+    "rem_eq_orig": "raw reader CCA 14, update-integrity 2, mpxj_percent_complete 6 = engine",
+    "actuals_after_dd": "raw reader CCA 3 (+1 LOE excluded), percent_complete 8 = engine"
+   }
+  },
+  {
+   "case_id": "D2-SCHED-DATES-STATED-TWICE",
+   "role": "claims",
+   "skills": [
+    "delay-analysis-tia",
+    "tender-brief"
+   ],
+   "tier": "T5",
+   "capability": "gap 3",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/expressway_conflicts.xer",
+     "sha256": "a6b4d782c6a3dbcc4bd6e547fd1c05211e99dd4278bcf168b57ff8b27f9871de",
+     "source_url": "from xer/expressway.xer by builders/build_xer_conflicts.py",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/harbour_conflicts.xer",
+     "sha256": "1deb6c923840d028943f7880f72693bcf975a4f6abd6df128d3df608f86c89ba",
+     "source_url": "from xer/harbour.xer by builders/build_xer_conflicts.py",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "injection list",
+    "expressway": "plan_start_date 2013-07-16 / 2013-07-23 and calendar 1423 2013-07-23 holiday + 08:00-16:00 -> both flagged; CPM asks the calendar date first (2 cited options), ruling restores 0/4115 reproduction",
+    "harbour": "plan_start_date 2010-09-01 / 2010-09-08, calendar 5829 2013-01-01 -> both flagged",
+    "false_positives": "0 on 21 unmodified XERs and 10 MSPDI files"
+   }
+  },
+  {
+   "case_id": "D2-TIA-THRESHOLD-EVENTS-FRAGNETS",
+   "role": "claims",
+   "skills": [
+    "delay-analysis-tia"
+   ],
+   "tier": "T4",
+   "capability": "gap 4",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D2/xer/expressway.xer",
+     "sha256": "f8efbb5305d3ce36be968ea5c736da194ce144ebad90781191082a43bc886e00",
+     "source_url": "https://raw.githubusercontent.com/MutahirAbbas/xer-checker/main/data/Expressway_Project.xer",
+     "retrieved": "2026-12-06/07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/xer/PotdarS.xer",
+     "sha256": "7485c31ce0a5ca5d521be4ea3d022971e29909451d9840f3ef876a3a24eb153f",
+     "source_url": "copy of /home/user/qs-corpus/A4/_repos/potdar/PotdarS.xer (see A4.json)",
+     "retrieved": "2026-12-06/07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/xer/harbour.xer",
+     "sha256": "b9547eb91c30af1750933a64409d8b2a4a2c1dbe4c0be276a04ab150c8a50167",
+     "source_url": "https://raw.githubusercontent.com/djouallah/Xer-Reader-PowerBI/master/xerfile/Harbour%20Pointe%20Assisted%20Living%20Center.xer",
+     "retrieved": "2026-12-06/07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "the XER PROJECT row (critical_drtn_hr_cnt 9 / 0) and expert hand check of the 80 h fragnet on a 0-float FS chain (Expressway 9 h day: 8.89 working days)",
+    "expressway": "threshold 9 h read and cited, not asked; engineer 0 h -> ledgered with the file's 9 as conflicting statements; cited 8 h -> DOCUMENT_CONFLICT 9 vs 0; EV1 2013-06-20 before data date 2013-07-02 -> EVENT_BEFORE_DATA_DATE + DECISIVE question; EV2 without links -> FRAGNET_HAS_NO_LOGIC",
+    "potdar": "threshold 0 cited; EV1 2014-05-20 before data date 2014-06-01 flagged; provisional scenarios returned with the questions",
+    "harbour_airport_no_contract": "ask_now = unreproduced_programme_acceptance (85/565, 3/330) before the method"
+   }
+  },
+  {
+   "case_id": "D2-NOTICE-FIGURES-ONLY",
+   "role": "claims",
+   "skills": [
+    "notice-time-bar-tracker"
+   ],
+   "tier": "T5",
+   "capability": "gap 8 + reader",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D2/contracts/far_part52.html",
+     "sha256": "a8e630f6a7ec74a6d8dca85c77c0fc681a89e58c9f35647e0d08efc0659090ad",
+     "source_url": "https://www.acquisition.gov/far/part-52",
+     "retrieved": "2026-12-06/07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/contracts/dfars_part252.html",
+     "sha256": "363a6e069c6542f7bf66bf6fd0d3c6e3106595569dcac1e89d77918bb277ac3e",
+     "source_url": "https://www.acquisition.gov/dfars/part-252-solicitation-provisions-and-contract-clauses",
+     "retrieved": "2026-12-06/07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/far_part52_injected.txt",
+     "sha256": "379aff892fc28ac50d08e4a56f7a6ac55519d85f8ca6059a5ef8889dcd1a9103",
+     "source_url": "FAR text + builders/inject_periods.py",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/dfars_part252_injected.txt",
+     "sha256": "737494dab136047325226eade6eb21d71a21b12cee5292cd1d15703b4dfd857b",
+     "source_url": "DFARS text + builders/inject_periods.py",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/dfars_part252_linebreak_words.txt",
+     "sha256": "1a857cd568b38a5d3811caf5e316d450aa2adfd940e7c83eeffcff46b823734e",
+     "source_url": "DFARS text with split number words",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/kesra_linebreak_words.txt",
+     "sha256": "a4989e6725d845691f95ac8bf8f0a876fd8bf308744603cb8f82edc340b3e3df",
+     "source_url": "KESRA text (A4) with a split number word",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "injection list + expert reading",
+    "injected": "4/4 found (RESTATED_SENTENCE 30/28 and 30/21; CROSS_REFERENCE 52.243-4 45 vs 30/20, 252.216-7000 14 vs 30/10)",
+    "false_candidates": "FAR 1 (52.232-25 cites 52.213-1: different obligations), DFARS 0",
+    "split_words": "'twenty-\\nfour (24)' old 4 vs 24 (false), new 24; 'forty-\\nfive (45)' old 5 vs 45 (false), new 45; KESRA's 4 real mismatches unchanged"
+   }
+  },
+  {
+   "case_id": "D2-DXF-HATCH-LOOPS",
+   "role": "contractor",
+   "skills": [
+    "qto-takeoff-verifier"
+   ],
+   "tier": "T5",
+   "capability": "gap 7",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/vayu_merged_hatch.dxf",
+     "sha256": "16035eb679dd29cc1552431fe5d60eb8852bff6175357bca6df94a3a16a74f54",
+     "source_url": "A2 vayu_a101.dxf by builders/merge_hatch_loops.py",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/ctr_willy_merged_hatch.dxf",
+     "sha256": "d487ee6432e648f17e9fec3cd404906f31d74525c0b8d0cea0afed1c56abb6be",
+     "source_url": "A2 ctr_willy_5th.dxf by builders/merge_hatch_loops.py",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/dxf/ceco_architecture.dxf",
+     "sha256": "db95542b09afd1fd635be5b9b869d2ca7a82869d2e9b84d0d2e4c07991de6e6d",
+     "source_url": "https://raw.githubusercontent.com/bjnortier/dxf/master/test/resources/Ceco.NET-Architecture-Tm-53.dxf",
+     "retrieved": "2026-12-06/07",
+     "licence_note": "Publicly published file; cached outside the repo, not redistributed"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "from-scratch hatch oracle (own chain split, shoelace, point-in-polygon nesting, hatch style)",
+    "vayu": "merged 3-loop edge path 6.36 = oracle, no false open boundary (old: gap 11.104 flagged -> EXCLUDE_OPEN_HATCHES offered); ignore-style island: 0.600 = oracle (old 0.546)",
+    "ctr_willy": "merged 2-loop 836.0 = oracle (old false gap 48.0); ignore-style 528.0 = oracle (old 480.48)",
+    "ceco": "2-loop hatches 0.271562 = oracle (unchanged)"
+   }
+  },
+  {
+   "case_id": "D2-DXF-EXPLODED-AFFINE",
+   "role": "contractor",
+   "skills": [
+    "qto-takeoff-verifier"
+   ],
+   "tier": "T5",
+   "capability": "D4 item 2",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/ceco_architecture_exploded.dxf",
+     "sha256": "a0436ebe94bbdee0c8357aed192df3dd31fa69b95247761445677d4309d97b7b",
+     "source_url": "ceco by builders/explode_inserts.py",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/api_cw750_details_exploded.dxf",
+     "sha256": "737666bd58ba1eb18ccb5356e72cb49330fa84cb41666db8353e4fee1f6d1281",
+     "source_url": "api-cw750 by builders/explode_inserts.py",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/ctr_willy_5th_exploded.dxf",
+     "sha256": "fb62f5a2c0e3a29c63ffb4117bc64a91776795441a8a3505efe424d5ab689493",
+     "source_url": "ctr_willy by builders/explode_inserts.py",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "injection list (inserts exploded with their rotation / scale / mirror)",
+    "ceco": "old 6/12, new 12/12",
+    "api": "old 12/26 named, new 26/26 named (+1 anonymous *U variant matched to its parent 'Section Callout')",
+    "ctr_willy": "2/2 both",
+    "unmodified": "0 claims on 7 real DXFs except jscad_floorplan T-section-marker (1, real loose copy) and A2 richland_exploded Door (mirrored, rot 90: old 0)"
+   }
+  },
+  {
+   "case_id": "D2-IFC-CONFLICT-INVENTORY",
+   "role": "contractor",
+   "skills": [
+    "qto-takeoff-verifier",
+    "tender-graph"
+   ],
+   "tier": "T5",
+   "capability": "gap 6",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/cogito_type_conflict.ifc",
+     "sha256": "263a056128c41a3ef1b4a0d39839d595a62fd04d7af9ffd0acb41e141982fd12",
+     "source_url": "cogito file.ifc by builders/build_ifc_cases.py",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/schependomlaan_type_conflict.ifc",
+     "sha256": "fdb32d0b933ee10db0d98655dbb7ed6e0c0cb2b2a7ad5cecc051fc2af390ee2c",
+     "source_url": "A2 Schependomlaan by builders/build_ifc_cases.py",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "IfcOpenShell 0.8 get_psets / get_type",
+    "cogito": "IfcColumn Length OCCURRENCE 697.90000000000434 / TYPE 697.90105000000434 m = oracle (old: dropped from inventory)",
+    "schependomlaan": "IfcWall 1031.0038219289225 / 992.2552481819805; IfcWallStandardCase 432.5944804906998 / 424.4934735467818 = oracle"
+   }
+  },
+  {
+   "case_id": "D2-IFC-UNIT-EVIDENCE",
+   "role": "contractor",
+   "skills": [
+    "qto-takeoff-verifier"
+   ],
+   "tier": "T5",
+   "capability": "gap 6 + D4 item 1",
+   "files": [
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/cogito_declared_cm.ifc",
+     "sha256": "664af710f39cf910035ca55a5cfbe275c23a443e567b0adefb94f2940010d478",
+     "source_url": "cogito MILLI -> CENTI",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/clinic_arch_declared_dm.ifc",
+     "sha256": "67f5d84e80aa315630aff30b42b986c6af7b3eb4d73696e02f19a5217dceea35",
+     "source_url": "Clinic_Architectural METRE -> DECI",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/cogito_declared_metre.ifc",
+     "sha256": "257e60c48a32bf67d8d33b9cb3fb89cc794ad923dd2d4bed6fc99b90dac03a71",
+     "source_url": "cogito MILLI -> none",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    },
+    {
+     "cache_path": "/home/user/qs-corpus/D2/built/clinic_arch_declared_mm.ifc",
+     "sha256": "9227497dba8574147c37d87a200a576dcba531a509e202b70763c3c85444c996",
+     "source_url": "Clinic METRE -> MILLI",
+     "retrieved": "2026-12-07",
+     "licence_note": "Derived by D2 from a public file; injection list in the .injection.json next to it (oracle)"
+    }
+   ],
+   "ground_truth": {
+    "oracle": "injection list + the original declared unit",
+    "10x": "cogito cm: storey 38 m, member width 60 m; clinic dm: door 0.0915 m, storey 0.457 m shown as evidence (old fixed bounds: neither flagged)",
+    "candidates": "only definitional or documented units (old offered bare powers of ten without a basis)"
+   }
+  }
+ ],
+ "excluded_sources": [
+  "GitHub HTML / API listings (403); jsDelivr listings used instead",
+  "No public multi-update P6 series with genuine (not built) out-of-sequence actuals beyond CCA / harbour"
+ ]
+}
