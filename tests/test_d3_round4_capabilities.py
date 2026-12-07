@@ -114,7 +114,7 @@ def test_ledger_flags_come_before_the_rounding_question_and_a_cent_conflict_is_a
     rc, env = run(LEDGER, cfg, tmp_path)
     assert env["ask_now"]["field"] == "certificates[2].retention_to_date"
     assert [o["value"] for o in env["ask_now"]["options"]] == ["150.00", "150.01"]
-    assert [r["field"] for r in env["confirmation_table"]["deferred_presentation"]] == ["rounding.minor_unit_decimals", "rounding.mode"]
+    assert env["confirmation_table"]["held_back_presentation"] == ["rounding.minor_unit_decimals", "rounding.mode"]
 
 
 def _ipc_cfg() -> dict:

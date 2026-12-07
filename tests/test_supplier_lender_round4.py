@@ -38,8 +38,8 @@ def test_pending_rounding_does_not_hide_flags(tmp_path: Path) -> None:
     partial = next(f for f in out["findings_so_far"] if f["kind"] == "partial_result")
     assert partial["term Labor (before the pending rounding answer)"].startswith("0.34200")  # 0.34 x 85.3 / 84.8
     # the money rounding (PRESENTATION) is held back while MATERIAL questions are pending
-    assert "rounding.adjustment" in out["deferred_presentation"]
-    assert [r["field"] for r in out["ask_table"]["rows"]] == ["rounding.element_term", "rounding.factor"]
+    assert "rounding.adjustment" in out["confirmation_table"]["held_back_presentation"]
+    assert [r["field"] for r in out["confirmation_table"]["rows"]] == ["rounding.element_term", "rounding.factor"]
 
 
 def test_printed_parts_catch_an_error_smaller_than_half_a_printed_unit(tmp_path: Path) -> None:

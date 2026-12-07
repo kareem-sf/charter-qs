@@ -28,7 +28,7 @@ printed worked example is not a rule: the engine asks for it.
   own date; the rate source, direction and date are asked (DECISIVE) when not cited.
 - Printed terms that do not add up to the printed factor, even by less than half a printed unit: asked.
 - Rounding questions never hide flags: provisional / late-completion flags and the unrounded terms come back in
-  `findings_so_far`; money rounding waits in `deferred_presentation`.
+  `findings_so_far`; money rounding waits in `confirmation_table.held_back_presentation`.
 - A base or current index stated differently by two documents (`{"statements": [...]}`): DOCUMENT_CONFLICT, asked
   first; the Engineer's answer is recorded as `ruling`.
 - A printed term, factor, value of work or adjustment that the cited inputs do not give at its printed precision:

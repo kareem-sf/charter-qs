@@ -258,12 +258,54 @@ class FactBook:
         return list(self.used)
 
 
+def confirmation_table(pending: list[dict[str, Any]], *, include_presentation: bool = False) -> dict[str, Any]:
+    """One consolidated confirmation for the Engineer (the agentic-harness way to ask less, ask smarter).
+
+    Every pending item becomes one row (impact first, conflicts first within an impact) with its cited options; the
+    Engineer accepts or edits the rows in ONE reply, which counts as one question. PRESENTATION rows (rounding,
+    display) are held back until every other row is settled. `proposal` is the single document-cited reading, offered
+    for the Engineer to accept or change and never applied by the engine. Items marked `agent_review` are not for the
+    Engineer: they are readings the agent makes and records itself first (a reading of words, a candidate pairing)."""
+    ordered = _ask_order([m for m in pending or [] if not m.get("agent_review")])
+    review = [{"field": m.get("field"), "task": (m.get("question") or {}).get("question_en"), "evidence": m.get("evidence")}
+              for m in pending or [] if m.get("agent_review")]
+    substantive = [m for m in ordered if (m.get("question") or {}).get("impact") != "PRESENTATION"]
+    rows: list[dict[str, Any]] = []
+    held: list[str] = []
+    for m in ordered:
+        q = m.get("question") or {}
+        if q.get("impact") == "PRESENTATION" and substantive and not include_presentation:
+            held.append(str(m.get("field")))
+            continue
+        cited = [o for o in q.get("options") or [] if isinstance(o, dict) and (o.get("source") or {}).get("type") == "document"]
+        distinct = {str(o.get("value")) for o in cited}
+        rows.append({
+            "n": len(rows) + 1, "field": m.get("field"), "impact": q.get("impact"),
+            "document_conflict": len(distinct) >= 2,
+            "question_en": q.get("question_en"), "question_ar": q.get("question_ar"),
+            "options": q.get("options") or [],
+            "proposal": cited[0] if cited and len(distinct) < 2 else None,
+        })
+    return {
+        "instruction_to_agent": (
+            "Show these rows to the Engineer as ONE table in their language (A / B / C per row, the proposal marked); "
+            "they accept or edit any rows in one reply. Record each answer as an engineer-sourced fact under "
+            "engineer_rulings[field] and re-run. Rows not answered stay pending (the result stays PROVISIONAL)."),
+        "rows": rows,
+        "held_back_presentation": held,
+        "for_agent_review": review,
+    }
+
+
 def emit_needs_engineer(err: NeedsEngineer, *, language: str | None = None,
-                        findings: list[dict[str, Any]] | None = None) -> None:
+                        findings: list[dict[str, Any]] | None = None,
+                        provisional: dict[str, Any] | None = None, **result: Any) -> None:
     """Print the NEEDS_ENGINEER envelope and exit 3. The agent asks `ask_now` only, then re-runs.
 
     `findings` carries every flag the engine already established from cited facts (overpayment, over-retention,
-    arithmetic errors...), so a pending question never hides what the documents already show.
+    arithmetic errors...), so a pending question never hides what the documents already show. `provisional` is the
+    result computed so far with every pending item left blank (never filled); `confirmation_table` lets the agent
+    confirm every pending item in one turn. Extra keyword results (an engine's own report) are added unchanged.
     """
     ordered = _ask_order(err.missing)
     envelope = {
@@ -272,7 +314,8 @@ def emit_needs_engineer(err: NeedsEngineer, *, language: str | None = None,
         "rule": "No default, no guess, no probability: every fact is cited from the documents or confirmed by the Engineer.",
         "instruction_to_agent": (
             "First search the tender documents for each missing fact and cite it. Only if it is not written there, "
-            "ask the Engineer ask_now (one question, in their language, options only from the documents), "
+            "ask the Engineer ask_now, or every row of confirmation_table as ONE consolidated confirmation (one turn, "
+            "in their language, options only from the documents), "
             "record the answer as an engineer-sourced fact, and re-run."
         ),
         "language": language,
@@ -280,6 +323,9 @@ def emit_needs_engineer(err: NeedsEngineer, *, language: str | None = None,
         "ask_now": ordered[0]["question"] if ordered else None,
         "missing": ordered,
         "findings_so_far": list(findings or []),
+        "confirmation_table": confirmation_table(ordered),
+        "provisional": provisional,
+        **{k: v for k, v in result.items() if k not in ("status", "exit_code", "ask_now", "missing")},
     }
     _write_utf8(json.dumps(envelope, ensure_ascii=False, indent=2))
     sys.exit(EXIT_NEEDS_ENGINEER)

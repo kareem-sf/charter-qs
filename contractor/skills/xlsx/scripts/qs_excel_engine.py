@@ -40,6 +40,8 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 from qs_eitl import EXIT_NEEDS_ENGINEER, FactBook, NeedsEngineer, Question, _ask_order, _source_problem
+from qs_eitl import confirmation_table as _eitl_confirmation_table
+from qs_eitl import emit_needs_engineer as _eitl_emit
 
 # ECMA-376 / ISO-29500 standard spreadsheet formula error literals (file-format specification, not domain language)
 EXCEL_ERROR_TOKENS = ("#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "Err:")
@@ -304,37 +306,11 @@ def to_decimal(
 
 
 def emit_needs_engineer_with(err: NeedsEngineer, *, language: str | None = None, **result: Any) -> None:
-    """The NEEDS_ENGINEER envelope (same shape and order as `qs_eitl.emit_needs_engineer`) plus the engine's own
-    result, for engines that finished their analysis and still need a decision (a failed verification, a document
-    conflict). Prints UTF-8 JSON and exits 3."""
-    import json
-    import sys
-
-    ordered = _ask_order(err.missing)
-    envelope = {
-        "status": "NEEDS_ENGINEER",
-        "exit_code": EXIT_NEEDS_ENGINEER,
-        "rule": "No default, no guess, no probability: every fact is cited from the documents or confirmed by the Engineer.",
-        "instruction_to_agent": (
-            "First search the tender documents for each missing fact and cite it. Only if it is not written there, "
-            "ask the Engineer ask_now (one question, in their language, options only from the documents), "
-            "record the answer as an engineer-sourced fact, and re-run."
-        ),
-        "language": language,
-        "missing_count": len(err.missing),
-        "ask_now": ordered[0]["question"] if ordered else None,
-        "missing": ordered,
-        **result,
-    }
-    text = json.dumps(envelope, ensure_ascii=False, indent=2, default=str)
-    buffer = getattr(sys.stdout, "buffer", None)
-    if buffer is None:
-        print(text)
-    else:
-        sys.stdout.flush()
-        buffer.write((text + "\n").encode("utf-8"))
-        buffer.flush()
-    sys.exit(EXIT_NEEDS_ENGINEER)
+    """The shared NEEDS_ENGINEER envelope (`qs_eitl.emit_needs_engineer`) plus the engine's own result, for engines
+    that finished their analysis and still need a decision. Prints UTF-8 JSON and exits 3."""
+    findings = result.pop("findings_so_far", None)
+    provisional = result.pop("provisional", None)
+    _eitl_emit(err, language=language, findings=findings, provisional=provisional, **result)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -3078,41 +3054,8 @@ def _cell_locator(sheet_cells: dict[str, dict[str, Any]], row: "ParsedBOQRow", f
 
 
 def confirmation_table(pending: list[dict[str, Any]], *, include_presentation: bool = False) -> dict[str, Any]:
-    """One consolidated confirmation for the Engineer: every pending item as one row (impact first, conflicts first
-    within an impact), each with its cited options. The Engineer accepts or edits the rows in ONE reply; the agent
-    records each answer under `engineer_rulings[<field>]` and re-runs. PRESENTATION rows are held back until every
-    other row is settled. `proposal` is the first document-cited option (what the document prints) for the Engineer
-    to accept or change; it is never applied by the engine."""
-    ordered = _ask_order([m for m in pending or [] if not m.get("agent_review")])
-    review = [{"field": m.get("field"), "task": (m.get("question") or {}).get("question_en"), "evidence": m.get("evidence")}
-              for m in pending or [] if m.get("agent_review")]
-    substantive = [m for m in ordered if (m.get("question") or {}).get("impact") != "PRESENTATION"]
-    rows: list[dict[str, Any]] = []
-    held: list[str] = []
-    for m in ordered:
-        q = m.get("question") or {}
-        if q.get("impact") == "PRESENTATION" and substantive and not include_presentation:
-            held.append(m.get("field"))
-            continue
-        cited = [o for o in q.get("options") or [] if isinstance(o, dict) and (o.get("source") or {}).get("type") == "document"]
-        rows.append({
-            "n": len(rows) + 1, "field": m.get("field"), "impact": q.get("impact"),
-            "document_conflict": len({str(o.get("value")) for o in cited}) >= 2,
-            "question_en": q.get("question_en"), "question_ar": q.get("question_ar"),
-            "options": q.get("options") or [],
-            "proposal": (cited[0] if cited and len({str(o.get("value")) for o in cited}) < 2 else None),
-        })
-    return {
-        "instruction_to_agent": (
-            "Show these rows to the Engineer as ONE table in their language (A / B / C per row, the proposal marked); "
-            "they accept or edit any rows in one reply. Record each answer as an engineer-sourced fact under "
-            "engineer_rulings[field] and re-run. Rows not answered stay pending (the result stays PROVISIONAL)."),
-        "rows": rows,
-        "held_back_presentation": held,
-        # Not for the Engineer: what the Agent reads and records itself first (a reading of words, a candidate pairing,
-        # a candidate family across headings). Only a confirmed disagreement becomes a row above.
-        "for_agent_review": review,
-    }
+    """The shared consolidated confirmation (`qs_eitl.confirmation_table`): one mechanism for every engine."""
+    return _eitl_confirmation_table(pending, include_presentation=include_presentation)
 
 
 def document_consistency_checks(

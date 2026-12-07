@@ -43,8 +43,8 @@ language) and re-run.
 - **Working-day lead times**: counted on a cited working calendar (`calendars.<name>`: working weekdays, holidays with
   the period the list covers, counting rule); a count that runs past the holiday list is asked. Live `WORKDAY.INTL`.
 - **Non-blocking**: a pending fact leaves its cells blank; the engine still writes `<out>_PROVISIONAL.xlsx` (a `Pending`
-  sheet lists the questions) and returns `provisional`, `findings_so_far` and an `ask_table` (all pending items of the
-  top impact, for one confirmation turn). PRESENTATION items (rounding) wait in `deferred_presentation`.
+  sheet lists the questions) and returns `provisional`, `findings_so_far` and a `confirmation_table` (every pending
+  item ranked by impact, for one confirmation turn). PRESENTATION items (rounding) wait in `held_back_presentation`.
 - Flags: `VALIDITY_SHORTER_THAN_REQUIRED`, `LEAD_TIME_MISSES_REQUIRED_DATE`, `PRICE_NOT_FIRM`,
   `DELIVERY_TERM_DIFFERS_FROM_RFQ`, `DELIVERY_TERM_ALLOCATION_VARIES_RULE`,
   `QUOTATION_WORDING_CONTRADICTS_DELIVERY_ALLOCATION`, `ROUNDED_UP_TO_PACK`, `PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE`.

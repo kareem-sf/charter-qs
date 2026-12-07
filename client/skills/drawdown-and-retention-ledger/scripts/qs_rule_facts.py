@@ -40,6 +40,8 @@ import json
 import sys
 
 from qs_eitl import EXIT_NEEDS_ENGINEER, FactBook, NeedsEngineer, Question, _ask_order, _write_utf8
+from qs_eitl import confirmation_table as _eitl_confirmation_table
+from qs_eitl import emit_needs_engineer as _eitl_emit
 
 ROUND = "round"
 CARRY = "carry_unrounded"
@@ -272,15 +274,8 @@ def stop_with(fb: FactBook, findings: Iterable[dict[str, Any]], provisional: dic
 
 
 def confirmation_table(ordered: list[dict[str, Any]]) -> dict[str, Any]:
-    """Every pending item in one cited table, so one turn can confirm several facts. PRESENTATION items (rounding,
-    display) are deferred while any DECISIVE or MATERIAL item is still open."""
-    def row(m: dict[str, Any]) -> dict[str, Any]:
-        q = m.get("question") or {}
-        return {"field": m.get("field"), "impact": q.get("impact"), "question_en": q.get("question_en"), "question_ar": q.get("question_ar"),
-                "options": q.get("options") or [], "reason": m.get("reason")}
-    main = [row(m) for m in ordered if (m.get("question") or {}).get("impact") != "PRESENTATION"]
-    later = [row(m) for m in ordered if (m.get("question") or {}).get("impact") == "PRESENTATION"]
-    return {"confirm_now": main or later, "deferred_presentation": later if main else []}
+    """The shared consolidated confirmation (`qs_eitl.confirmation_table`): one mechanism for every engine."""
+    return _eitl_confirmation_table(ordered)
 
 
 # =====================================================================================================================
@@ -655,26 +650,7 @@ def parts_vs_total(fb: FactBook, field: str, what: str, total: Any, parts: list[
 
 def emit_provisional(err: NeedsEngineer, *, language: str | None = None, findings: list[dict[str, Any]] | None = None,
                      provisional: dict[str, Any] | None = None) -> None:
-    """The shared NEEDS_ENGINEER envelope (same keys and exit code 3 as qs_eitl.emit_needs_engineer) plus what a
-    non-blocking engine already computed: `provisional` (the result with every pending item left blank, never filled)
-    and `confirmation_table` (every pending item with its cited options, so one turn can confirm several facts;
-    PRESENTATION items are deferred until the rest is settled)."""
-    ordered = _ask_order(order_by_stake(list(err.missing)))
-    envelope = {
-        "status": "NEEDS_ENGINEER",
-        "exit_code": EXIT_NEEDS_ENGINEER,
-        "rule": "No default, no guess, no probability: every fact is cited from the documents or confirmed by the Engineer.",
-        "instruction_to_agent": (
-            "First search the tender documents for each missing fact and cite it. Only if it is not written there, ask the Engineer "
-            "ask_now (or the confirm_now rows of confirmation_table in one cited table), record the answers as engineer-sourced facts, "
-            "and re-run. The provisional result is not a certificate: its pending items are blank."),
-        "language": language,
-        "missing_count": len(err.missing),
-        "ask_now": ordered[0]["question"] if ordered else None,
-        "missing": ordered,
-        "findings_so_far": list(findings or []),
-        "confirmation_table": confirmation_table(ordered),
-        "provisional": provisional,
-    }
-    _write_utf8(json.dumps(envelope, ensure_ascii=False, indent=2, default=str))
-    sys.exit(EXIT_NEEDS_ENGINEER)
+    """The shared NEEDS_ENGINEER envelope with what a non-blocking engine already computed. Pending items are ordered
+    by what is at stake first (stable), then by impact in `qs_eitl`; `provisional` keeps every pending item blank."""
+    _eitl_emit(NeedsEngineer(order_by_stake(list(err.missing))), language=language, findings=findings,
+               provisional=provisional)
