@@ -88,6 +88,16 @@ def build_cost_plan(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
                                  st if isinstance(st, dict) else {"value": st, "source": None}, parts, impact="MATERIAL")
             if fnd:
                 findings.append(fnd)
+    # A floor-by-floor area schedule is the GIFA stated again as its parts.
+    floors = cfg.get("gifa_floor_areas_m2")
+    if isinstance(floors, list) and floors and f.get("gifa") is not None:
+        raw = cfg.get("gifa_m2")
+        m2 = [st for st in (raw.get("statements") or []) if str(st.get("unit") or "m2").lower() in ("m2", "m²", "sqm")] if isinstance(raw, dict) and "statements" in raw else ([raw] if isinstance(raw, dict) else [])
+        if m2:
+            fnd = parts_vs_total(fb, "gifa_m2", "GIFA stated as a total vs the sum of its floor areas", {"value": m2[0].get("value"), "source": m2[0].get("source")},
+                                 [(fl.get("value"), fl.get("source")) for fl in floors], impact="DECISIVE")
+            if fnd:
+                findings.append(fnd)
     stop_with(fb, findings)
     m: Money = f["money"]
     gifa: Decimal = f["gifa"]

@@ -157,7 +157,7 @@ def strip_lines(lines: list[dict[str, Any]], declared: list[Any]) -> tuple[list[
 
 
 def segment_clauses(lines: list[dict[str, Any]], pattern: str, max_label_x: float | None,
-                    label_x_positions: list[float] | None = None) -> list[dict[str, Any]]:
+                    label_x_positions: list[float] | None = None, running: set[str] | None = None) -> list[dict[str, Any]]:
     """Split lines into clauses at structural numbering labels.
 
     `label_x_positions` (from the probe's `label_x`) restricts labels to the document's numbering margins,
@@ -167,6 +167,12 @@ def segment_clauses(lines: list[dict[str, Any]], pattern: str, max_label_x: floa
     clauses: list[dict[str, Any]] = []
     cur: dict[str, Any] | None = None
     pre: dict[str, Any] | None = None
+    # The words of a "words (figures)" pair may end on one page and the figure start the next, with a running header
+    # or footer between them: the last line of body text (not a line repeated on several pages) is what the figure
+    # follows. `running` holds the digit-masked texts that repeat across pages (the probe's own candidates).
+    if running is None:
+        running = {r["masked_text"] for r in repeated_line_candidates(lines)}
+    last_body = ""
     for ln in lines:
         text = norm(ln["text"]).translate(_ARABIC_DIGITS)
         if not text:
@@ -179,7 +185,7 @@ def segment_clauses(lines: list[dict[str, Any]], pattern: str, max_label_x: floa
         # figure, never a new clause label. The same holds for a figure with a sign ("(5%)", "($10,000)"), a figure whose
         # opening bracket stayed on the previous line ("ten (" + "10) days"), and the figures-first form wrapped at the
         # figure ("within" + "14 (fourteen) days"): the words that follow the figure name the same number.
-        prev_text = cur["text"] if cur is not None else (pre["text"] if pre is not None else "")
+        prev_text = last_body
         bracketed = bool(re.fullmatch(r"[(\[]\s*[^\w\s(\[]?\s*\d[\d,.]*\s*%?\s*[)\]]?", first))
         open_left = bool(re.fullmatch(r"[^\w\s(\[]?\d[\d,.]*\s*%?[)\]]", first)) and prev_text.rstrip().endswith(("(", "["))
         words_before = bool(prev_text) and ends_with_number_words(prev_text.rstrip().rstrip("([").rstrip())
@@ -188,6 +194,8 @@ def segment_clauses(lines: list[dict[str, Any]], pattern: str, max_label_x: floa
         if not figure_of_words and m_fw and re.fullmatch(r"\d[\d,]*", first.rstrip(".)")):
             wv = words_value(nw_normalize(m_fw.group(1)))
             figure_of_words = wv is not None and str(wv) == first.rstrip(".)").replace(",", "")
+        if mask_digits(text) not in running:
+            last_body = text
         if label_ok and x_ok and not figure_of_words:
             cur = {"clause": first.rstrip(".)"), "page": ln["page"], "text": rest, "x0": ln["x0"]}
             clauses.append(cur)

@@ -52,6 +52,10 @@ from qs_excel_engine import to_decimal as _to_decimal_config
 def to_decimal(val):  # noqa: F811
     """Cell value from an external workbook. Numeric cells are exact; a number typed as text is parsed only when its
     decimal mark is unambiguous ("auto"): '1.250' or '1,250' returns None and is reported, never read as 1.25 or 1250."""
+    if isinstance(val, float):
+        # A formula cell's cached result is a binary float (1234.5600000000002); the workbook itself holds 15
+        # significant digits, so the stored value is read at that precision, never with binary noise.
+        val = format(val, ".15g")
     return _to_decimal_config(val, None, "auto")
 
 ROW_KINDS = (

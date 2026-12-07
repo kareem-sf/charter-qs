@@ -33,7 +33,7 @@ from qs_contract_ledger import (  # noqa: E402
     load_config, money_from_facts, parts_vs_total, pct, reconcile_formulas, rule_or_not_applied, run_engine, source_text, stated,
     statement_values, stop_with,
 )
-from qs_rule_facts import arithmetic_conflict, is_engineer_ruled, read_stage, sum_check  # noqa: E402
+from qs_rule_facts import arithmetic_conflict, is_engineer_ruled, read_stage, ruling_decides, sum_check  # noqa: E402
 from qs_excel_engine import FILL_ALERT, FILL_NAVY, FILL_SECTION, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx  # noqa: E402
 
 ZERO = Decimal("0")
@@ -253,10 +253,16 @@ def check_previous_certificate(fb: FactBook, cfg: dict[str, Any]) -> list[dict[s
         src = (raw.get("ruling") or {}).get("source") if "statements" in raw and isinstance(raw.get("ruling"), dict) else (raw.get("source") or vals[0][1] or {})
         if mine == theirs:
             checks.append({"check": f"{path} vs {what}", "status": "MATCH", "value": str(mine), "previous_source": source_text(other_src)})
-        elif src.get("type") == "engineer":
+        elif src.get("type") == "engineer" and ruling_decides(raw.get("ruling") if "statements" in raw else raw,
+                                                              {"previous_document": theirs}) is None:
+            # The Engineer's figure applies only to the mismatch it decided (`decided.previous_document`).
             checks.append({"check": f"{path} vs {what}", "status": "MISMATCH_RULED_BY_ENGINEER", "this_certificate": str(mine),
                            "previous_document": str(theirs), "previous_source": source_text(other_src)})
         else:
+            if src.get("type") == "engineer":
+                checks.append({"check": f"{path} vs {what}", "status": "RULING_NOT_APPLIED", "this_certificate": str(mine),
+                               "previous_document": str(theirs), "reason": ruling_decides(raw.get("ruling") if "statements" in raw else raw,
+                                                                                         {"previous_document": theirs})})
             fb.missing.append(conflict(
                 path, f"is {mine} on this certificate but {what} is {theirs}",
                 f"'Less previous' does not agree with the previous certificate: this certificate uses {mine} ({source_text(src)}) but {what} is "
@@ -328,7 +334,7 @@ def precheck(cfg: dict[str, Any], fb: FactBook) -> list[dict[str, Any]]:
             res = sum_check(net_raw, [str(v) for v, _ in reg_vals], decimals=decimals, rounded_terms=1)
             if res is not None:
                 diff = Decimal(res["difference"])
-                doubled = [str(c.get("id")) for c, (v, _) in zip(approved, reg_vals) if v == diff]
+                doubled = [str(c.get("id")) for c, (v, _) in zip(approved, reg_vals) if v == abs(diff)]
                 f = {"flag": "CHANGE_ORDER_DOUBLE_COUNTED" if doubled else "CHANGE_ORDER_SUMMARY_VS_REGISTER", "item": "change_order_summary",
                      "detail": f"summary net change {res['stated_total']} vs approved register {res['sum_of_parts']} (difference {diff})"
                                + (f"; the difference equals change order {doubled} counted twice" if doubled else ""), "difference": str(diff)}

@@ -181,6 +181,30 @@ def engineer_source_problem(source: Any, task_texts: Iterable[str] = ()) -> str 
     return None
 
 
+def _norm_decided(v: Any) -> Any:
+    if isinstance(v, (list, tuple)):
+        return sorted({str(_norm_decided(x)) for x in v})
+    try:
+        return str(Decimal(str(v).replace(",", "")).normalize())
+    except (InvalidOperation, ValueError):
+        return re.sub(r"\s+", " ", str(v)).strip().casefold()
+
+
+def ruling_decides(ruling: Any, current: dict[str, Any]) -> str | None:
+    """A ruling applies only to the exact values it decided. It must record them under `decided` ({key: value(s)});
+    returns None when every current value equals what was decided, else why the ruling does not apply (so a leftover
+    ruling never silently resolves a new mismatch)."""
+    if not isinstance(ruling, dict):
+        return "there is no ruling"
+    decided = ruling.get("decided")
+    if not isinstance(decided, dict):
+        return "the ruling does not record the values it decided (`decided`), so it cannot be applied to these documents"
+    for k, v in current.items():
+        if _norm_decided(decided.get(k)) != _norm_decided(v):
+            return f"the ruling decided {k} = {decided.get(k)!r} but the documents now read {v!r}"
+    return None
+
+
 def screen_engineer_sources(cfg: Any) -> list[dict[str, Any]]:
     """Refuse, in place, every engineer source of `cfg` that only repeats the task request. Returns the refusals.
 
@@ -194,6 +218,11 @@ def screen_engineer_sources(cfg: Any) -> list[dict[str, Any]]:
 
     def walk(node: Any, path: str) -> None:
         if isinstance(node, dict):
+            if isinstance(node.get("statements"), list) and "ruling" in node:
+                why = ruling_decides(node.get("ruling"), {"statements": [st.get("value") for st in node["statements"] if isinstance(st, dict)]})
+                if why:
+                    refusals.append({"flag": "RULING_NOT_APPLIED", "path": path or "(root)", "reason": why})
+                    node["_stale_ruling"] = node.pop("ruling")
             if node.get("type") == "engineer":
                 problem = engineer_source_problem(node, tasks)
                 if problem:
@@ -266,6 +295,10 @@ from decimal import Decimal, InvalidOperation  # noqa: E402
 def _dec(v: Any) -> Decimal | None:
     if v is None or isinstance(v, bool):
         return None
+    if isinstance(v, float):
+        # A spreadsheet number read as a binary float (1234.5600000000002 from a formula cell): Excel itself holds 15
+        # significant digits, so the stored value is read at that precision, never with binary noise.
+        v = format(v, ".15g")
     try:
         d = Decimal(str(v).strip().replace(",", "").replace("$", ""))
     except (InvalidOperation, ValueError):
@@ -416,10 +449,12 @@ def arithmetic_conflict(fb: FactBook, field: str, what: str, src: Any, readings:
                         impact: str = "DECISIVE", at_stake: Any = None, ruling: Any = None) -> bool:
     """Record a DOCUMENT_CONFLICT whose options are every cited reading (printed, computed, transposed), unless the
     Engineer has ruled (`ruling` = an engineer-sourced Fact). Returns True when it is still open."""
+    stale = None
     if ruling is not None:
+        stale = ruling_decides(ruling, {"readings": [r["value"] for r in readings]})
         sub = FactBook({"r": ruling})
         v = sub.get("r", Question(field, what, "", ""), kind="decimal")
-        if v is not None and (ruling.get("source") or {}).get("type") == "engineer":
+        if stale is None and v is not None and (ruling.get("source") or {}).get("type") == "engineer":
             fb.used.extend({**u, "field": field} for u in sub.used)
             return False
     opts: list[dict[str, Any]] = []
@@ -436,8 +471,9 @@ def arithmetic_conflict(fb: FactBook, field: str, what: str, src: Any, readings:
           + "; ".join(f"{o['reading']} = {o['value']}" for o in opts))
     ar = (f"{what}. المستند يذكر هذا الرقم بأكثر من صيغة ولا يمكن أن تصح جميعها (الفرق أكبر من دقة الطباعة فليس تقريبا). "
           "أي القراءات هي الصحيحة؟ " + "؛ ".join(f"{o['reading']} = {o['value']}" for o in opts))
-    entry = conflict(field, f"is stated two ways that disagree ({what})", en, ar, opts,
-                     why="a document that states one fact two ways is asked, never resolved by the engine", impact=impact)
+    entry = conflict(field, f"is stated two ways that disagree ({what})" + (f"; the recorded ruling does not apply: {stale}" if stale else ""),
+                     en, ar, opts, why="a document that states one fact two ways is asked, never resolved by the engine; record the "
+                     "answer with `decided: {\"readings\": [...]}` (the option values shown)", impact=impact)
     if at_stake is not None:
         entry["at_stake"] = str(at_stake)
     fb.missing.append(entry)

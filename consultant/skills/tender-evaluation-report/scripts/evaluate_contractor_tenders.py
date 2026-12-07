@@ -92,6 +92,17 @@ def scan_bid_discrepancies(cfg: dict[str, Any]) -> dict[str, list[dict[str, Any]
     raw_dec = (cfg.get("rounding") or {}).get("minor_unit_decimals") if isinstance(cfg.get("rounding"), dict) else None
     cited_dec = int(raw_dec["value"]) if isinstance(raw_dec, dict) and str(raw_dec.get("value", "")).isdigit() else None
     qty = {str(it.get("master_boq_id")): it.get("quantity") for it in cfg.get("pte_items") or [] if it.get("pricing_basis") == "measured"}
+
+    def words_value_of(entry: Any, fig_raw: Any) -> Decimal | None:
+        # One reader: the agent's own recorded reading of the cited words wins (compared exactly); the engine's reader
+        # is used only when no reading is recorded, with the cited minor unit (or the figure's own printed decimals).
+        if isinstance(entry, dict) and entry.get("reading") is not None:
+            rd = entry["reading"]
+            return to_decimal(rd.get("value") if isinstance(rd, dict) else rd)
+        text = str(entry.get("text") if isinstance(entry, dict) else entry or "")
+        minor = tuple(str(w) for w in ((entry.get("minor_unit_words") if isinstance(entry, dict) else None) or []))
+        return amount_in_words(text, cited_dec if cited_dec is not None else places(fig_raw), minor)
+
     for c in cfg.get("contractors") or []:
         name = str(c.get("name"))
         rates, amts = c.get("submitted_rates") or {}, c.get("submitted_amounts") or {}
@@ -106,18 +117,16 @@ def scan_bid_discrepancies(cfg: dict[str, Any]) -> dict[str, list[dict[str, Any]
         for kind, words_map, figs in (("RATE", c.get("submitted_rates_in_words") or {}, rates), ("AMOUNT", c.get("submitted_amounts_in_words") or {}, amts)):
             for mid, entry in words_map.items():
                 text = str(entry.get("text") if isinstance(entry, dict) else entry or "")
-                minor = tuple(str(w) for w in ((entry.get("minor_unit_words") if isinstance(entry, dict) else None) or []))
                 fig = to_decimal(figs.get(mid))
-                wv = amount_in_words(text, cited_dec if cited_dec is not None else places(figs.get(mid)), minor)
+                wv = words_value_of(entry, figs.get(mid))
                 if wv is not None and fig is not None and wv != fig:
                     out["words"].append({"flag": f"WORDS_FIGURES_{kind}_DISCREPANCY", "contractor": name, "item": mid, "words": text,
                                          "words_value": str(wv), "figures": str(fig), "impact": "DECISIVE"})
         if c.get("total_in_words") is not None and c.get("opening_readout_total") is not None:
             entry = c["total_in_words"]
             text = str(entry.get("text") if isinstance(entry, dict) else entry or "")
-            minor = tuple(str(w) for w in ((entry.get("minor_unit_words") if isinstance(entry, dict) else None) or []))
             fig = to_decimal(c.get("opening_readout_total"))
-            wv = amount_in_words(text, cited_dec if cited_dec is not None else places(c.get("opening_readout_total")), minor)
+            wv = words_value_of(entry, c.get("opening_readout_total"))
             if wv is not None and fig is not None and wv != fig:
                 out["words"].append({"flag": "WORDS_FIGURES_TOTAL_DISCREPANCY", "contractor": name, "item": "TENDER_SUM", "words": text,
                                      "words_value": str(wv), "figures": str(fig), "impact": "DECISIVE"})

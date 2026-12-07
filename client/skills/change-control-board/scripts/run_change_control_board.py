@@ -41,6 +41,7 @@ from qs_contract_ledger import (  # noqa: E402
     NOT_APPLIED, FactBook, NeedsEngineer, add_provenance_sheet, ask, begin, check_rule_record, check_source, conflict, dec, gap, get_rule,
     load_config, money_from_facts, reconcile_formulas, rule_or_not_applied, run_engine, source_text, stated, stop_with,
 )
+from qs_rule_facts import ruling_decides  # noqa: E402
 from qs_excel_engine import FILL_ALERT, FILL_NAVY, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx  # noqa: E402
 
 ZERO = Decimal("0")
@@ -160,6 +161,12 @@ def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
                    impact="DECISIVE", required=status in ("APPROVED", "PENDING"))
         f["values"][cid] = v
         has_ruling = isinstance(cr.get("required_authority_ruling"), dict)
+        if has_ruling and v is not None:
+            why = ruling_decides(cr["required_authority_ruling"], {"value": v})
+            if why:  # a ruling for another value (the change was revalued) never decides this one
+                f.setdefault("stale_rulings", []).append({"flag": "RULING_NOT_APPLIED", "item": cid, "reason": why})
+                cr["_stale_required_authority_ruling"] = cr.pop("required_authority_ruling")
+                has_ruling = False
         if bands is not None and v is not None and status != "WITHDRAWN" and not has_ruling:
             bands.required_role(v, cid, None)
     if bands is not None:
@@ -314,7 +321,7 @@ def _band_txt(d: dict[str, Any]) -> str:
 def run(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     fb, facts = read_facts(cfg)
     if fb.missing:
-        stop_with(fb, split_findings(cfg, facts), provisional={
+        stop_with(fb, split_findings(cfg, facts) + facts.get("stale_rulings", []), provisional={
             "status": "PROVISIONAL", "note": "exact values; required authority blank where a band question is open",
             "changes": [{"id": k, "value": None if v is None else str(v)} for k, v in facts["values"].items()]})
     m = facts["money"]

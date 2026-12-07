@@ -198,7 +198,7 @@ def precheck(cfg: dict[str, Any], fb: FactBook) -> list[dict[str, Any]]:
             res = sum_check(str(sv_total[0][0]), [str(x) for x in vals], decimals=decimals, rounded_terms=1)
             if res is not None:
                 diff = Decimal(res["difference"])
-                doubled = [str(v.get("id")) for v, x in zip(agreed, vals) if x == diff]
+                doubled = [str(v.get("id")) for v, x in zip(agreed, vals) if x == abs(diff)]
                 src = summ.get("source") if isinstance(summ, dict) else None
                 f = {"flag": "VARIATION_DOUBLE_COUNTED" if doubled else "VARIATION_SUMMARY_VS_REGISTER", "item": "agreed_variations_summary",
                      "detail": f"summary {res['stated_total']} vs register {res['sum_of_parts']} (difference {diff})"
