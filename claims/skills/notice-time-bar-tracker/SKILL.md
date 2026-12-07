@@ -25,11 +25,12 @@ Every value that changes a number is a Fact: `{"value", "source"}` with a docume
    - `rollover`: `NO_ROLLOVER`, `NEXT_WORKING_DAY` or `PREVIOUS_WORKING_DAY` for a calendar-day deadline that falls on a non-working day (needs a calendar).
    - `calendar` for working days, naming a `calendars` entry whose `weekend_isoweekdays` (Monday = 1) and `holidays` are Facts.
    - Cite the clause's own words in the period Fact's source as `quote`. When the documents state the period more than once (general and particular conditions, an addendum, a form), list every other statement in `period_statements[]` (each `{value, source}`). A period written in words and figures that disagree ("five (10) days") or two statements with different periods stop the run with a `DOCUMENT_CONFLICT` question showing both cited values; only the Engineer's decision (an engineer-sourced `period`) resolves it.
-   - Pass 1 aid: `scripts/track_notice_time_bars.py --scan-text <contract.pdf|.txt> [--clause-pattern <regex>]` lists every period written in words and figures, each disagreement (page, clause, excerpt), and clauses that state several periods.
+   - A quote that states one period in figures different from the Fact's value ("within 30 days" cited for 28) is also a `DOCUMENT_CONFLICT`.
+   - Pass 1 aid: `scripts/track_notice_time_bars.py --scan-text <contract.pdf|.txt> [--clause-pattern <regex>] [--period-unit-pattern <regex>]` lists every period written in words and figures, each disagreement (page, clause, excerpt), clauses that state several periods, every period stated in figures (`period_statements`) and the candidates in `periods_stated_differently`: `RESTATED_SENTENCE` (the same sentence elsewhere with another period) and `CROSS_REFERENCE` (a sentence citing clause C with a period C's own text never states). Each candidate is evidence for your reading, not a verdict.
 2. Record each event's trigger dates as Facts (site diary, instruction, letter), or `NOT_YET_OCCURRED` when the trigger has not happened. Record every event and rule pair in `submissions[]` with its date Fact, or `NOT_SUBMITTED` confirmed by the Engineer. An absent record is never read as "not sent".
 3. Set `as_of_date` as a Fact.
 4. Run `scripts/track_notice_time_bars.py --config-json <notices.json> --out Notice_Register.xlsx`.
-   - Exit 3 always prints a `NEEDS_ENGINEER` envelope, including for an unknown rule, calendar or event, or a date that cannot be read.
+   - Exit 3 always prints a `NEEDS_ENGINEER` envelope, including for an unknown rule, calendar or event, a date that cannot be read, or no contract at all (it asks for the clause list). Every pair whose facts are complete is evaluated anyway and returned as a `PROVISIONAL_RESULT` in `findings_so_far`.
    - Exit 5 means the LibreOffice recalculation of the deadline formulas disagreed with the engine.
 
 ## Reading the Register

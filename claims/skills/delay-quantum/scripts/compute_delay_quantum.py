@@ -16,7 +16,8 @@ engine:
 - reports every method side by side: which one the claim relies on is the Engineer's decision.
 
 Exit codes: 3 = NEEDS_ENGINEER / Zero-Assumption gate (missing or uncited fact, unknown reference,
-division by zero), 4 = no contract supplied, 5 = LibreOffice reconciliation mismatch.
+division by zero, or no contract yet); a pending question carries every method already computable (unrounded where
+only the rounding is pending), 5 = LibreOffice reconciliation mismatch.
 """
 
 from __future__ import annotations
@@ -121,6 +122,7 @@ def evaluate_method(fb: FactBook, m: dict[str, Any]) -> dict[str, Any] | None:
             vals[k] = v
             srcs[k] = spec["source"]
     steps_out = []
+    provisional = False
     complete = len(vals) == len(inputs) and src is not None
     known = set(inputs)
     for i, st in enumerate(m.get("steps") or [], start=1):
@@ -141,9 +143,11 @@ def evaluate_method(fb: FactBook, m: dict[str, Any]) -> dict[str, Any] | None:
                 known.add(a)
         known.add(sname)
         rnd = _rounding(fb, st, f"methods[{name}].steps.{sname}.round")
-        if rnd is None or not complete or any(a not in vals for a in args):
+        if any(a not in vals for a in args):
             complete = False
             continue
+        if rnd is None:  # rounding is PRESENTATION: the step is still computed, unrounded, and marked provisional
+            provisional = True
         nums = [vals[a] for a in args]
         if op == "mul":
             raw = Decimal(1)
@@ -161,17 +165,19 @@ def evaluate_method(fb: FactBook, m: dict[str, Any]) -> dict[str, Any] | None:
                   ar=f"معادلة {name} تقسم على '{args[1]}' وقيمته صفر. هل القيمة المسجلة صحيحة، وأين ورد الرقم الصحيح؟",
                   impact="MATERIAL")
             raw = nums[0] / nums[1]
-        vals[sname] = raw if rnd == "NONE" else rnd.q(raw)
-        steps_out.append({"name": sname, "op": op, "args": args, "round": None if rnd == "NONE" else rnd,
+        vals[sname] = raw if rnd in ("NONE", None) else rnd.q(raw)
+        steps_out.append({"name": sname, "op": op, "args": args, "round": None if rnd in ("NONE", None) else rnd,
+                          "round_pending": rnd is None,
                           "value": vals[sname], "label": str(st.get("label") or sname)})
     _gate(bool(m.get("steps")), f"method '{name}' has no steps.")
     result = _fact(fb, m, "result_step", f"methods[{name}].result_step",
                    f"Which step of the {name} calculation is the amount claimed?",
                    f"أي خطوة في حساب {name} هي المبلغ المطالب به؟", kind="enum",
                    choices=[str(st.get("name")) for st in m.get("steps") or []], impact="DECISIVE")
-    if not complete or result is None:
+    if result is None or result not in vals:
         return None
     return {"method": name, "basis": str(m.get("basis") or ""), "formula_source": src,
+            "provisional": provisional or not complete,
             "inputs": {k: {"value": vals[k], "source": srcs[k], "label": str(v.get("label") or k)}
                        for k, v in inputs.items()},
             "steps": steps_out, "result_step": result, "result": vals[result]}
@@ -254,11 +260,15 @@ def main() -> None:
     ap.add_argument("--config-json")
     ap.add_argument("--out", default="Delay_Quantum.xlsx")
     args = ap.parse_args()
-    if not args.config_json:
-        print("[AGENT_SCHEMA_REQUIRED] Write a QuantumContract (see references/quantum-recipes.md) and pass --config-json.",
-              file=sys.stderr)
-        sys.exit(4)
-    cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig"))
+    cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig")) if args.config_json else {}
+    if not cfg.get("methods"):
+        q = Question("methods", "no quantum method is ever chosen or written by the engine",
+                     "Which quantum method(s) does the contract, the governing law or your instruction prescribe for this "
+                     "claim (e.g. a cited head-office overhead formula, prolongation from site records, measured mile)?",
+                     "ما طريقة (طرق) حساب قيمة المطالبة التي يحددها العقد أو القانون الحاكم أو تعليماتك؟", impact="DECISIVE")
+        emit_needs_engineer(NeedsEngineer([{"field": "methods", "reason": "'methods' is not stated yet",
+                                            "question": q.as_dict()}]), language=cfg.get("language"))
+        return
     fb = FactBook(cfg)
     try:
         currency = fb.get("currency", Question("currency", "the claim is stated in it",
@@ -270,10 +280,19 @@ def main() -> None:
             "كم منزلة عشرية تستخدم عملة العقد للمبالغ؟"), kind="int", minimum=Decimal(0), maximum=Decimal(4), impact="PRESENTATION")
         _gate(bool(cfg.get("methods")), "at least one method is required.")
         evaluated = [evaluate_method(fb, m) for m in cfg["methods"]]
-        fb.require_complete()
+        if fb.missing:
+            # Non-blocking: every method whose inputs are known is computed (unrounded where a rounding is pending)
+            # and returned with the questions; nothing pending is filled.
+            err = NeedsEngineer(fb.missing)
+            err.provisional = [{"method": m["method"], "result": str(m["result"]), "provisional": m["provisional"],  # type: ignore[attr-defined]
+                                "steps": {st["name"]: {"value": str(st["value"]), "rounding_pending": st["round_pending"]}
+                                          for st in m["steps"]}} for m in evaluated if m is not None]
+            raise err
         methods = [m for m in evaluated if m is not None]
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=cfg.get("language"))
+        prov = getattr(err, "provisional", None)
+        emit_needs_engineer(err, language=cfg.get("language"),
+                            findings=[{"flag": "PROVISIONAL_RESULT", "methods": prov}] if prov else [])
         return
     except GateError as exc:
         emit_needs_engineer(_gate_question(exc), language=cfg.get("language"))

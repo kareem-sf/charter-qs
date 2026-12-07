@@ -17,7 +17,8 @@ precedent), OUTSTANDING (days remaining at the as-of date), OVERDUE, or TRIGGER_
 `Notice_Register.xlsx` with live date formulas (WORKDAY.INTL for working days and rollover) reconciled in
 LibreOffice, plus a `Provenance` sheet.
 
-Exit codes: 3 = NEEDS_ENGINEER / Zero-Assumption gate, 4 = no contract, 5 = reconciliation mismatch.
+Exit codes: 3 = NEEDS_ENGINEER / Zero-Assumption gate (also with no contract: the clause list is asked; a pending
+question carries the rows already evaluated as a provisional register), 5 = reconciliation mismatch.
 """
 
 from __future__ import annotations
@@ -73,52 +74,84 @@ def _gate_question(exc: GateError) -> NeedsEngineer:
 # it says two things, both readings are shown as cited options (a DOCUMENT_CONFLICT) and the Engineer decides.
 # Number words are a reading aid only: they never supply a value, they can only reveal a disagreement.
 # ------------------------------------------------------------------------------------------------------------------
-_EN_UNITS = {w: i for i, w in enumerate(
-    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
-    "seventeen eighteen nineteen".split())}
-_EN_TENS = {w: 10 * (i + 2) for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split())}
-_AR_UNITS = {"صفر": 0, "واحد": 1, "واحدة": 1, "أحد": 1, "احد": 1, "إحدى": 1, "اثنان": 2, "اثنين": 2, "اثنا": 2,
-             "اثني": 2, "إثنين": 2, "ثلاثة": 3, "ثلاث": 3, "أربعة": 4, "اربعة": 4, "أربع": 4, "خمسة": 5, "خمس": 5,
-             "ستة": 6, "ست": 6, "سبعة": 7, "سبع": 7, "ثمانية": 8, "ثماني": 8, "ثمان": 8, "تسعة": 9, "تسع": 9,
-             "عشرة": 10, "عشر": 10}
-_AR_TENS = {"عشرون": 20, "عشرين": 20, "ثلاثون": 30, "ثلاثين": 30, "أربعون": 40, "أربعين": 40, "اربعين": 40,
-            "خمسون": 50, "خمسين": 50, "ستون": 60, "ستين": 60, "سبعون": 70, "سبعين": 70, "ثمانون": 80, "ثمانين": 80,
-            "تسعون": 90, "تسعين": 90}
-_AR_HUNDREDS = {"مائة": 100, "مئة": 100, "مائتان": 200, "مائتين": 200, "مئتين": 200}
+# ONE number-word reader: the shared engine's lexicon and tokenisation (qs_excel_engine), the same one the bills use.
+# A written number may run across a line break or a hyphen ("twenty-\nfour", "twenty- four"): tokens are words only,
+# separated by blanks, hyphens or commas, exactly as the bills' reader joins them.
+from qs_excel_engine import _AR_SCALE, _AR_SELF_COUNTED, _AR_UNITS, _EN_FILLER, _EN_SCALE, _EN_SMALL, _ar_norm  # noqa: E402
+
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 _FIGURE_RE = re.compile(r"\(\s*([0-9٠-٩]{1,4})\s*\)")
+_NUM_WORD_RE = re.compile(r"[A-Za-z]+|[\u0600-\u06FF]+")
+
+
+def _word_kind(raw: str) -> tuple[str, int, str] | None:
+    low = raw.lower()
+    if low in _EN_SMALL:
+        return "unit", _EN_SMALL[low], "en"
+    if low in _EN_SCALE:
+        return "scale", _EN_SCALE[low], "en"
+    if low in _EN_FILLER:
+        return "filler", 0, "en"
+    n = _ar_norm(raw)
+    if n in ("و",):
+        return "filler", 0, "ar"
+    base = n[1:] if n.startswith("و") and len(n) > 2 and (n[1:] in _AR_UNITS or n[1:] in _AR_SCALE) else n
+    if base in _AR_UNITS:
+        return "unit", _AR_UNITS[base], "ar"
+    if base in _AR_SCALE:
+        return "scale", _AR_SCALE[base], "ar:self" if base in _AR_SELF_COUNTED else "ar"
+    return None
+
+
+def _value_of(run: list[tuple[str, int, str]]) -> int | None:
+    total = current = 0
+    seen = False
+    for kind, val, lang in run:
+        if kind == "unit":
+            current += val
+            seen = True
+        elif kind == "scale":
+            seen = True
+            if val == 100:
+                current = (current or 1) * 100
+            elif lang == "ar:self":
+                total, current = total + current + val, 0
+            else:
+                total, current = total + (current or 1) * val, 0
+    return total + current if seen else None
 
 
 def words_to_int(tokens: list[str]) -> int | None:
-    """Value of a trailing run of English or Arabic number words ('three hundred and thirty-five', 'ثمانية وعشرين')."""
-    total = cur = 0
-    seen = False
+    """Value of a run of English or Arabic number words ('three hundred and thirty-five', 'ثمانية وعشرين')."""
+    run = []
     for raw in tokens:
-        t = raw.lower().strip(".,;:")
-        if t.startswith("و") and len(t) > 2 and (t[1:] in _AR_UNITS or t[1:] in _AR_TENS or t[1:] in _AR_HUNDREDS):
-            t = t[1:]  # Arabic conjunction "و" + number word
-        if t in ("and", "و", "-"):
-            continue
-        parts = t.split("-") if "-" in t else [t]
-        for q in parts:
-            if q in _EN_UNITS:
-                cur += _EN_UNITS[q]
-            elif q in _EN_TENS:
-                cur += _EN_TENS[q]
-            elif q == "hundred":
-                cur = (cur or 1) * 100
-            elif q == "thousand":
-                total, cur = total + (cur or 1) * 1000, 0
-            elif q in _AR_UNITS:
-                cur += _AR_UNITS[q]
-            elif q in _AR_TENS:
-                cur += _AR_TENS[q]
-            elif q in _AR_HUNDREDS:
-                cur += _AR_HUNDREDS[q]
-            else:
+        for part in _NUM_WORD_RE.findall(raw):
+            k = _word_kind(part)
+            if k is None:
                 return None
-            seen = True
-    return total + cur if seen else None
+            run.append(k)
+    return _value_of(run)
+
+
+def _trailing_number_words(text: str) -> tuple[int, str] | None:
+    """The run of number words that ends right before `text`'s end (only blanks, hyphens and commas between words)."""
+    toks = list(_NUM_WORD_RE.finditer(text))
+    run: list[tuple[str, int, str]] = []
+    first = None
+    for i in range(len(toks) - 1, -1, -1):
+        m = toks[i]
+        gap = text[m.end(): (toks[i + 1].start() if i + 1 < len(toks) else len(text))]
+        if re.search(r"[^\s\-,،]", gap):
+            break
+        k = _word_kind(m.group(0))
+        if k is None:
+            break
+        run.insert(0, k)
+        first = m.start()
+    while run and run[0][0] == "filler":
+        run.pop(0)
+    v = _value_of(run)
+    return (v, " ".join(text[first:].split())) if v is not None and first is not None else None
 
 
 def word_figure_readings(text: str) -> list[dict[str, Any]]:
@@ -126,12 +159,7 @@ def word_figure_readings(text: str) -> list[dict[str, Any]]:
     out = []
     for m in _FIGURE_RE.finditer(text):
         fig = int(m.group(1).translate(_AR_DIGITS))
-        before = re.findall(r"[\w\-]+", text[max(0, m.start() - 80):m.start()])
-        best = None
-        for k in range(1, min(8, len(before)) + 1):  # the longest trailing run of number words
-            v = words_to_int(before[-k:])
-            if v is not None:
-                best = (v, " ".join(before[-k:]))
+        best = _trailing_number_words(text[max(0, m.start() - 120):m.start()])
         if best is not None:
             out.append({"words": best[1], "words_value": best[0], "figure": fig, "agree": best[0] == fig,
                         "excerpt": text[max(0, m.start() - 60):m.end() + 20].replace("\n", " "), "offset": m.start()})
@@ -156,11 +184,115 @@ def _period_statements(r: dict[str, Any]) -> list[dict[str, Any]]:
                 stmts.append({"value": x["figure"], "source": {**src, "locator": f"{src.get('locator')} (in figures: "
                                                                  f"'({x['figure']})')"}})
         elif st.get("value") is not None:
-            stmts.append({"value": st.get("value"), "source": src})
+            # A quote that states its period in figures only: when it states exactly one period and it is not the
+            # value given with it, the quote and the value are two readings of the same statement.
+            in_quote = {x["value"] for x in period_statements_in_text([quote], str(src.get("file") or ""), None)}
+            if len(in_quote) == 1 and str(next(iter(in_quote))) != str(st.get("value")).strip():
+                stmts.append({"value": st.get("value"), "source": {**src, "locator": f"{src.get('locator')} (value given)"}})
+                stmts.append({"value": next(iter(in_quote)), "source": {**src, "locator": f"{src.get('locator')} "
+                                                                         "(figure in the quoted text)"}})
+            else:
+                stmts.append({"value": st.get("value"), "source": src})
     return stmts
 
 
-def scan_notice_periods(pages: list[str], file: str, clause_pattern: str | None) -> dict[str, Any]:
+# Figures-only period statements ("within 28 days", "30 working days", "خلال 28 يوماً"). The unit words are a reading
+# aid (overridable with --period-unit-pattern); they never supply a value, they only locate a statement for the agent.
+DEFAULT_PERIOD_UNITS = (r"(?:calendar\s+|working\s+|business\s+|clear\s+)?(?:days?|weeks?|months?|years?)\b"
+                        r"|(?:يوم(?:اً|ا)?|أيام|ايام|أسابيع|اسابيع|أسبوع|اسبوع|أشهر|اشهر|شهور|شهر)")
+_SENT_SPLIT = re.compile(r"(?<=[.;!?\u061F\u061B])\s+")
+
+
+def _unit_norm(u: str) -> str:
+    u = u.lower()
+    q = next((w for w in ("calendar", "working", "business", "clear") if u.startswith(w)), "")
+    for k, keys in (("day", ("day", "يوم", "أيام", "ايام")), ("week", ("week", "أسبوع", "اسبوع", "أسابيع", "اسابيع")),
+                    ("month", ("month", "شهر", "أشهر", "اشهر", "شهور")), ("year", ("year",))):
+        if any(x in u for x in keys):
+            return f"{q + ' ' if q else ''}{k}"
+    return u
+
+
+def period_statements_in_text(pages: list[str], file: str, clause_pattern: str | None,
+                              unit_pattern: str | None = None) -> list[dict[str, Any]]:
+    """Every period stated in figures (with or without words) as {value, unit, sentence, page, clause, cites[],
+    source}. `clause` is the clause the sentence sits in (the contract's own clause pattern); `cites` are the clause
+    numbers the sentence itself refers to."""
+    unit_re = re.compile(rf"(?<![\w.])\(?\s*([0-9٠-٩]{{1,4}})\s*\)?\s*({unit_pattern or DEFAULT_PERIOD_UNITS})",
+                         re.I)
+    clause_re = re.compile(clause_pattern, re.M) if clause_pattern else None
+    out: list[dict[str, Any]] = []
+    clause = None
+    known_ids: list[str] = []
+    for pno, text in enumerate(pages, start=1):
+        marks = [(m.start(), m.group(0).strip()) for m in clause_re.finditer(text)] if clause_re else []
+        for _, mk in marks:
+            mid = re.search(r"\d+(?:[.\-]\d+)+", mk)
+            if mid and mid.group(0) not in known_ids:
+                known_ids.append(mid.group(0))
+        pos = 0
+        for sent in _SENT_SPLIT.split(text):
+            start = text.find(sent, pos)
+            pos = start + len(sent) if start >= 0 else pos
+            cl = clause
+            for at, mk in marks:
+                if at <= max(start, 0):
+                    cl = mk
+            for at, mk in marks:  # a clause heading inside the sentence span belongs to the heading, not the sentence
+                if start >= 0 and start <= at < start + len(sent):
+                    cl = mk
+                    eol = text.find("\n", at)
+                    sent = text[eol + 1:start + len(sent)] if 0 <= eol < start + len(sent) else sent
+            for m in unit_re.finditer(sent):
+                flat = " ".join(sent.split())
+                cites = sorted({c for c in re.findall(r"(?<![\d.\-])\d+(?:[.\-]\d+)+(?![\d.\-])", sent)
+                                if c in known_ids and not (cl and c in cl)})
+                out.append({"value": int(m.group(1).translate(_AR_DIGITS)), "unit": _unit_norm(m.group(2)),
+                            "sentence": flat[:400], "page": pno, "clause": cl, "cites": cites,
+                            "occurrence": f"{pno}:{start}",
+                            "template": re.sub(r"[0-9٠-٩]+", "#", flat.lower()),
+                            "source": {"type": "document", "file": file,
+                                       "locator": f"Page {pno}" + (f", {cl}" if cl else ""), "quote": flat[:300]}})
+        if marks:
+            clause = marks[-1][1]
+    return out
+
+
+def _restated_periods(stmts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Candidate DOCUMENT_CONFLICTs among figures-only statements (the agent judges each):
+    * RESTATED_SENTENCE: the same sentence (numbers aside) appears twice with different periods;
+    * CROSS_REFERENCE: a sentence that cites clause C states a period in a unit for which clause C's own text never
+      states that value (e.g. '... notice under Sub-Clause 20.1 within 30 days' while 20.1 says 28 days)."""
+    out: list[dict[str, Any]] = []
+    by_tpl: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for st in stmts:  # one sentence may state several periods: compare whole sentences, never periods inside one
+        by_tpl.setdefault(st["template"], {}).setdefault(st["occurrence"], []).append(st)
+    for tpl, occ in by_tpl.items():
+        seqs = {o: tuple((g["value"], g["unit"]) for g in grp) for o, grp in occ.items()}
+        if len(occ) > 1 and len(set(seqs.values())) > 1:
+            grp = [g for gs in occ.values() for g in gs]
+            out.append({"kind": "RESTATED_SENTENCE", "unit": grp[0]["unit"], "values": sorted({g["value"] for g in grp}),
+                        "readings": [list(v) for v in dict.fromkeys(seqs.values())],
+                        "statements": [{"value": g["value"], "source": g["source"]} for g in grp]})
+    own: dict[str, list[dict[str, Any]]] = {}
+    for st in stmts:
+        if st["clause"]:
+            cid = re.search(r"\d+(?:[.\-]\d+)+", st["clause"])
+            if cid:
+                own.setdefault(cid.group(0), []).append(st)
+    for st in stmts:
+        for c in st["cites"]:
+            same_unit = [o for o in own.get(c, []) if o["unit"] == st["unit"]]
+            if same_unit and st["value"] not in {o["value"] for o in same_unit}:
+                out.append({"kind": "CROSS_REFERENCE", "cited_clause": c, "unit": st["unit"],
+                            "values": sorted({st["value"]} | {o["value"] for o in same_unit}),
+                            "statements": [{"value": st["value"], "source": st["source"]}]
+                            + [{"value": o["value"], "source": o["source"]} for o in same_unit]})
+    return out
+
+
+def scan_notice_periods(pages: list[str], file: str, clause_pattern: str | None,
+                        unit_pattern: str | None = None) -> dict[str, Any]:
     """Pass 1 aid: every period written in words and figures, each disagreement, and (with the contract's own
     clause-numbering pattern) every clause that states two different periods. Nothing is chosen."""
     clause_re = re.compile(clause_pattern, re.M) if clause_pattern else None
@@ -184,8 +316,11 @@ def scan_notice_periods(pages: list[str], file: str, clause_pattern: str | None)
         if marks:
             clause = marks[-1][1]
     multi = {cl: sorted(v) for cl, v in by_clause.items() if len(v) > 1}
+    figs = period_statements_in_text(pages, file, clause_pattern, unit_pattern)
     return {"file": file, "word_figure_statements": found, "word_figure_mismatches": mismatches,
             "clauses_stating_several_periods": multi,
+            "period_statements": figs,
+            "periods_stated_differently": _restated_periods(figs),
             "note": "Reading aid only. A mismatch or a clause with several periods is a DOCUMENT_CONFLICT the Engineer "
                     "resolves; cite each statement in the rule's `period_statements`."}
 
@@ -344,13 +479,15 @@ def evaluate(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
                         "an absent record is not proof the notice was not sent",
                         f"Was the clause {rid} submission for event {eid} sent? If so, on what date and under which reference?",
                         f"هل أُرسل إشعار البند {rid} للحدث {eid}؟ إن نعم، في أي تاريخ وبأي مرجع؟", kind="text")
-            if trig is None or f["period"] is None or f["unit"] is None or f["day_count"] is None \
-                    or f["condition_precedent"] is None or f.get("rollover") is None or f.get("calendar") is None:
-                continue
+            if trig is None or sub is None or f["period"] is None or f["unit"] is None or f["day_count"] is None \
+                    or f["condition_precedent"] is None or f.get("rollover") is None or f.get("calendar") is None \
+                    or (f["calendar"] and f["calendar"] not in cals):
+                continue  # pending: this pair waits for its question
             rows.append({"event_id": eid, "event": str(ev.get("description") or ""), "rule": f, "trigger_raw": trig,
                          "sub_raw": sub})
-    fb.require_complete()
-    as_of = _date(as_of_raw, "as_of_date")
+    # Non-blocking: every event / rule pair whose facts are complete is evaluated now; a missing as-of date leaves only
+    # the days remaining of unsubmitted notices pending. The questions carry these rows as a provisional register.
+    as_of = _date(as_of_raw, "as_of_date") if as_of_raw is not None else None
     out_rows = []
     for x in rows:
         f = x["rule"]
@@ -385,11 +522,19 @@ def evaluate(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
             late = (sd - deadline).days
             row.update(submitted=sd, days_late=late, days_remaining=None,
                        status="ON_TIME" if late <= 0 else ("TIME_BARRED" if f["condition_precedent"] else "LATE"))
+        elif as_of is None:
+            row.update(submitted=None, days_late=None, days_remaining=None, status="PENDING_AS_OF_DATE")
         else:
             rem = (deadline - as_of).days
             row.update(submitted=None, days_late=None, days_remaining=rem,
                        status="OUTSTANDING" if rem >= 0 else ("TIME_BARRED" if f["condition_precedent"] else "OVERDUE"))
         out_rows.append(row)
+    if fb.missing:
+        err = NeedsEngineer(fb.missing)
+        err.provisional = {"status": "PROVISIONAL", "as_of_date": None if as_of is None else as_of.isoformat(),  # type: ignore[attr-defined]
+                           "rows": [{k: (v.isoformat() if isinstance(v, date) else v) for k, v in r.items()} for r in out_rows],
+                           "note": "rows whose facts are complete; every other event / rule pair waits for the questions"}
+        raise err
     _gate(bool(out_rows), "no event/rule pairs to evaluate.")
     return {"as_of_date": as_of, "rows": out_rows, "calendars": cals}, fb
 
@@ -480,6 +625,8 @@ def main() -> None:
     ap.add_argument("--scan-text", action="append", help="Pass 1: contract text (.txt or .pdf) to scan for periods "
                     "written in words and figures that disagree, and clauses stating several periods.")
     ap.add_argument("--clause-pattern", help="With --scan-text: the contract's own clause-number regex (from the probe).")
+    ap.add_argument("--period-unit-pattern", help="With --scan-text: regex of the period unit words in the contract's "
+                    "language (default: English and Arabic days / weeks / months / years).")
     args = ap.parse_args()
     if args.scan_text:
         res = []
@@ -491,18 +638,27 @@ def main() -> None:
                     pages = [pg.extract_text() or "" for pg in pdf.pages]
             else:
                 pages = path.read_text(encoding="utf-8-sig", errors="replace").split("\f")
-            res.append(scan_notice_periods(pages, path.name, args.clause_pattern))
+            res.append(scan_notice_periods(pages, path.name, args.clause_pattern, args.period_unit_pattern))
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return
-    if not args.config_json:
-        print("[AGENT_SCHEMA_REQUIRED] Write a NoticeContract from the contract's notice clauses and pass --config-json.",
-              file=sys.stderr)
-        sys.exit(4)
-    cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig"))
+    cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig")) if args.config_json else {}
+    if not cfg.get("rules"):
+        # No notice contract yet: not a bare stop. The first fact is the clause list itself; scan the contract with
+        # --scan-text to find every period (words, figures, restatements) before writing the rules.
+        q = Question("rules", "the register is built clause by clause from the contract's own notice provisions",
+                     "Which notice / time-bar clauses of the contract apply (clause number, period, unit, trigger and "
+                     "whether late notice bars the claim)? Run --scan-text on the conditions first to list them.",
+                     "ما بنود الإخطار ومدد سقوط الحق في العقد (رقم البند، المهلة، الوحدة، الحدث المنشئ، وهل التأخير يسقط "
+                     "الحق)؟ شغّل --scan-text على الشروط أولاً لاستخراجها.", impact="DECISIVE")
+        emit_needs_engineer(NeedsEngineer([{"field": "rules", "reason": "'rules' is not stated yet",
+                                            "question": q.as_dict()}]), language=cfg.get("language"))
+        return
     try:
         res, fb = evaluate(cfg)
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=cfg.get("language"))
+        prov = getattr(err, "provisional", None)
+        emit_needs_engineer(err, language=cfg.get("language"),
+                            findings=[{"flag": "PROVISIONAL_RESULT", "result": prov}] if prov else [])
         return
     except GateError as exc:
         emit_needs_engineer(_gate_question(exc), language=cfg.get("language"))
