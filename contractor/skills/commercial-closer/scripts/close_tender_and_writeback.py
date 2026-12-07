@@ -37,6 +37,7 @@ from qs_excel_engine import (  # noqa: E402
     FONT_HEADER,
     ROUNDING_MODE_CHOICES,
     auto_fit_columns,
+    confirmation_table,
     parse_boq_with_schema,
     recalculate_and_verify_xlsx,
     round_money,
@@ -87,6 +88,45 @@ _IMPACT = {
 
 def _q(field: str, why: str, en: str, ar: str, options: list[dict[str, Any]] | None = None) -> Question:
     return Question(field, why, en, ar, list(options or []), _IMPACT.get(field, "MATERIAL"))
+
+
+class _InfoQuestion(Question):
+    """A question shown with cited lines of the documents FOR INFORMATION only: they are never offered as an answer
+    (the client's own contingency or percentage line is a line the contractor prices, not its risk allowance)."""
+
+    def __init__(self, *a: Any, info: list[dict[str, Any]] | None = None, **kw: Any) -> None:
+        super().__init__(*a, **kw)
+        self.info = list(info or [])
+
+    def as_dict(self) -> dict[str, Any]:
+        d = super().as_dict()
+        if self.info:
+            d["for_information_not_an_option"] = self.info
+        return d
+
+
+def percentage_line_base_items(pct_lines: list[dict[str, Any]], rulings: dict[str, Any] | None = None
+                               ) -> list[dict[str, Any]]:
+    """Every percentage line of the client bill needs its base (what the % applies to) confirmed: the line's own
+    words are cited as the option; the engine never assumes the base. Non-blocking: returned as pending items."""
+    out: list[dict[str, Any]] = []
+    for ln in pct_lines:
+        mid = ln.get("percentage_line")
+        src = ln.get("source")
+        if not mid or not src:
+            continue
+        fld = f"percentage_line_base[{mid}]"
+        ruled = (rulings or {}).get(fld)
+        if isinstance(ruled, dict) and "value" in ruled and _source_problem(ruled.get("source")) is None:
+            continue
+        q = Question(fld, "A percentage line is priced as a % of a base; the wrong base gives the wrong amount.",
+                     f"Bill line {src.get('locator')} ('{ln.get('label')}') is a percentage line. What does its "
+                     "percentage apply to (which items or sums form its base), as the bill states?",
+                     f"البند {src.get('locator')} ('{ln.get('label')}') بند نسبة مئوية. على ماذا تُطبَّق النسبة (ما البنود "
+                     "أو المبالغ التي تشكل أساسها) كما تنص المقايسة؟",
+                     [{"value": ln.get("label"), "label": "as the line itself words it", "source": src}], "DECISIVE")
+        out.append({"field": fld, "reason": f"'{fld}' base is not confirmed", "question": q.as_dict()})
+    return out
 
 
 _PCT_TEXT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
@@ -183,28 +223,36 @@ def _read_facts(cfg: dict[str, Any], pct_lines: list[dict[str, Any]] | None = No
     f: dict[str, Any] = {}
     cf = "cashflow_terms"
     pct_opts = list(pct_lines or [])
-    pct_note = (" The bill has percentage lines: " + "; ".join(
+    pct_note = (" For information, the client's bill has its own percentage lines: " + "; ".join(
         f"{o['label']} ({(o.get('source') or {}).get('locator', o['percentage_line'])})" for o in pct_opts[:6]) + "."
         if pct_opts else "")
 
-    f["risk_pct"] = fb.get("risk_contingency_pct", _q(
-        "risk_contingency_pct", "Risk allowance added to cost.",
-        "What risk / escalation contingency % applies?" + pct_note, "ما نسبة احتياطي المخاطر / التصعيد؟", pct_opts),
-        kind="percent")
-    if f["risk_pct"] is not None and f["risk_pct"] > 0:
-        f["risk_base"] = fb.get("risk_base", _q(
-            "risk_base", "The same % on a different base gives a different sum.",
-            "On which base is the risk contingency calculated?", "على أي أساس تُحسب نسبة احتياطي المخاطر؟",
-            _opts(RISK_BASES)), kind="enum", choices=RISK_BASES)
-    f["ohp_pct"] = fb.get("ohp_markup_pct", _q(
+    info = [{"line": o.get("percentage_line"), "label": o.get("label"), "stated_pct": o.get("stated_pct"),
+             "source": o.get("source"),
+             "note": "the client's own line: you price it (asked as percentage_line_base); not your markup or risk"}
+            for o in pct_opts]
+    # Markup first (the Engineer's commercial decision), then the risk allowance. The bill's percentage / contingency
+    # lines are shown for information only: they are lines of the client's bill, never the contractor's own figure.
+    f["ohp_pct"] = fb.get("ohp_markup_pct", _InfoQuestion(
         "ohp_markup_pct", "Head-office overhead and profit added to cost.",
-        "What head-office overhead and profit % applies?" + pct_note, "ما نسبة المصاريف الإدارية والربح؟", pct_opts),
-        kind="percent")
+        "What head-office overhead and profit % applies?" + pct_note, "ما نسبة المصاريف الإدارية والربح؟",
+        [], _IMPACT["ohp_markup_pct"], info=info), kind="percent")
     if f["ohp_pct"] is not None and f["ohp_pct"] > 0:
         f["ohp_base"] = fb.get("ohp_base", _q(
             "ohp_base", "OH&P on cost with or without financing and risk gives different sums.",
             "On which cost base is OH&P calculated?", "على أي أساس تكلفة تُحسب المصاريف الإدارية والربح؟",
             _opts(OHP_BASES)), kind="enum", choices=OHP_BASES)
+    f["risk_pct"] = fb.get("risk_contingency_pct", _InfoQuestion(
+        "risk_contingency_pct", "The contractor's own risk allowance added to cost.",
+        "What risk / escalation contingency % do you add to your cost (your own allowance; a contingency line in the "
+        "client's bill is a line you price, not this figure)?" + pct_note,
+        "ما نسبة احتياطي المخاطر / التصعيد التي تضيفها إلى تكلفتك (احتياطيك أنت؛ بند الاحتياطي في مقايسة المالك بند تسعّره "
+        "وليس هذه النسبة)؟", [], _IMPACT["risk_contingency_pct"], info=info), kind="percent")
+    if f["risk_pct"] is not None and f["risk_pct"] > 0:
+        f["risk_base"] = fb.get("risk_base", _q(
+            "risk_base", "The same % on a different base gives a different sum.",
+            "On which base is the risk contingency calculated?", "على أي أساس تُحسب نسبة احتياطي المخاطر؟",
+            _opts(RISK_BASES)), kind="enum", choices=RISK_BASES)
 
     items = _table_fact(fb, "dry_cost_items", _q(
         "dry_cost_items",
@@ -546,11 +594,22 @@ def close_commercial_bid(
 ) -> dict[str, Any]:
     cfg = json.loads(config_path.read_text(encoding="utf-8-sig"))
     raw_items = ((cfg.get("dry_cost_items") or {}).get("value") if isinstance(cfg.get("dry_cost_items"), dict) else None)
-    f, fb = _read_facts(cfg, bill_percentage_lines(client_boq_orig, schema_json_path,
-                                                   raw_items if isinstance(raw_items, list) else None))
+    pct_lines = bill_percentage_lines(client_boq_orig, schema_json_path, raw_items if isinstance(raw_items, list) else None)
+    f, fb = _read_facts(cfg, pct_lines)
+    pending = percentage_line_base_items(pct_lines, cfg.get("engineer_rulings") or {})
+    findings = [{"type": "CLIENT_PERCENTAGE_LINES", "lines": [{k: o.get(k) for k in ("percentage_line", "label",
+                 "stated_pct", "source")} for o in pct_lines]}] if pct_lines else []
+    findings.append({"type": "PENDING_CONFIRMATIONS", "confirmation_table": confirmation_table(pending)})
+
+    def _require() -> None:
+        try:
+            fb.require_complete()
+        except NeedsEngineer as err:
+            err.findings = findings  # type: ignore[attr-defined]
+            raise
     if f["items"] and f["spread"] is not None:
         _validate_items(f, fb)
-    fb.require_complete()
+    _require()
 
     amt = lambda v: _rnd(v, f["amt_dec"], f["amt_mode"])  # noqa: E731
     rate_r = lambda v: round_money(v, f["rate_dec"], f["rate_mode"])  # noqa: E731
@@ -573,7 +632,7 @@ def close_commercial_bid(
                     "and dry rates should be closed?",
                     f"جدول التكلفة المباشرة لا يحتوي تكلفة بنود مقاسة (المجموع {measured_dry})؛ ما البنود المقاسة "
                     "وأسعارها المباشرة؟"), "has no measured dry cost to carry the markup", None)
-        fb.require_complete()
+        _require()
     prelims_total = sum((_num(p["quantity"]) * _num(p["unit_rate"]) for p in prelims), Decimal("0"))
     c0 = measured_dry + prelims_total
     risk_base = c0 if f.get("risk_base") == "dry_plus_preliminaries" else measured_dry
@@ -683,7 +742,7 @@ def close_commercial_bid(
                         "dry-cost build-up (cite the rate source) or confirm how each is priced.",
                         "توجد بنود مقاسة في مقايسة المالك بدون سطر تكلفة مباشرة. أضفها إلى جدول التكلفة (مع المصدر) أو "
                         "أكّد طريقة تسعير كل منها."), "misses measured rows of the client bill", None)
-            fb.require_complete()
+            _require()
 
     if db_path and db_path.exists():
         amounts = {str(s["master_boq_id"]): s["selling_amount"] for s in schedule if s.get("selling_amount") is not None}
@@ -699,6 +758,8 @@ def close_commercial_bid(
 
     return {
         "status": "ok",
+        "result_status": "PROVISIONAL" if pending else "COMPLETE",
+        "pending_confirmations": confirmation_table(pending),
         "settlement_workbook": str(settlement_xlsx),
         "measured_dry_cost": str(measured_dry),
         "preliminaries_total": str(prelims_total),
@@ -936,7 +997,7 @@ def main() -> None:
             Path(args.db) if args.db else None,
         )
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=args.language)
+        emit_needs_engineer(err, language=args.language, findings=getattr(err, "findings", None))
     except (ValueError, RuntimeError) as err:
         print(f"[FAIL] {err}", file=sys.stderr)
         sys.exit(2)

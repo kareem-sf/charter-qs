@@ -194,12 +194,19 @@ def test_closer_asks_markup_first_with_the_bills_percentage_lines(tmp_path: Path
     proc = _run(CLOSER, "--config-json", str(cfg), "--out-settlement", str(tmp_path / "s.xlsx"),
                 "--client-boq", str(boq), "--schema-json", str(sc), "--out-priced-boq", str(tmp_path / "p.xlsx"))
     env = json.loads(proc.stdout)
-    assert proc.returncode == 3 and env["ask_now"]["field"] == "risk_contingency_pct"
-    assert env["ask_now"]["impact"] == "DECISIVE"
-    locs = {(o.get("source") or {}).get("locator") for o in env["ask_now"]["options"]}
-    assert {"Bill!R3", "Bill!R4"} <= locs
+    # Round 4: markup is asked first; the client's own percentage / contingency lines are shown for information
+    # only (never an option for the contractor's figure), and each line's base is a pending confirmation.
+    assert proc.returncode == 3 and env["ask_now"]["field"] == "ohp_markup_pct"
+    assert env["ask_now"]["impact"] == "DECISIVE" and env["ask_now"]["options"] == []
+    info = {(o.get("source") or {}).get("locator") for o in env["ask_now"]["for_information_not_an_option"]}
+    assert {"Bill!R3", "Bill!R4"} <= info
+    risk = next(m["question"] for m in env["missing"] if m["field"] == "risk_contingency_pct")
+    assert risk["options"] == [] and risk["for_information_not_an_option"]
+    table = next(f for f in env["findings_so_far"] if f["type"] == "PENDING_CONFIRMATIONS")["confirmation_table"]
+    assert {r["field"] for r in table["rows"]} >= {"percentage_line_base[BOQ-BILL-R0003]", "percentage_line_base[BOQ-BILL-R0004]"}
     order = [m["field"] for m in env["missing"]]
-    assert order.index("ohp_markup_pct") < order.index("duration_months") < order.index("rate_rounding_mode")
+    assert order.index("ohp_markup_pct") < order.index("risk_contingency_pct") < order.index("duration_months") \
+        < order.index("rate_rounding_mode")
     impacts = {m["field"]: m["question"]["impact"] for m in env["missing"]}
     assert impacts["rate_rounding_mode"] == "PRESENTATION" and impacts["dry_cost_items"] == "DECISIVE"
 

@@ -6,7 +6,8 @@
 """CharterQS Graph Conflict, Scanned-Page & Agent FTS5 Probe Hunter (exact comparisons only).
 
 1. Deterministic Graph Anomalies: every BOQ item flagged during schema-bound ingestion (math mismatches, zeroed
-   extensions, hardcoded subtotals, zero / rate-only items).
+   extensions, hardcoded subtotals, zero / rate-only items), grouped as ONE candidate per finding type with every
+   affected line cited (the number of candidates scales with the kinds of problem, not with the bill's length).
 2. Scanned Pages Pending Vision: every `DOCUMENT_PAGE` node in `SCANNED_NEEDS_VISION` mode.
 3. Agent FTS5 Probes (`--probes-json`): queries the Agent writes in the project's language. Each probe states its
    own `match` ("all" | "any") and `prefix` (true | false); nothing is defaulted and nothing falls back silently.
@@ -14,7 +15,8 @@
    when no file name in the manifest contains any of the Agent-declared `expected_file_tokens` (exact,
    case-insensitive substring per file name).
 4. Orphan Scope Items: BOQ items with no SPECIFIES / DRAWN_ON edge (CANDIDATE_LINK edges do not count: they are
-   unconfirmed proposals).
+   unconfirmed proposals), as one grouped candidate, and only when the pack holds a document they could link to;
+   a pack of bills only gives one PACK_HOLDS_NO_SPECIFICATION_OR_DRAWINGS candidate.
 
 Every candidate is a proposal for the Engineer's triage; this script decides nothing.
 """
@@ -65,6 +67,16 @@ def hunt_conflicts(db_path: Path, agent_probes: dict[str, Any] | None = None) ->
     file_names = [str(m["file_path"] or "") for m in db.conn.execute("SELECT file_path FROM file_manifest").fetchall()]
 
     orphans = db.find_orphan_boq_items()
+    by_node_type = {r["node_type"]: r["n"] for r in db.conn.execute(
+        "SELECT node_type, COUNT(*) AS n FROM nodes GROUP BY node_type").fetchall()}
+    bill_files = {r["source_file"] for r in db.conn.execute(
+        "SELECT DISTINCT source_file FROM nodes WHERE node_type='BOQ_ITEM'").fetchall()}
+    non_bill_docs = [f for f in file_names if Path(f).name not in bill_files]
+    # What the pack holds decides how many questions it can raise.
+    pack = {"files": [Path(f).name for f in file_names], "bill_files": sorted(bill_files),
+            "node_types": by_node_type,
+            "linkable_documents": bool(non_bill_docs) and any(by_node_type.get(t) for t in
+                                                             ("DRAWING", "CONTRACT_CLAUSE", "DOCUMENT_PAGE", "SPEC_SECTION"))}
     flagged_boq = [dict(r) for r in db.conn.execute(
         "SELECT * FROM nodes WHERE node_type='BOQ_ITEM' AND status_flag='RFI_CONFLICT' ORDER BY node_id").fetchall()]
     scanned_pages = [dict(r) for r in db.conn.execute(
@@ -111,21 +123,40 @@ def hunt_conflicts(db_path: Path, agent_probes: dict[str, Any] | None = None) ->
         candidates.append({"candidate_type": "SCANNED_PAGE_REQUIRES_VISION", "node_id": sp["node_id"],
                            "title": sp["title"], "source_locator": f"{sp['source_file']} ({sp['source_locator']})",
                            "crop_png": meta.get("crop_png", "")})
+    # BOQ findings: ONE candidate per finding type, listing every line it affects (a bill with 300 rate-only lines is
+    # one RFI topic with 300 cited lines, not 300 RFIs).
+    by_type: dict[str, list[dict[str, Any]]] = {}
     for f in flagged_boq:
         meta = json.loads(f.get("metadata_json") or "{}")
-        candidates.append({"candidate_type": "BOQ_ANOMALY_OR_RATE_ONLY", "master_boq_id": f["node_id"],
-                           "title": f["title"], "source_locator": f"{f['source_file']} ({f['source_locator']})",
-                           "anomalies": meta.get("anomalies", [])})
-    for o in orphans:
-        candidates.append({"candidate_type": "UNLINKED_SPEC_OR_DRAWING_SCOPE", "master_boq_id": o["node_id"],
-                           "title": o["title"], "source_locator": f"{o['source_file']} ({o['source_locator']})",
-                           "note": "No confirmed Spec Section or Drawing link; verify against General Notes / Preambles."})
+        for a in meta.get("anomalies") or ["UNSPECIFIED_ANOMALY"]:
+            kind = str(a).split(":", 1)[0]
+            by_type.setdefault(kind, []).append({"master_boq_id": f["node_id"], "title": f["title"],
+                                                 "source_locator": f"{f['source_file']} ({f['source_locator']})",
+                                                 "evidence": str(a)})
+    for kind, lines in sorted(by_type.items(), key=lambda kv: -len(kv[1])):
+        candidates.append({"candidate_type": "BOQ_FINDING_GROUP", "finding": kind, "lines_count": len(lines),
+                           "lines": lines})
+    # Orphan scope: only meaningful when the pack holds documents a bill line could be linked to. A pack that holds
+    # only bills gives ONE candidate (the specification / drawings are not in the pack), not one per bill line.
+    if orphans:
+        if pack["linkable_documents"]:
+            candidates.append({"candidate_type": "UNLINKED_SPEC_OR_DRAWING_SCOPE", "lines_count": len(orphans),
+                               "lines": [{"master_boq_id": o["node_id"], "title": o["title"],
+                                          "source_locator": f"{o['source_file']} ({o['source_locator']})"} for o in orphans],
+                               "note": "No confirmed Spec Section or Drawing link; verify against General Notes / "
+                                       "Preambles, or confirm links as explicit_edges."})
+        else:
+            candidates.append({"candidate_type": "PACK_HOLDS_NO_SPECIFICATION_OR_DRAWINGS",
+                               "bill_lines_unlinkable": len(orphans), "files_in_pack": pack["files"],
+                               "note": "The documents read are bills only: no bill line can be checked against a "
+                                       "specification or drawing. Ask for the missing documents once, not per line."})
 
     return {
         "status": "ok",
         "self_answer_precedence_context_count": sum(len(p["hits"]) for p in precedence),
         "precedence_excerpts": precedence,
         "probe_report": probe_report,
+        "pack_contents": pack,
         "candidate_discrepancies_count": len(candidates),
         "total_rfi_candidates": len(candidates),
         "excerpt_note": f"Excerpts show the first {EXCERPT_CHARS} characters; body_chars gives the full length.",

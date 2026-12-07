@@ -24,7 +24,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_eitl import NeedsEngineer, emit_needs_engineer  # noqa: E402
-from qs_excel_engine import parse_boq_with_schema, probe_workbook_structure  # noqa: E402
+from qs_excel_engine import confirmation_table, parse_boq_with_schema, probe_workbook_structure  # noqa: E402
 
 
 def main() -> None:
@@ -63,10 +63,14 @@ def main() -> None:
 
     report = parse_boq_with_schema(boq_path, wb_schema, include_hidden_rows=not args.exclude_hidden)
     try:
-        # A number that rests on an undeclared convention (currency token, decimal mark, rounding) is asked first.
+        # Only a number that rests on an undeclared convention (currency token, decimal mark) stops the parse; every
+        # bill finding and every pending confirmation is still reported with it.
         report.require_complete()
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=args.language)
+        findings = [{"type": a.get("type"), "detail": a.get("detail"), **({"rows": a["rows"]} if a.get("rows") else {})}
+                    for a in report.formula_anomalies]
+        findings.append({"type": "PENDING_CONFIRMATIONS", "confirmation_table": confirmation_table(report.pending_confirmations)})
+        emit_needs_engineer(err, language=args.language, findings=findings)
     if report.measured_items_count == 0 and report.provisional_sums_count == 0 and report.rate_only_count == 0:
         print("[FAIL] Zero actionable BOQ rows found with supplied schema.", file=sys.stderr)
         sys.exit(2)

@@ -25,9 +25,10 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from qs_eitl import NeedsEngineer
+from qs_eitl import NeedsEngineer, _ask_order
 from qs_excel_engine import (
     ParsedBOQRow,
+    confirmation_table,
     document_consistency_checks,
     _number_issue_questions,
     _sheet_semantics_facts,
@@ -87,8 +88,11 @@ class PDFBOQParseResult(list):
         number_anomalies: list[dict[str, Any]] | None = None,
         anomalies: list[dict[str, Any]] | None = None,
         text_overlay_findings: list[dict[str, Any]] | None = None,
+        pending_confirmations: list[dict[str, Any]] | None = None,
     ) -> None:
         super().__init__(rows)
+        # Non-blocking items for one consolidated Engineer confirmation (see qs_excel_engine.confirmation_table).
+        self.pending_confirmations: list[dict[str, Any]] = list(pending_confirmations or [])
         # Bill-level findings (stated value vs amount, unit families, duplicates) and text overlays on the bill pages.
         self.anomalies: list[dict[str, Any]] = list(anomalies or [])
         self.text_overlay_findings: list[dict[str, Any]] = list(text_overlay_findings or [])
@@ -107,8 +111,10 @@ class PDFBOQParseResult(list):
         self.no_actionable_rows: bool = not any(
             r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY") for r in rows
         )
+        # A DECISIVE pending item (a value printed over another, hidden scope) leaves the bill provisional for pricing.
         self.pricing_ready: bool = (
             self.unverified_qty_rows_count == 0 and not self.no_actionable_rows and not self.open_questions
+            and not any((m.get("question") or {}).get("impact") == "DECISIVE" for m in self.pending_confirmations)
         )
         self.multiline_split_rows_count: int = multiline_split_rows_count
         self.continuation_merged_count: int = continuation_merged_count
@@ -137,6 +143,9 @@ class PDFBOQParseResult(list):
             "number_anomalies": self.number_anomalies,
             "anomalies": self.anomalies,
             "text_overlay_findings": self.text_overlay_findings,
+            "status": "PROVISIONAL" if self.pending_confirmations else "COMPLETE",
+            "pending_confirmations": self.pending_confirmations,
+            "confirmation_table": confirmation_table(self.pending_confirmations),
             "rows": [asdict(r) for r in self],
         }
 
@@ -394,7 +403,24 @@ def _fill_rects(drawing: dict[str, Any]) -> list[Any]:
             rects.append(it[1].rect)
     if not rects and drawing.get("items") and all(it[0] == "l" for it in drawing["items"]):
         rects.append(drawing["rect"])  # a box drawn as four lines
+    if not rects and drawing.get("items") and any(it[0] == "c" for it in drawing["items"]):
+        rects.append(drawing["rect"])  # a filled curved patch (rounded box, blob): its bounding box
     return rects
+
+
+def _colour_key(c: Any) -> tuple[float, ...] | None:
+    """A colour as printed (gray, RGB or CMYK components) mapped to RGB, rounded to the PDF's own 1/1000 precision."""
+    if c is None:
+        return None
+    if isinstance(c, (int, float)):
+        c = (float(c),)
+    c = tuple(float(x) for x in c)
+    if len(c) == 1:
+        c = (c[0], c[0], c[0])
+    elif len(c) == 4:
+        k = c[3]
+        c = ((1 - c[0]) * (1 - k), (1 - c[1]) * (1 - k), (1 - c[2]) * (1 - k))
+    return tuple(round(x, 3) for x in c[:3])
 
 
 def _chars_of(span: dict[str, Any]) -> list[tuple[str, float, float, tuple[float, float, float, float]]]:
@@ -422,7 +448,12 @@ def detect_text_overlays(pdf_path: Path, pages: list[int] | None = None) -> list
         sees a different value than the one the file still contains (a white-box edit);
       OVERLAPPING_TEXT_DIFFERENT_CONTENT: two glyphs of different text objects each centred inside the other's box
         with different characters (one value typed over another). Re-printing the same glyph (simulated bold) is not
-        reported.
+        reported;
+      TEXT_COVERED_BY_IMAGE: glyphs wholly inside an image painted after them (an image with a transparency mask is
+        not counted); with text printed on the image it is OVERLAY_TEXT_REPLACES_COVERED_TEXT;
+      INVISIBLE_TEXT: text in the exact colour of what is under it (the white page, or the last filled box painted
+        under it), fully transparent text, or text in the invisible render mode with no image under it.
+    A filled curved patch counts by its bounding box.
     Every finding cites the page and both texts; it is never resolved by the engine.
     """
     import pymupdf as fitz
@@ -474,6 +505,74 @@ def detect_text_overlays(pdf_path: Path, pages: list[int] | None = None) -> list
                                    + (f" and '{v_txt}' is printed on top of it" if v_txt else "")
                                    + " (paint order from the page content)."),
                     })
+            # Images painted after text cover it (a pasted white patch, a scanned snippet over a figure).
+            try:
+                log = page.get_bboxlog()
+            except Exception:  # noqa: BLE001
+                log = []
+            masked = []
+            try:
+                masked = [fitz.Rect(i["bbox"]) for i in page.get_image_info() if i.get("has-mask")]
+            except Exception:  # noqa: BLE001
+                masked = []
+            for sq, (kind_, bb_img) in enumerate(log):
+                if kind_ != "fill-image":
+                    continue
+                ib = fitz.Rect(bb_img)
+                if any(abs(m.x0 - ib.x0) < 0.01 and abs(m.y0 - ib.y0) < 0.01 and abs(m.x1 - ib.x1) < 0.01 for m in masked):
+                    continue  # an image with a transparency mask may leave the text readable
+                covered = [(ch, cx, cy) for s_sq, chars in span_chars if s_sq < sq for ch, cx, cy, gb in chars
+                           if _inside(gb[0], gb[1], ib) and _inside(gb[2], gb[3], ib)]
+                if not covered:
+                    continue
+                visible = [(ch, cx, cy) for s_sq, chars in span_chars if s_sq > sq for ch, cx, cy, _ in chars
+                           if _inside(cx, cy, ib)]
+                order = lambda t: (round(t[2], 0), t[1])  # noqa: E731
+                c_txt = "".join(ch for ch, *_ in sorted(covered, key=order))
+                v_txt = "".join(ch for ch, *_ in sorted(visible, key=order))
+                out.append({
+                    "page": pno, "type": "OVERLAY_TEXT_REPLACES_COVERED_TEXT" if v_txt and v_txt != c_txt
+                    else "TEXT_COVERED_BY_IMAGE", "covered_text": c_txt, "visible_text": v_txt,
+                    "box": [round(ib.x0, 2), round(ib.y0, 2), round(ib.x1, 2), round(ib.y1, 2)], "cover": "image",
+                    "detail": (f"Page {pno}: '{c_txt}' is painted over by an image"
+                               + (f" and '{v_txt}' is printed on top of it" if v_txt else "")
+                               + " (paint order from the page content)."),
+                })
+            # Text that cannot be seen: drawn in the colour of what lies under it (white on the white page or on a
+            # white box), fully transparent, or in the invisible render mode outside any image (an OCR layer over a
+            # scan is legitimate and is not reported).
+            fills_before = [(d.get("seqno"), _colour_key(d.get("fill")), _fill_rects(d)) for d in drawings
+                            if d.get("seqno") is not None and d.get("fill") is not None]
+            img_boxes = [fitz.Rect(b) for k_, b in log if k_ == "fill-image"]
+            for sp in spans:
+                chars = _chars_of(sp)
+                if not chars:
+                    continue
+                txt = "".join(ch for ch, *_ in chars)
+                sq = sp.get("seqno", 0)
+                why = None
+                if sp.get("type", 0) == 3:
+                    if not any(_inside(cx, cy, ib) for _ch, cx, cy, _b in chars for ib in img_boxes):
+                        why = "drawn in the invisible text render mode, with no image under it"
+                elif sp.get("opacity") is not None and float(sp.get("opacity")) == 0.0:
+                    why = "drawn fully transparent (opacity 0)"
+                else:
+                    col = _colour_key(sp.get("color"))
+                    _ch0, cx0, cy0, _b0 = chars[0]
+                    under = [(fsq, fc) for fsq, fc, rects in fills_before if fsq < sq
+                             and any(_inside(cx0, cy0, r) for r in rects)]
+                    on_image = any(_inside(cx0, cy0, ib) for ib in img_boxes)
+                    bg = max(under, key=lambda t: t[0])[1] if under else (None if on_image else (1.0, 1.0, 1.0))
+                    if col is not None and bg is not None and col == bg:
+                        why = ("drawn in the same colour as the page under it" if not under
+                               else "drawn in the same colour as the filled box under it")
+                if why:
+                    bb = sp.get("bbox") or (0, 0, 0, 0)
+                    out.append({
+                        "page": pno, "type": "INVISIBLE_TEXT", "covered_text": txt, "visible_text": "",
+                        "box": [round(float(x), 2) for x in bb], "colour": _colour_key(sp.get("color")),
+                        "detail": f"Page {pno}: '{txt[:80]}' is in the file but cannot be seen: {why}.",
+                    })
             # Two different glyphs at the same place (bucketed by position only to keep the search fast).
             bucket: dict[tuple[int, int], list[tuple[int, str, float, float, Any]]] = {}
             for idx, (_sq, chars) in enumerate(span_chars):
@@ -517,7 +616,25 @@ def overlay_conflict_questions(file_name: str, findings: list[dict[str, Any]], r
     rulings = rulings or {}
     out: list[dict[str, Any]] = []
     for n, f in enumerate(findings, start=1):
-        if f["type"] == "TEXT_COVERED_BY_FILLED_BOX":
+        if f["type"] in ("TEXT_COVERED_BY_FILLED_BOX", "TEXT_COVERED_BY_IMAGE"):
+            continue
+        if f["type"] == "INVISIBLE_TEXT":
+            fld = f"pdf_invisible_text[{file_name}:P{f['page']}:{f['covered_text'][:50]}]"
+            ruled = rulings.get(fld)
+            if isinstance(ruled, dict) and "value" in ruled and _source_problem(ruled.get("source")) is None:
+                continue
+            q = Question(
+                fld, "Text that is in the file but cannot be seen may be a hidden figure, a hidden condition or a "
+                     "search trap; it is not part of what the reader sees.",
+                f"{file_name} Page {f['page']} contains text that cannot be seen: '{f['covered_text'][:120]}' "
+                f"({f['detail'].split(': ', 1)[-1]}). Is it part of the issued document?",
+                f"{file_name} الصفحة {f['page']} تحتوي نصاً غير مرئي: '{f['covered_text'][:120]}'. هل هو جزء من الوثيقة الصادرة؟",
+                [{"value": "not_part_of_the_document", "label": "not part of the document (ignore it; raise with the issuer)",
+                  "source": {"type": "document", "file": file_name, "locator": f"Page {f['page']}, invisible text"}},
+                 {"value": "part_of_the_document", "label": "part of the document (read it as issued text)"}],
+                "MATERIAL",
+            )
+            out.append({"field": fld, "reason": f"'{fld}' is invisible text", "question": q.as_dict()})
             continue
         fld = f"pdf_overlay[{file_name}:P{f['page']}:{f['covered_text'][:40]}->{f['visible_text'][:40]}]"
         ruled = rulings.get(fld)
@@ -1688,19 +1805,25 @@ def parse_pdf_boq_with_schema(
     zones = {r.sheet_name for r in rows_out}
     zone_cells = {z: {"pdf": True, "currency_tokens": currency_tokens, "decimal_comma_mode": dec_comma_mode,
                       "ditto_phrases": []} for z in zones}
-    c_anoms, c_questions = document_consistency_checks(pdf_path.name, rows_out, zone_cells, rulings)
+    plaus_ledger: list[dict[str, Any]] = []
+    c_anoms, c_questions = document_consistency_checks(pdf_path.name, rows_out, zone_cells, rulings,
+                                                       plausibility=pdf_schema.get("plausibility_rules"),
+                                                       ledger=plaus_ledger)
     bill_pages = sorted({p for sec in sections
                          for p in range(max(1, int(sec.get("start_page", 1))), int(sec.get("end_page", total_p)) + 1)
                          if p <= total_p})
     overlays = detect_text_overlays(pdf_path, bill_pages) if bill_pages else []
-    open_questions += c_questions + overlay_conflict_questions(pdf_path.name, overlays, rulings)
+    # Overlays (a different value printed over the file's own) and bill-consistency findings do not stop the
+    # extraction: they are pending confirmations, asked together, while every row is still returned.
+    pending = _ask_order(c_questions + overlay_conflict_questions(pdf_path.name, overlays, rulings))
     result = PDFBOQParseResult(
         rows_out,
         open_questions=open_questions,
-        fact_ledger=num_fb.ledger(),
+        fact_ledger=num_fb.ledger() + plaus_ledger,
         number_anomalies=number_anomalies,
         anomalies=c_anoms,
         text_overlay_findings=overlays,
+        pending_confirmations=pending,
         file_name=pdf_path.name,
         unverified_qty_rows=unverified_qty_rows,
         multiline_split_rows_count=multiline_split_rows_count,
