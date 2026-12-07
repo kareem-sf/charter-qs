@@ -80,6 +80,7 @@ def read_xer_tables(path: Path) -> dict[str, list[dict[str, str]]]:
     tables: dict[str, list[dict[str, str]]] = {}
     cur: str | None = None
     fields: list[str] = []
+    dups: dict[str, list[int]] = {}
     raw = Path(path).read_bytes()
     for enc in ("utf-8", "cp1252", "latin-1"):
         try:
@@ -93,8 +94,15 @@ def read_xer_tables(path: Path) -> dict[str, list[dict[str, str]]]:
             tables[cur] = []
         elif line.startswith("%F") and cur:
             fields = line.split("\t")[1:]
+            dups = {f: [i for i, g in enumerate(fields) if g == f] for f in set(fields) if fields.count(f) > 1}
         elif line.startswith("%R") and cur:
-            tables[cur].append(dict(zip(fields, line.split("\t")[1:])))
+            vals = line.split("\t")[1:]
+            row = dict(zip(fields, vals))
+            for f, idx in dups.items():  # a column header written twice: both cells are kept, never one by position
+                stated = [vals[i] if i < len(vals) else "" for i in idx]
+                if len(set(stated)) > 1:
+                    row.setdefault("__dup__", {})[f] = stated  # type: ignore[index]
+            tables[cur].append(row)
     return tables
 
 
@@ -200,6 +208,8 @@ class WorkCalendar:
     exceptions: dict[date, list[tuple[int, int]]] = field(default_factory=dict)
     hours_per_day: float | None = None  # P6 day_hr_cnt; None when the XER does not state it (never assumed)
     problems: list[str] = field(default_factory=list)  # why the blob cannot be read exactly (empty = exact)
+    # dates the exception list states more than once with different working time: {date: [periods, periods, ...]}
+    exception_conflicts: dict[date, list[list[tuple[int, int]]]] = field(default_factory=dict)
 
     @classmethod
     def from_xer(cls, row: dict[str, str]) -> "WorkCalendar":
@@ -221,6 +231,7 @@ class WorkCalendar:
             if not problems and len(seen_days) != 7:
                 problems.append(f"DaysOfWeek() lists weekdays {sorted(seen_days)} instead of all seven")
         m = data.find("Exceptions()")
+        stated: dict[date, list[list[tuple[int, int]]]] = {}
         if m >= 0:
             body_start = data.find("(", m + len("Exceptions()"))
             for head, body in _split_top(data, body_start + 1):
@@ -228,11 +239,13 @@ class WorkCalendar:
                 if dm:
                     d = EXCEL_EPOCH + timedelta(days=int(dm.group(1)))
                     exceptions[d] = _periods(body, problems, f"on exception {d.isoformat()} ")
+                    stated.setdefault(d, []).append(exceptions[d])
                 elif head.strip():
                     problems.append(f"exception node '{head}' has no date")
         hpd = float(row["day_hr_cnt"]) if str(row.get("day_hr_cnt") or "").strip() else None
         cal = cls(str(row.get("clndr_id")), str(row.get("clndr_name") or ""), week, exceptions, hpd)
         cal.problems = problems
+        cal.exception_conflicts = {d: v for d, v in stated.items() if len({tuple(x) for x in v}) > 1}
         return cal
 
     @classmethod
@@ -337,6 +350,27 @@ class WorkCalendar:
         return int(round(total))
 
 
+def fmt_periods(periods: list[tuple[int, int]]) -> str:
+    """'non-working' or 'HH:MM-HH:MM, ...' (the wording an Engineer ruling on an exception date is given in)."""
+    if not periods:
+        return "non-working"
+    return ", ".join(f"{a // 60:02d}:{a % 60:02d}-{b // 60:02d}:{b % 60:02d}" for a, b in periods)
+
+
+def parse_periods(text: str) -> list[tuple[int, int]] | None:
+    t = str(text).strip().lower()
+    if t in ("non-working", "nonworking", "non_working"):
+        return []
+    out = []
+    for part in t.split(","):
+        mm = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*", part)
+        if not mm:
+            return None
+        a, b = int(mm.group(1)) * 60 + int(mm.group(2)), int(mm.group(3)) * 60 + int(mm.group(4))
+        out.append((a, b if b else 24 * 60))
+    return sorted(out)
+
+
 def build_calendars(tables: dict[str, list[dict[str, str]]],
                     field_facts: dict[str, str] | None = None) -> dict[str, WorkCalendar]:
     """Every calendar of the file. A calendar whose blob cannot be read exactly keeps its `problems`; it is refused
@@ -348,6 +382,12 @@ def build_calendars(tables: dict[str, list[dict[str, str]]],
         if field_facts and key in field_facts:
             row = {**row, "clndr_data": field_facts[key]}
         cal = WorkCalendar.from_xer(row)
+        for d in list(cal.exception_conflicts):  # an Engineer ruling on a date the calendar states two ways
+            ruling = (field_facts or {}).get(f"{FIELD_FACT_PREFIX}CALENDAR:{cal.clndr_id}:exception:{d.isoformat()}")
+            per = parse_periods(ruling) if ruling is not None else None
+            if per is not None:
+                cal.exceptions[d] = per
+                del cal.exception_conflicts[d]
         if not cal._has_work() and not cal.problems and row.get("base_clndr_id"):
             continue
         cals[cal.clndr_id] = cal
@@ -359,9 +399,26 @@ def build_calendars(tables: dict[str, list[dict[str, str]]],
     return cals
 
 
-def require_readable(cal: WorkCalendar) -> WorkCalendar:
+def require_readable(cal: WorkCalendar, file: str = "") -> WorkCalendar:
     if cal.problems:
         raise CalendarUnreadable(cal.clndr_id, cal.name, cal.problems)
+    if cal.exception_conflicts:
+        d, stmts = sorted(cal.exception_conflicts.items())[0]
+        readings = list(dict.fromkeys(fmt_periods(x) for x in stmts))
+        raise EngineerDecision(
+            f"[CALENDAR_EXCEPTION_CONFLICT] Calendar {cal.clndr_id} '{cal.name}' states {d.isoformat()} "
+            f"{len(stmts)} times with different working time ({'; '.join(readings)}); "
+            f"{len(cal.exception_conflicts)} such date(s) in this calendar.",
+            field=f"xer_field_values.CALENDAR:{cal.clndr_id}:exception:{d.isoformat()}",
+            en=(f"Calendar {cal.clndr_id} '{cal.name}' lists {d.isoformat()} both as "
+                + " and as ".join(readings) + ". Which is right in the native P6 calendar?"),
+            ar=(f"التقويم {cal.clndr_id} '{cal.name}' يذكر يوم {d.isoformat()} مرة كـ "
+                + " ومرة كـ ".join(readings) + ". أيهما الصحيح في تقويم بريمافيرا الأصلي؟"),
+            options=[{"value": r, "source": {"type": "document", "file": file,
+                                             "locator": f"CALENDAR clndr_id={cal.clndr_id} clndr_data Exceptions "
+                                                        f"{d.isoformat()} (statement {k + 1})"}}
+                     for k, r in enumerate(readings)],
+            impact="DECISIVE")
     if not cal._has_work():
         raise CalendarUnreadable(cal.clndr_id, cal.name, ["it states no working time on any weekday or exception"])
     return cal
@@ -446,6 +503,31 @@ def _apply_field_facts(rows: list[dict[str, str]], table: str, key: str, facts: 
             fact = facts.get(f"{FIELD_FACT_PREFIX}{table}:{r.get(key)}:{f}")
             if fact is not None and not str(r.get(f) or "").strip():
                 r[f] = str(fact)
+
+
+def _resolve_duplicate_fields(file: str, table: str, key: str, rows: list[dict[str, Any]], facts: dict[str, str],
+                              only: tuple[str, ...] | None) -> None:
+    """A field the file states twice with different values is used only after the Engineer's ruling
+    (`xer_field:<TABLE>:<row>:<field>`); otherwise one DOCUMENT_CONFLICT question with every cited value."""
+    for r in rows:
+        for f, vals in list((r.get("__dup__") or {}).items()):
+            if only is not None and f not in only:
+                continue
+            ruling = facts.get(f"{FIELD_FACT_PREFIX}{table}:{r.get(key)}:{f}")
+            if ruling is not None:
+                r[f] = ruling
+                continue
+            raise EngineerDecision(
+                f"[FIELD_STATED_TWICE] {table} {key}={r.get(key)} states '{f}' {len(vals)} times: {vals}.",
+                field=f"xer_field_values.{table}:{r.get(key)}:{f}",
+                en=(f"The programme states {table}.{f} for {r.get(key)} {len(vals)} times with different values "
+                    f"({', '.join(map(str, vals))}). Which value is in the native P6 schedule?"),
+                ar=(f"البرنامج يذكر الحقل {table}.{f} للسجل {r.get(key)} بقيم مختلفة ({', '.join(map(str, vals))}). "
+                    "أي قيمة هي الموجودة في برنامج بريمافيرا الأصلي؟"),
+                options=[{"value": v, "source": {"type": "document", "file": file,
+                                                 "locator": f"{table} {key}={r.get(key)} {f} (statement {k + 1})"}}
+                         for k, v in enumerate(vals)],
+                impact="DECISIVE")
 
 
 def _require_fields(table: str, rows: list[dict[str, str]], fields: tuple[str, ...], key: str) -> None:
@@ -539,8 +621,18 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
     if proj is None:
         raise ScheduleError(f"proj_id {proj_id} is not in the XER.")
     pid = proj.get("proj_id")
-    opts = dict(next((o for o in t.get("SCHEDOPTIONS", []) if o.get("proj_id") == pid), {}))
     field_facts = {k: str(v) for k, v in (option_overrides or {}).items() if k.startswith(FIELD_FACT_PREFIX)}
+    same = [p for p in projects if p.get("proj_id") == pid]
+    if len(same) > 1:  # the same project written twice: every differing field is stated twice
+        merged: dict[str, Any] = dict(same[0])
+        for p in same[1:]:
+            for k, v in p.items():
+                if k != "__dup__" and str(merged.get(k, "")) != str(v):
+                    merged.setdefault("__dup__", {})[k] = [str(x.get(k, "")) for x in same]
+        proj = merged
+    _resolve_duplicate_fields(Path(path).name, "PROJECT", "proj_id", [proj], field_facts,
+                              ("plan_start_date", "last_recalc_date", "plan_end_date", "clndr_id"))
+    opts = dict(next((o for o in t.get("SCHEDOPTIONS", []) if o.get("proj_id") == pid), {}))
     opts.update({k: str(v) for k, v in (option_overrides or {}).items() if not k.startswith(FIELD_FACT_PREFIX)})
     missing = [k for k in SCHED_OPTION_KEYS if not opts.get(k)]
     if missing:
@@ -548,6 +640,7 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
     cals = build_calendars(t, field_facts)
     proj_tasks = [r for r in t.get("TASK", []) if r.get("proj_id") == pid]
     _apply_field_facts(proj_tasks, "TASK", "task_code", field_facts)
+    _resolve_duplicate_fields(Path(path).name, "TASK", "task_code", proj_tasks, field_facts, None)
     _require_fields("TASK", proj_tasks, _REQUIRED_TASK_FIELDS, "task_code")
     acts: dict[str, Activity] = {}
     for r in t.get("TASK", []):
@@ -565,7 +658,7 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
                 ar=(f"النشاط {r.get('task_code')} يستخدم التقويم {r.get('clndr_id')} غير الموجود في الملف. "
                     "أ) تصدير يتضمن التقويم  ب) تأكيد نمط العمل من البرنامج الأصلي  ج) إيقاف التحليل"),
                 options=[{"value": "FRESH_EXPORT"}, {"value": "ENGINEER_CONFIRMED_CLNDR_DATA"}, {"value": "STOP"}])
-        require_readable(cal)
+        require_readable(cal, Path(path).name)
         a = Activity(
             task_id=r["task_id"], code=r.get("task_code", ""), name=r.get("task_name", ""), cal=cal,
             task_type=r["task_type"], status=r["status_code"],
@@ -580,6 +673,7 @@ def load_network(path: Path, proj_id: str | None = None, option_overrides: dict[
     links = []
     proj_preds = [p for p in t.get("TASKPRED", []) if p.get("task_id") in acts and p.get("pred_task_id") in acts]
     _apply_field_facts(proj_preds, "TASKPRED", "task_pred_id", field_facts)
+    _resolve_duplicate_fields(Path(path).name, "TASKPRED", "task_pred_id", proj_preds, field_facts, None)
     _require_fields("TASKPRED", proj_preds, _REQUIRED_PRED_FIELDS, "task_pred_id")
     for p in t.get("TASKPRED", []):
         if p.get("task_id") in acts and p.get("pred_task_id") in acts:

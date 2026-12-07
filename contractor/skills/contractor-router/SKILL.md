@@ -49,5 +49,5 @@ Check `.tender/tender_graph.db` if present in a local workspace, or inspect uplo
 
 ## Gotchas
 
-- A script that exits with code 3 (`status: NEEDS_ENGINEER`) is waiting for one Engineer answer: ask its `ask_now` question, store the answer as an engineer-sourced Fact (see `references/eitl-protocol.md`), and re-run. Never fill the gap with a typical value.
+- A script that exits with code 3 (`status: NEEDS_ENGINEER`) is waiting for one Engineer answer: ask its `ask_now` question, store the answer as an engineer-sourced Fact (see `references/eitl-protocol.md`), and re-run. Never fill the gap with a typical value. Read `findings_so_far` first: the schedule, QTO and claims engines are non-blocking and return every flag they established and a `PROVISIONAL_RESULT` (pending values left blank) with the question; report those findings to the Engineer with the question, and leave PRESENTATION items (rounding, display) for last.
 - Never chain all 5 tendering stages autonomously in a single turn without Engineer checkpoints. Construction tendering decisions carry real commercial liability and require EITL sign-off at each gate.

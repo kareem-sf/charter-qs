@@ -39,11 +39,18 @@ Read `references/qto-reconciliation-rules.md` for the full config contract.
    candidate sets with their totals.
 5. `ifc_files[].length_unit_check`: when the declared length unit contradicts the model's own magnitudes (storey
    heights, extrusion depths, length quantities) the run stops with `UNIT_CHECK_REQUIRED` and the evidence; answer
-   `DECLARED` or the true scale to metres (never applied silently). `ifc_files[].type_occurrence_resolution.<CLASS>.<SET.NAME>`
-   (`OCCURRENCE` | `TYPE`): a quantity whose element value and type value differ is a `DOCUMENT_CONFLICT`, not summed
-   until decided. `mappings[].drawing_check`: when a mapped layer / block has duplicated closed outlines, unclosed
-   outlines, hatches with an open boundary or exploded block copies, the envelope offers each cited reading with its
-   quantity (for example `INSERTS_ONLY` vs `INSERTS_AND_EXPLODED_COPIES`).
+   `DECLARED` or the true scale to metres (never applied silently). The options are only definitional units (SI prefixes
+   of the metre, international inch / foot / yard / mile) or a unit a document states (a length unit defined in the
+   IFC, or `ifc_files[].documented_length_units` you cite); any other scale needs the Engineer as source.
+   `ifc_files[].type_occurrence_resolution.<CLASS>.<SET.NAME>` (`OCCURRENCE` | `TYPE`): a quantity whose element value
+   and type value differ is a `DOCUMENT_CONFLICT`, not summed until decided; the options carry the total under each
+   reading and the probe inventory keeps it (`conflicted_quantities`). `mappings[].drawing_check`: when a mapped layer /
+   block has duplicated closed outlines, unclosed outlines, hatches with an open boundary or crossing loops, or exploded
+   block copies, the envelope offers each cited reading with its quantity (for example `INSERTS_ONLY` vs
+   `INSERTS_AND_EXPLODED_COPIES`). Open outlines are listed with their actual end gap: each distinct gap is a reading
+   (`CLOSE_OUTLINES_WITH_GAP_UP_TO:<gap>`), or cite / confirm `outline_closing_tolerance` (drawing units). A hatch
+   boundary that stores several loops is measured loop by loop; holes follow the hatch style the file states.
+   Pending questions come with a `PROVISIONAL_RESULT` (every line the files already measure) in `findings_so_far`.
 6. Optional `plausibility_envelopes` (`dxf_extent_m`, `ifc_median_length_m`, each `[min, max]` in metres) are Facts
    too. Without them no plausibility judgement is made. With them, a file outside the envelope only gets a unit
    question in the output; its quantities are never changed or blocked.

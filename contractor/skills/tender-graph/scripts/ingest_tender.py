@@ -1157,6 +1157,12 @@ def ingest_path(
     form_mentions = [{**m, "file": f_n, "locator": loc} for f_n, loc, txt in doc_texts
                      for m in find_contract_form_mentions(txt)]
     xa, xq = contract_form_conflicts(form_mentions, rulings)
+    # The Agent's own reading of the form each document names (edition and book included, e.g. NEC3 vs NEC4 ECC) is
+    # recorded as cited readings; the engine only checks they all agree. Any two readings that differ (case and
+    # spacing aside) are one DOCUMENT_CONFLICT whose options are the cited readings.
+    ra, rq = _contract_form_reading_conflicts(contract.get("contract_form_readings") or [], rulings,
+                                              already_asked=bool(xq))
+    xa, xq = xa + ra, xq + rq
     pa, pq = fact_probe_conflicts(contract.get("fact_probes") or [], doc_texts, rulings)
     manual_action_flags.extend(_anomaly_flags("(tender documents)", xa + pa))
     eitl_questions.extend(xq + pq)
@@ -1313,6 +1319,38 @@ def _apply_cross_document_intelligence(
     if new_edges:
         db.upsert_edges(new_edges)
     return linker_report
+
+
+def _contract_form_reading_conflicts(readings: list[dict[str, Any]], rulings: dict[str, Any], *,
+                                     already_asked: bool) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """`contract_form_readings`: [{"value": "NEC4 ECC Option A", "source": {document citation}}, ...] as the Agent read
+    each document. Readings that differ are a DOCUMENT_CONFLICT on `conditions_of_contract` (never picked)."""
+    from qs_eitl import Question
+
+    good = [r for r in readings if isinstance(r, dict) and r.get("value") and isinstance(r.get("source"), dict)
+            and r["source"].get("type") == "document" and r["source"].get("file") and r["source"].get("locator")]
+    norm = {" ".join(str(r["value"]).split()).casefold() for r in good}
+    if len(norm) < 2:
+        return [], []
+    anomalies = [{"type": "CONTRACT_FORM_CONFLICT", "detail": "The Agent's cited readings of the conditions of contract "
+                  "differ: " + "; ".join(f"{r['value']} ({r['source']['file']} {r['source']['locator']})" for r in good),
+                  "mentions": [{"value": r["value"], "file": r["source"]["file"], "locator": r["source"]["locator"]}
+                               for r in good]}]
+    if "conditions_of_contract" in (rulings or {}) or already_asked:
+        return anomalies, []
+    distinct: list[dict[str, Any]] = []
+    for r in good:
+        if not any(" ".join(str(d["value"]).split()).casefold() == " ".join(str(r["value"]).split()).casefold()
+                   for d in distinct):
+            distinct.append(r)
+    q = Question("conditions_of_contract", "The conditions of contract decide payment, time-bar and risk terms.",
+                 "The documents name different conditions of contract ("
+                 + ", ".join(f"{d['value']} in {d['source']['file']} {d['source']['locator']}" for d in distinct)
+                 + "). Which one governs this tender?",
+                 "تذكر الوثائق شروط تعاقد مختلفة (" + "، ".join(f"{d['value']} في {d['source']['file']}" for d in distinct)
+                 + "). أيها يحكم هذا العطاء؟", [{"value": d["value"], "source": d["source"]} for d in distinct], "DECISIVE")
+    return anomalies, [{"field": "conditions_of_contract", "reason": "'conditions_of_contract' is read differently in "
+                        "the documents", "question": q.as_dict()}]
 
 
 def main() -> None:

@@ -343,12 +343,69 @@ def _xer_calendar_conflicts(cal: dict[str, str], file: str) -> list[dict[str, An
     return out
 
 
+def _xer_exception_days(clndr_data: str) -> dict[str, list[tuple[int, int]]]:
+    """Every dated exception node of a ``clndr_data`` blob as {serial: [ (start_min, end_min), ... ] per statement}.
+
+    The same date may be written more than once; each statement is kept (as a list of period tuples) so a date the
+    file states both as working and as non-working is visible. Key: the P6 day serial (days since 1899-12-30)."""
+    out: dict[str, list[tuple[int, int]]] = {}
+    for m in re.finditer(r"\(d\|(\d+)\)", clndr_data or ""):
+        i = m.end()
+        if i >= len(clndr_data) or clndr_data[i] != "(":
+            continue
+        depth, j = 0, i
+        while j < len(clndr_data):
+            depth += clndr_data[j] == "("
+            depth -= clndr_data[j] == ")"
+            if depth == 0:
+                break
+            j += 1
+        body = clndr_data[i:j + 1]
+        periods = []
+        for sm in _CLNDR_SHIFT_RE.finditer(body):
+            t1 = int(sm.group(2)) * 60 + int(sm.group(3))
+            t2 = int(sm.group(5)) * 60 + int(sm.group(6))
+            a, b = (t1, t2) if sm.group(1) == "s" else (t2, t1)
+            periods.append((a, b if b > 0 else 24 * 60))
+        out.setdefault(m.group(1), []).append(tuple(sorted(periods)))  # type: ignore[arg-type]
+    return out
+
+
+def _serial_iso(serial: str) -> str:
+    return (date(1899, 12, 30) + timedelta(days=int(serial))).isoformat()
+
+
+def _fmt_periods(periods: tuple[tuple[int, int], ...]) -> str:
+    if not periods:
+        return "non-working"
+    return ", ".join(f"{a // 60:02d}:{a % 60:02d}-{b // 60:02d}:{b % 60:02d}" for a, b in periods)
+
+
+def _xer_exception_conflicts(cal: dict[str, str], file: str) -> list[dict[str, Any]]:
+    """A date the calendar's exception list states twice with different working time (e.g. once as a holiday and
+    once as a working day). Both cited statements are kept; the engine never picks one."""
+    cid = cal.get("clndr_id", "")
+    out = []
+    for serial, stmts in sorted(_xer_exception_days(cal.get("clndr_data", "")).items()):
+        if len(set(stmts)) > 1:
+            out.append({"kind": "EXCEPTION_DATE_CONTRADICTION", "calendar": cid, "date": _serial_iso(serial),
+                        "statements": [{"value": _fmt_periods(st), "source": {
+                            "type": "document", "file": file,
+                            "locator": f"CALENDAR clndr_id={cid} clndr_data Exceptions d|{serial} (statement {k + 1})"}}
+                            for k, st in enumerate(stmts)],
+                        "working_and_non_working": any(not st for st in stmts) and any(st for st in stmts)})
+    return out
+
+
 def _read_xer_tables(raw_text: str) -> tuple[dict[str, list[dict[str, str]]], set[str], bool, list[str]]:
     """Stream XER ``%T/%F/%R`` records.
 
     Returns (kept tables, task_ids having resource assignments, TASKRSRC present, integrity warnings). A P6 export
     always ends with ``%E``; a missing end marker or a short final record means the file was truncated (e.g. an
     interrupted download / e-mail size limit), so every later metric is unreliable.
+
+    A column header listed twice in one ``%F`` line is never resolved by position: a row whose two cells differ
+    carries ``__dup__`` = {field: [every stated value]} and the caller reports it as a document conflict.
     """
     tables: dict[str, list[dict[str, str]]] = {}
     integrity: list[str] = []
@@ -359,6 +416,7 @@ def _read_xer_tables(raw_text: str) -> tuple[dict[str, list[dict[str, str]]], se
     has_taskrsrc = False
     cur_table = ""
     cur_fields: list[str] = []
+    dup_idx: dict[str, list[int]] = {}
     keep = False
     rsrc_tid_idx = -1
     for raw_line in raw_text.splitlines():
@@ -384,14 +442,19 @@ def _read_xer_tables(raw_text: str) -> tuple[dict[str, list[dict[str, str]]], se
             cur_fields = [f.strip().lower() for f in raw_line.split("\t")[1:]]
             if cur_table == "TASKRSRC" and "task_id" in cur_fields:
                 rsrc_tid_idx = cur_fields.index("task_id")
+            dup_idx = {f: [i for i, g in enumerate(cur_fields) if g == f] for f in set(cur_fields)
+                       if cur_fields.count(f) > 1}
         elif tag == "%R" and cur_fields:
             short_last = raw_line.count("\t") < len(cur_fields)
             if keep:
                 vals = raw_line.split("\t")[1:]
                 n_vals = len(vals)
-                tables[cur_table].append(
-                    {cur_fields[i]: (vals[i].strip() if i < n_vals else "") for i in range(len(cur_fields))}
-                )
+                row = {cur_fields[i]: (vals[i].strip() if i < n_vals else "") for i in range(len(cur_fields))}
+                for f, idxs in dup_idx.items():
+                    stated = [vals[i].strip() if i < n_vals else "" for i in idxs]
+                    if len(set(stated)) > 1:
+                        row.setdefault("__dup__", {})[f] = stated  # type: ignore[index]
+                tables[cur_table].append(row)
             elif rsrc_tid_idx >= 0:
                 vals = raw_line.split("\t")[1:]
                 if rsrc_tid_idx < len(vals) and vals[rsrc_tid_idx].strip():
@@ -504,12 +567,34 @@ def _measure_schedule(
         if not p or not s:
             continue
         ptype = str(r.get("pred_type", "")).upper()
+        base = {"pred": p["activity_code"], "succ": s["activity_code"], "type": ptype, "lag_hours": r.get("lag_hr_cnt")}
         if ptype.endswith("FS") and s.get("actual_start") and not p["is_complete"]:
-            oos.append({"pred": p["activity_code"], "succ": s["activity_code"], "type": ptype})
+            oos.append({**base, "kind": "SUCCESSOR_STARTED_PREDECESSOR_NOT_COMPLETE",
+                        "succ_actual_start": s["actual_start"], "pred_actual_finish": p.get("actual_finish") or ""})
         elif ptype.endswith("SS") and s.get("actual_start") and not p.get("actual_start"):
-            oos.append({"pred": p["activity_code"], "succ": s["activity_code"], "type": ptype})
+            oos.append({**base, "kind": "SUCCESSOR_STARTED_PREDECESSOR_NOT_STARTED",
+                        "succ_actual_start": s["actual_start"], "pred_actual_start": ""})
         elif ptype.endswith("FF") and s["is_complete"] and not p["is_complete"]:
-            oos.append({"pred": p["activity_code"], "succ": s["activity_code"], "type": ptype})
+            oos.append({**base, "kind": "SUCCESSOR_FINISHED_PREDECESSOR_NOT_COMPLETE",
+                        "succ_actual_finish": s.get("actual_finish") or "", "pred_actual_finish": ""})
+        else:
+            # Historic out-of-sequence progress: both actual dates are recorded and the successor's precedes what the
+            # relationship allows, even though the predecessor has since finished. A zero or positive lag only pushes
+            # the successor later, so the comparison is a necessary condition; a lead (negative lag) or a percentage
+            # lag is not judged here.
+            lag = _lag_sign(r)
+            if lag is not None and lag >= 0 and not r.get("lag_percent"):
+                pa_s, pa_f = p.get("actual_start") or "", p.get("actual_finish") or ""
+                sa_s, sa_f = s.get("actual_start") or "", s.get("actual_finish") or ""
+                if ptype.endswith("FS") and sa_s and pa_f and sa_s < pa_f:
+                    oos.append({**base, "kind": "SUCCESSOR_STARTED_BEFORE_PREDECESSOR_FINISHED",
+                                "succ_actual_start": sa_s, "pred_actual_finish": pa_f})
+                elif ptype.endswith("SS") and sa_s and pa_s and sa_s < pa_s:
+                    oos.append({**base, "kind": "SUCCESSOR_STARTED_BEFORE_PREDECESSOR_STARTED",
+                                "succ_actual_start": sa_s, "pred_actual_start": pa_s})
+                elif ptype.endswith("FF") and sa_f and pa_f and sa_f < pa_f:
+                    oos.append({**base, "kind": "SUCCESSOR_FINISHED_BEFORE_PREDECESSOR_FINISHED",
+                                "succ_actual_finish": sa_f, "pred_actual_finish": pa_f})
         # A zero OR positive lag can only push the successor later, so these necessary conditions hold for both;
         # a negative (lead) or percentage lag, or a lag the file leaves blank, is not checked here.
         if s.get("actual_start") or r.get("lag_percent") or _lag_sign(r) is None or _lag_sign(r) < 0:
@@ -545,6 +630,7 @@ def _measure_schedule(
         a for a in pool
         if not a["is_milestone_by_type"] and a["orig_duration_hours"] is not None and Decimal(a["orig_duration_hours"]) == 0
     ]
+    progress = _progress_integrity(work, data_date)
     metrics = {
         "population": "incomplete non-summary non-LOE activities",
         "evaluated_activities": len(pool),
@@ -572,6 +658,9 @@ def _measure_schedule(
         "broken_links_count": len(broken_links),
         "stored_dates_contradict_logic_count": len(logic_date_violations),
         "summary_task_links_count": len(summary_links),
+        "actuals_after_data_date_count": len(progress["actuals_after_data_date"]) if data_date else None,
+        "remaining_equals_original_on_started_count": len(progress["remaining_equals_original_on_started"]),
+        "progress_contradictions_count": len(progress["progress_contradictions"]),
         "assessment": "NOT_ASSESSED: thresholds and definitions come from the standard the Engineer confirms "
                       "(assess_schedule_quality / tender-brief audit_schedule_health.py).",
     }
@@ -587,6 +676,7 @@ def _measure_schedule(
         "out_of_sequence_links": oos,
         "stored_dates_contradict_logic": logic_date_violations,
         "summary_task_links": summary_links,
+        **progress,
         "negative_lag_links": [
             {"pred": r.get("pred_task_id"), "succ": r.get("task_id"), "type": r.get("pred_type"),
              "lag_hours": r.get("lag_hr_cnt"), "lag_percent": r.get("lag_percent")}
@@ -594,6 +684,76 @@ def _measure_schedule(
         ],
     }
     return metrics, lists
+
+
+def _progress_integrity(work: list[dict[str, Any]], data_date: str) -> dict[str, list[dict[str, Any]]]:
+    """Threshold-free progress contradictions the file states against itself (each is definitional, not a judgement):
+
+    * an actual date after the data date (an actual cannot be in the future of the status date);
+    * started, not complete, with remaining duration equal to the original duration (progress was recorded but the
+      remaining work was never updated);
+    * status / percent complete / remaining duration / actual dates that cannot all be true: complete with remaining
+      work, not started with an actual date or reduced remaining, 100 % with remaining work, a percent complete on
+      work that has no actual start, and (MS Project, whose percent complete is the duration percent by definition)
+      Duration - RemainingDuration != ActualDuration, or a percent that no whole-number rounding of
+      (Duration - RemainingDuration) / Duration can give.
+    """
+    after_dd: list[dict[str, Any]] = []
+    rem_eq_orig: list[dict[str, Any]] = []
+    contra: list[dict[str, Any]] = []
+    for a in work:
+        code = a["activity_code"]
+        if data_date:
+            for k in ("actual_start", "actual_finish"):
+                if a.get(k) and a[k] > data_date:
+                    after_dd.append({"activity": code, "field": k, "value": a[k], "data_date": data_date})
+        orig, rem = _dec(a.get("orig_duration_hours")), _dec(a.get("rem_duration_hours"))
+        pct = _dec(a.get("pct_complete"))
+        started, done = bool(a.get("actual_start")), bool(a["is_complete"])
+        if started and not done and orig is not None and rem is not None and orig > 0 and rem == orig:
+            rem_eq_orig.append({"activity": code, "actual_start": a["actual_start"], "original_hours": _s(orig),
+                                "remaining_hours": _s(rem), "percent_complete": a.get("pct_complete")})
+        reasons: list[str] = []
+        if done and rem is not None and rem > 0 and not a["is_milestone_by_type"]:
+            reasons.append(f"complete but {_s(rem)} h remaining")
+        if not started and not done:
+            if a.get("actual_finish"):
+                reasons.append(f"actual finish {a['actual_finish']} without an actual start")
+            if orig is not None and rem is not None and rem < orig:
+                reasons.append(f"not started but remaining {_s(rem)} h < original {_s(orig)} h")
+            if pct is not None and pct > 0:
+                reasons.append(f"not started but {_s(pct)} % complete")
+        if pct is not None and pct >= 100 and not done:
+            reasons.append(f"{_s(pct)} % complete but not complete" + (f" ({_s(rem)} h remaining)" if rem else ""))
+        if pct is not None and pct == 0 and done and a.get("pct_basis") == "DURATION":
+            reasons.append("complete but 0 % complete")  # a duration percent is 100 by definition once complete
+        if a.get("pct_basis") == "DURATION" and orig is not None and rem is not None and orig > 0 and pct is not None:
+            dur_pct = (orig - rem) / orig * 100
+            if abs(dur_pct - pct) >= 1:
+                reasons.append(f"percent complete {_s(pct)} % but (duration - remaining) / duration = "
+                               f"{_s(dur_pct.quantize(Decimal('0.01')))} %")
+        act_h = _dec(a.get("actual_duration_hours"))
+        if act_h is not None and orig is not None and rem is not None and orig - rem != act_h:
+            reasons.append(f"duration {_s(orig)} h - remaining {_s(rem)} h != actual duration {_s(act_h)} h")
+        if reasons:
+            contra.append({"activity": code, "status": a.get("status"), "percent_complete": a.get("pct_complete"),
+                           "percent_basis": a.get("pct_basis"), "original_hours": _s(orig), "remaining_hours": _s(rem),
+                           "actual_start": a.get("actual_start") or "", "actual_finish": a.get("actual_finish") or "",
+                           "reasons": reasons})
+    return {"actuals_after_data_date": after_dd, "remaining_equals_original_on_started": rem_eq_orig,
+            "progress_contradictions": contra}
+
+
+def _date_statement_findings(metrics: dict[str, Any], start_stmts: list[dict[str, Any]],
+                             dup_fields: list[dict[str, Any]], exception_conflicts: list[dict[str, Any]]) -> None:
+    """Record in the metrics every place the file states one date twice: the project start (each cited statement),
+    a duplicated field with different values, and a calendar date that is both working and non-working."""
+    starts = {st["value"] for st in start_stmts if st["value"]}
+    metrics["project_start_statements"] = start_stmts
+    metrics["project_start_conflict"] = len(starts) > 1
+    metrics["duplicate_field_conflicts"] = dup_fields
+    metrics["calendar_exception_conflicts"] = exception_conflicts
+    metrics["calendar_exception_conflicts_count"] = len(exception_conflicts)
 
 
 def _flag_data_date_before_start(metrics: dict[str, Any], data_date: str, start: str,
@@ -613,11 +773,22 @@ def status_is_open(a: dict[str, Any]) -> bool:
     return bool(a["status"]) and not a["is_complete"] and not a["is_loe_or_summary"]
 
 
-def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any]:
+def parse_xer_file(xer_path: Path, encoding: str | None = None,
+                   field_rulings: dict[str, str] | None = None) -> dict[str, Any]:
     """Parse a Primavera P6 `.xer` file into WBS, activities, logic links and threshold-free schedule metrics."""
     raw_text, source_encoding = _decode_xer(xer_path.read_bytes(), encoding)
     tables, rsrc_task_ids, has_taskrsrc, integrity_warnings = _read_xer_tables(raw_text)
     del raw_text
+    # An Engineer ruling on a field the file states twice ("TABLE|key=value|field" -> value) replaces both readings.
+    _keys = {"PROJECT": "proj_id", "CALENDAR": "clndr_id", "TASK": "task_code", "TASKPRED": "task_pred_id",
+             "SCHEDOPTIONS": "proj_id"}
+    for tname, key in _keys.items():
+        for row in tables.get(tname, []):
+            for fld in list((row.get("__dup__") or {})):
+                rk = f"{tname}|{key}={row.get(key, '')}|{fld}"
+                if field_rulings and rk in field_rulings:
+                    row[fld] = str(field_rulings[rk])
+                    row["__dup__"].pop(fld)  # type: ignore[union-attr]
 
     projects = tables.get("PROJECT", [])
     calendars = tables.get("CALENDAR", [])
@@ -629,6 +800,7 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
 
     hours_per_day_by_cal: dict[str, Decimal | None] = {}
     calendar_summary: list[dict[str, Any]] = []
+    exception_conflicts: list[dict[str, Any]] = []
     for cal in calendars:
         cid = cal.get("clndr_id", "")
         if not cid:
@@ -638,6 +810,7 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
         if any(c["kind"] == "DAY_LENGTH" for c in conflicts):
             hpd, src = None, "DOCUMENT_CONFLICT: day_hr_cnt contradicts the clndr_data work pattern"
         hours_per_day_by_cal[cid] = hpd
+        exception_conflicts += _xer_exception_conflicts(cal, xer_path.name)
         calendar_summary.append({
             "clndr_id": cid, "name": cal.get("clndr_name", ""), "hours_per_day": _s(hpd), "source": src,
             "working_day_hours": per_day, "locator": f"{xer_path.name} - CALENDAR clndr_id={cid}",
@@ -782,6 +955,10 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
             # P6 forecast = remaining dates (restart / reend). Early dates are a different field, never substituted.
             "forecast_start": _dt(t.get("restart_date") or ""),
             "forecast_finish": _dt(t.get("reend_date") or ""),
+            # P6 stores a percent only for physical % complete; duration % is derived by P6, never stored here.
+            "pct_complete": (t.get("phys_complete_pct") or None)
+            if (t.get("complete_pct_type") or "").strip() == "CP_Phys" else None,
+            "pct_basis": "PHYSICAL" if (t.get("complete_pct_type") or "").strip() == "CP_Phys" else None,
             "predecessors_count": pred_cnt.get(tid, 0),
             "successors_count": succ_cnt.get(tid, 0),
         })
@@ -820,6 +997,35 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
     _flag_data_date_before_start(metrics, data_date, _dt(proj0.get("plan_start_date") or ""),
                                  {"type": "document", "file": xer_path.name, "locator": "PROJECT last_recalc_date"},
                                  {"type": "document", "file": xer_path.name, "locator": "PROJECT plan_start_date"})
+    # A field the file states twice with different values (a duplicated column, or the same project written twice):
+    # each value is cited; the engine never keeps one by position.
+    dup_fields: list[dict[str, Any]] = []
+    for tname in ("PROJECT", "CALENDAR", "TASK", "TASKPRED", "SCHEDOPTIONS"):
+        key = {"PROJECT": "proj_id", "CALENDAR": "clndr_id", "TASK": "task_code", "TASKPRED": "task_pred_id",
+               "SCHEDOPTIONS": "proj_id"}[tname]
+        for row in tables.get(tname, []):
+            for fld, vals in (row.get("__dup__") or {}).items():
+                dup_fields.append({"table": tname, "row": f"{key}={row.get(key, '')}", "field": fld,
+                                   "statements": [{"value": v, "source": {
+                                       "type": "document", "file": xer_path.name,
+                                       "locator": f"{tname} {key}={row.get(key, '')} {fld} (column {k + 1} of "
+                                                  f"{len(vals)} with this name)"}} for k, v in enumerate(vals)]})
+    start_stmts = [{"value": _dt(v), "source": {"type": "document", "file": xer_path.name,
+                                                "locator": f"PROJECT proj_id={pr.get('proj_id', '')} plan_start_date"
+                                                + (f" (column {k + 1})" if len(vals) > 1 else "")}}
+                   for pr in projects if pr.get("proj_id") == proj0.get("proj_id")
+                   for vals in [(pr.get("__dup__") or {}).get("plan_start_date") or [pr.get("plan_start_date") or ""]]
+                   for k, v in enumerate(vals) if (v or "").strip()]
+    same_id = [pr for pr in projects if pr.get("proj_id") == proj0.get("proj_id")]
+    if len(same_id) > 1:
+        dd_stmts = {(_dt(pr.get("last_recalc_date") or "")) for pr in same_id}
+        if len(dd_stmts) > 1:
+            dup_fields.append({"table": "PROJECT", "row": f"proj_id={proj0.get('proj_id')}", "field": "last_recalc_date",
+                               "statements": [{"value": _dt(pr.get("last_recalc_date") or ""), "source": {
+                                   "type": "document", "file": xer_path.name,
+                                   "locator": f"PROJECT row {k + 1} of {len(same_id)} with proj_id={pr.get('proj_id')}"
+                                              " last_recalc_date"}} for k, pr in enumerate(same_id)]})
+    _date_statement_findings(metrics, start_stmts, dup_fields, exception_conflicts)
     if crit_thr_hr is None and not longest_path:
         metrics["critical_definition"] = "not stated in the file (PROJECT.critical_drtn_hr_cnt absent): no activity flagged"
     else:
@@ -839,6 +1045,7 @@ def parse_xer_file(xer_path: Path, encoding: str | None = None) -> dict[str, Any
     return {
         "format": "PRIMAVERA_XER",
         "file_name": xer_path.name,
+        "source_path": str(xer_path),
         "source_encoding": source_encoding,
         "integrity_warnings": integrity_warnings,
         "project_code": proj_code,
@@ -916,6 +1123,53 @@ def _msp_calendars(root: ET.Element, ns: str) -> dict[str, dict[str, Any]]:
             for k, v in cur["days"].items():
                 days.setdefault(k, v)
         out[uid] = {**c, "days": days}
+    return out
+
+
+def _msp_exception_conflicts(root: ET.Element, ns: str, file: str) -> list[dict[str, Any]]:
+    """Dates a calendar's exceptions state more than once with different working time (one working, one not, or two
+    different hours). Both MSPDI forms are read: WeekDay DayType 0 with a TimePeriod, and <Exceptions> entries that
+    cover every day of their period (no recurrence other than daily-every-day). Each statement is cited."""
+    out: list[dict[str, Any]] = []
+    cals_el = root.find(f"{ns}Calendars")
+    for c in (cals_el.findall(f"{ns}Calendar") if cals_el is not None else []):
+        uid = (c.findtext(f"{ns}UID") or "").strip()
+        by_day: dict[str, list[tuple[str, str]]] = {}
+
+        def _add(el: ET.Element, where: str) -> None:
+            fd = (el.findtext(f"{ns}TimePeriod/{ns}FromDate") or "")[:10]
+            td = (el.findtext(f"{ns}TimePeriod/{ns}ToDate") or "")[:10]
+            if not fd or not td:
+                return
+            working = (el.findtext(f"{ns}DayWorking") or "").strip() == "1"
+            times = [f"{(wt.findtext(f'{ns}FromTime') or '')[:5]}-{(wt.findtext(f'{ns}ToTime') or '')[:5]}"
+                     for wt in el.findall(f"{ns}WorkingTimes/{ns}WorkingTime")]
+            val = (", ".join(sorted(times)) or "working (times not stated)") if working else "non-working"
+            try:
+                d0, d1 = date.fromisoformat(fd), date.fromisoformat(td)
+            except ValueError:
+                return
+            if (d1 - d0).days > 3660:
+                return
+            d = d0
+            while d <= d1:
+                by_day.setdefault(d.isoformat(), []).append((val, where))
+                d += timedelta(days=1)
+
+        for k, wd in enumerate(c.findall(f"{ns}WeekDays/{ns}WeekDay")):
+            if (wd.findtext(f"{ns}DayType") or "").strip() == "0":
+                _add(wd, f"<Calendar> UID={uid} <WeekDay DayType=0> #{k + 1}")
+        for k, ex in enumerate(c.findall(f"{ns}Exceptions/{ns}Exception")):
+            typ, per = (ex.findtext(f"{ns}Type") or "").strip(), (ex.findtext(f"{ns}Period") or "1").strip()
+            if typ in ("", "1") and per == "1":
+                _add(ex, f"<Calendar> UID={uid} <Exception> #{k + 1} '{(ex.findtext(f'{ns}Name') or '').strip()}'")
+        for day, stmts in sorted(by_day.items()):
+            if len({v for v, _ in stmts}) > 1:
+                out.append({"kind": "EXCEPTION_DATE_CONTRADICTION", "calendar": uid, "date": day,
+                            "statements": [{"value": v, "source": {"type": "document", "file": file, "locator": w}}
+                                           for v, w in stmts],
+                            "working_and_non_working": any(v == "non-working" for v, _ in stmts)
+                            and any(v != "non-working" for v, _ in stmts)})
     return out
 
 
@@ -1034,6 +1288,11 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
                 "actual_finish": act_finish,
                 "forecast_start": "" if act_start else _dt(_txt(tel, "Start")),
                 "forecast_finish": "" if is_complete else _dt(_txt(tel, "Finish")),
+                # MSPDI PercentComplete is the duration percent complete by definition (ActualDuration / Duration).
+                "pct_complete": pct or None,
+                "pct_basis": "DURATION" if pct else None,
+                "actual_duration_hours": _s(_iso_hours(_txt(tel, "ActualDuration"))) if _txt(tel, "ActualDuration")
+                else None,
                 "predecessors_count": 0,
                 "successors_count": 0,
             })
@@ -1146,6 +1405,25 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
     _flag_data_date_before_start(metrics, status_date, proj_start_stated,
                                  {"type": "document", "file": xml_path.name, "locator": "<StatusDate>"},
                                  {"type": "document", "file": xml_path.name, "locator": "<StartDate>"})
+    sd_all = [(el.text or "").strip() for el in root.findall(f"{ns}StartDate")]
+    start_stmts = [{"value": _dt(v), "source": {"type": "document", "file": xml_path.name,
+                                               "locator": "<Project><StartDate>" + (f" (element {k + 1} of {len(sd_all)})"
+                                                                                  if len(sd_all) > 1 else "")}}
+                   for k, v in enumerate(sd_all) if v]
+    if tasks_el is not None:
+        for tel in tasks_el.findall(f"{ns}Task"):
+            if _txt(tel, "UID") == "0" and _txt(tel, "Summary") == "1" and _txt(tel, "Start"):
+                start_stmts.append({"value": _dt(_txt(tel, "Start")), "source": {
+                    "type": "document", "file": xml_path.name, "locator": "<Task> UID=0 (project summary task) <Start>"}})
+    dup_fields: list[dict[str, Any]] = []
+    for tag in ("StatusDate",):  # the date every progress check is measured against
+        vals = [(el.text or "").strip() for el in root.findall(f"{ns}{tag}")]
+        if len(set(vals)) > 1:
+            dup_fields.append({"table": "Project", "row": "root", "field": tag, "statements": [
+                {"value": v, "source": {"type": "document", "file": xml_path.name,
+                                        "locator": f"<Project><{tag}> (element {k + 1} of {len(vals)})"}}
+                for k, v in enumerate(vals)]})
+    _date_statement_findings(metrics, start_stmts, dup_fields, _msp_exception_conflicts(root, ns, xml_path.name))
 
     return {
         "format": "MS_PROJECT_XML",
@@ -1177,8 +1455,10 @@ def parse_msp_xml_file(xml_path: Path) -> dict[str, Any]:
     }
 
 
-def parse_schedule_file(sched_path: Path) -> dict[str, Any]:
-    return parse_xer_file(sched_path) if sched_path.suffix.lower() == ".xer" else parse_msp_xml_file(sched_path)
+def parse_schedule_file(sched_path: Path, field_rulings: dict[str, str] | None = None) -> dict[str, Any]:
+    if sched_path.suffix.lower() == ".xer":
+        return parse_xer_file(sched_path, field_rulings=field_rulings)
+    return parse_msp_xml_file(sched_path)
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -1264,17 +1544,39 @@ def assess_schedule_quality(parsed: dict[str, Any], cfg: dict[str, Any]) -> dict
     m = parsed["dcma_14_health"]
     integrity = _schedule_integrity(m)
     integrity_issues = [k for k, v in integrity.items() if v]
-    if integrity_issues:
-        # No standard can be applied to a file whose logic or dates cannot be trusted; no question is worth asking yet.
-        return {
-            "file_name": f, "overall": "NOT_ASSESSABLE", "failed_checks": [], "not_measurable_checks": [],
-            "integrity_issues": integrity_issues, "integrity": integrity, "checks": [],
-            "fields_not_stated": m.get("fields_not_stated", {}),
-            "action": "Request a complete, rescheduled export that is free of loops and dangling links and states "
-                      "every field listed under fields_not_stated, then re-run.",
-            "provenance": [],
-        }
+    rulings = {k: v for k, v in (cfg.get("file_conflicts") or {}).items() if isinstance(v, dict)}
+    if any(dc["table"] != "PROJECT" or dc["field"] != "last_recalc_date"
+           for dc in m.get("duplicate_field_conflicts", [])) and rulings and parsed.get("source_path") \
+            and parsed["format"] == "PRIMAVERA_XER":
+        ruled = {k: str(v["ruling"]["value"]) for k, v in rulings.items()
+                 if isinstance(v.get("ruling"), dict) and (v["ruling"].get("source") or {}).get("type") == "engineer"
+                 and "|" in k}
+        if ruled:
+            parsed = parse_xer_file(Path(parsed["source_path"]), field_rulings=ruled)
+            m = parsed["dcma_14_health"]
+    # A file whose logic or dates cannot be trusted is NOT_ASSESSABLE whatever the standard says; the checks are still
+    # measured below (non-blocking) so the Engineer sees every count, but no question is raised for it.
     fb = FactBook(cfg)
+    # A field the file states twice with different values is a DOCUMENT_CONFLICT: the cited readings are the options
+    # and only the Engineer's ruling (file_conflicts.<TABLE|row|field>.ruling) decides; it is asked before any standard.
+    ruled_dd = None
+    for dc in m.get("duplicate_field_conflicts", []):
+        ck = f"{dc['table']}|{dc['row']}|{dc['field']}"
+        local: dict[str, Any] = {"statements": dc["statements"]}
+        if isinstance(rulings.get(ck), dict) and "ruling" in rulings[ck]:
+            local["ruling"] = rulings[ck]["ruling"]
+        sub = FactBook({"v": local})
+        vals = [st["value"] for st in dc["statements"]]
+        val = sub.get("v", Question(
+            f"file_conflicts.{ck}", f"'{f}' states {dc['table']}.{dc['field']} for {dc['row']} {len(vals)} times: {vals}",
+            f"'{f}' states {dc['table']}.{dc['field']} ({dc['row']}) twice with different values {vals}. Which value "
+            "is the programme's (per the native schedule)?",
+            f"الملف '{f}' يذكر الحقل {dc['table']}.{dc['field']} ({dc['row']}) مرتين بقيمتين مختلفتين {vals}. أي قيمة هي "
+            "الصحيحة في البرنامج الأصلي؟"), kind="text", impact="DECISIVE")
+        fb.used.extend(sub.used)
+        fb.missing.extend(sub.missing)
+        if val is not None and (dc["table"], dc["field"]) in (("PROJECT", "last_recalc_date"), ("Project", "StatusDate")):
+            ruled_dd = str(val)
     fb.get("assessment_standard", Question(
         "assessment_standard", "Every threshold and definition below comes from one published standard or company procedure.",
         f"Which schedule assessment standard applies to '{f}' (cite the document, edition and clause)?",
@@ -1349,34 +1651,57 @@ def assess_schedule_quality(parsed: dict[str, Any], cfg: dict[str, Any]) -> dict
             "ما تاريخ البيانات الصحيح لهذا التحديث؟",
             [{"value": ddp["data_date"], "source": ddp["data_date_source"]},
              {"value": ddp["project_start"], "source": ddp["project_start_source"]}], "DECISIVE"), kind="text")
-    fb.require_complete()
-    confirmed_dd = next((u["value"] for u in fb.ledger() if u["field"] == "facts.data_date"), None)
+    # Non-blocking: every check is computed with what is known; a check whose limit or definition is still pending
+    # keeps its counts and evidence with pass = None. The pending facts are asked together (NeedsEngineer carries the
+    # provisional result as `.provisional`, which the CLI returns in findings_so_far).
+    confirmed_dd = next((u["value"] for u in fb.ledger() if u["field"] == "facts.data_date"), None) or ruled_dd
     if confirmed_dd:
         work_all = [a for a in parsed["activities"] if not a["is_loe_or_summary"]]
         m = {**m, "invalid_dates_count": len(_invalid_dates(work_all, _dt(confirmed_dd))),
              "invalid_dates_note": f"measured against the confirmed data date {confirmed_dd}"}
+    elif ddp and n_actual:
+        m = {**m, "invalid_dates_note": "PENDING: the true data date of this update is asked (facts.data_date)"}
+        m["invalid_dates_count_against_stated_data_date"] = m.get("invalid_dates_count")
+        m["invalid_dates_count"] = None
 
-    hard_set = {str(x).strip().upper() for x in (hard_types if isinstance(hard_types, list) else str(hard_types).split(","))
-                if str(x).strip()}
+    hard_set = None if hard_types is None else {
+        str(x).strip().upper() for x in (hard_types if isinstance(hard_types, list) else str(hard_types).split(","))
+        if str(x).strip()}
     pool = acts
-    normal = [a for a in pool if not a["is_milestone_by_type"]
-              and not (zero_is_mile and a["orig_duration_hours"] is not None and Decimal(a["orig_duration_hours"]) == 0)]
+    zero_codes = {a["activity_code"] for a in pool if not a["is_milestone_by_type"] and a["orig_duration_hours"] is not None
+                  and Decimal(a["orig_duration_hours"]) == 0}
+    normal_known = zero_is_mile is not None or not zero_codes
+    normal = [a for a in pool if not a["is_milestone_by_type"] and not (zero_is_mile and a["activity_code"] in zero_codes)]
     n_pool, n_normal = len(pool), len(normal)
 
-    def _over_days(a: dict[str, Any], field: str, days: Decimal) -> bool | None:
-        if a[field] is None:
-            return None
-        return Decimal(a[field]) > days * cal_hpd[a["calendar_id"] or ""]
+    def _over(field: str, days: Decimal | None) -> tuple[list[str] | None, list[str]]:
+        """Activities over `days` working days; None while the threshold is pending. Activities on a calendar whose
+        day length is pending are listed separately (never converted with a guessed day)."""
+        if days is None:
+            return None, []
+        over, unknown_cal = [], []
+        for a in normal:
+            if a[field] is None:
+                continue
+            hpd = cal_hpd.get(a["calendar_id"] or "")
+            if hpd is None:
+                unknown_cal.append(a["activity_code"])
+            elif Decimal(a[field]) > days * hpd:
+                over.append(a["activity_code"])
+        return over, unknown_cal
 
-    high_float = [a["activity_code"] for a in normal if _over_days(a, "total_float_hours", thr["high_float_working_days"])]
-    high_dur = [a["activity_code"] for a in normal if _over_days(a, "orig_duration_hours", thr["high_duration_working_days"])]
+    high_float, hf_pending = _over("total_float_hours", thr["high_float_working_days"])
+    high_dur, hd_pending = _over("orig_duration_hours", thr["high_duration_working_days"])
     float_unknown = [a["activity_code"] for a in normal if a["total_float_hours"] is None]
-    hard = [a["activity_code"] for a in pool if {a["constraint_type"], a["constraint_type2"]} & hard_set]
-    missing_logic = list(parsed["open_end_activities"])
+    hard = None if hard_set is None else [a["activity_code"] for a in pool
+                                          if {a["constraint_type"], a["constraint_type2"]} & hard_set]
+    open_ends = list(parsed["open_end_activities"])
     exempted: list[str] = []
+    missing_logic: list[str] | None = open_ends if exempt_ends is False else None
     if exempt_ends:
         # The exempt start / finish is identified by the file when there is exactly one candidate; with several
         # candidates the Engineer names it (options = the candidates, cited to the file). The engine never picks.
+        exempt_known = True
         for key, label_en, label_ar in (
             ("open_start_candidates", "project start", "بداية المشروع"),
             ("open_finish_candidates", "project finish", "نهاية المشروع"),
@@ -1394,71 +1719,153 @@ def assess_schedule_quality(parsed: dict[str, Any], cfg: dict[str, Any]) -> dict
                     candidates=[{"value": c, "source": {"type": "document", "file": f, "locator": f"Activity {c}"}} for c in cands])
                 if pick is not None:
                     exempted.append(pick)
-        fb.require_complete()
-        missing_logic = [c for c in missing_logic if c not in exempted]
+                else:
+                    exempt_known = False
+        missing_logic = [c for c in open_ends if c not in exempted] if exempt_known else None
     n_links = m["evaluated_relationships"]
     fs = sum(v for k, v in m["relationship_type_counts"].items() if k.endswith("FS"))
     missing_rsrc = parsed["missing_resource_activities"]
     rsrc_den = sum(1 for a in normal if a["orig_duration_hours"] is not None and Decimal(a["orig_duration_hours"]) > 0)
 
+    def _pmax(count: int | None, den: int, lim: Decimal | None) -> bool | None:
+        return None if count is None or lim is None else _pct_ok(count, den, lim)
+
+    def _cmax(count: int | None, lim: int | None) -> bool | None:
+        return None if count is None or lim is None else count <= lim
+
+    n_ml = None if missing_logic is None else len(missing_logic)
+    n_hard = None if hard is None else len(hard)
+    n_hf = None if high_float is None or hf_pending or not normal_known else len(high_float)
+    n_hd = None if high_dur is None or hd_pending or not normal_known else len(high_dur)
+    rsrc_cnt = None if missing_rsrc is None else sum(1 for c in missing_rsrc if c in {a["activity_code"] for a in normal})
     checks = [
-        {"check": "missing_logic", "count": len(missing_logic), "denominator": n_pool, "pct": _pct(len(missing_logic), n_pool),
-         "limit_pct_max": _s(thr["missing_logic_max_pct"]), "pass": _pct_ok(len(missing_logic), n_pool, thr["missing_logic_max_pct"]),
-         "activities": missing_logic, "exempted_as_project_start_or_finish": exempted,
+        {"check": "missing_logic", "count": n_ml, "denominator": n_pool, "pct": None if n_ml is None else _pct(n_ml, n_pool),
+         "limit_pct_max": _s(thr["missing_logic_max_pct"]), "pass": _pmax(n_ml, n_pool, thr["missing_logic_max_pct"]),
+         "activities": missing_logic if missing_logic is not None else open_ends,
+         "exempted_as_project_start_or_finish": exempted,
          "note": None if not exempt_ends or len(exempted) == 2 else
          "Exemption applies only where the file has exactly one open start / one open finish candidate; "
          f"candidates: starts {parsed['open_start_candidates']}, finishes {parsed['open_finish_candidates']}."},
         {"check": "leads", "count": m["leads_negative_lag_count"], "limit_count_max": thr["leads_max_count"],
-         "pass": m["leads_negative_lag_count"] <= thr["leads_max_count"]},
+         "pass": _cmax(m["leads_negative_lag_count"], thr["leads_max_count"])},
         {"check": "lags", "count": m["positive_lags_count"], "denominator": n_links, "pct": _pct(m["positive_lags_count"], n_links),
-         "limit_pct_max": _s(thr["lags_max_pct"]), "pass": _pct_ok(m["positive_lags_count"], n_links, thr["lags_max_pct"])},
+         "limit_pct_max": _s(thr["lags_max_pct"]), "pass": _pmax(m["positive_lags_count"], n_links, thr["lags_max_pct"])},
         {"check": "fs_relationships", "count": fs, "denominator": n_links, "pct": _pct(fs, n_links),
          "limit_pct_min": _s(thr["fs_relationships_min_pct"]),
-         "pass": _pct_ok(fs, n_links, thr["fs_relationships_min_pct"], minimum=True)},
-        {"check": "hard_constraints", "count": len(hard), "denominator": n_pool, "pct": _pct(len(hard), n_pool),
-         "limit_pct_max": _s(thr["hard_constraints_max_pct"]), "hard_constraint_types": sorted(hard_set),
-         "pass": _pct_ok(len(hard), n_pool, thr["hard_constraints_max_pct"]), "activities": hard},
-        {"check": "high_float", "count": len(high_float), "denominator": n_normal, "pct": _pct(len(high_float), n_normal),
+         "pass": None if thr["fs_relationships_min_pct"] is None else
+         _pct_ok(fs, n_links, thr["fs_relationships_min_pct"], minimum=True)},
+        {"check": "hard_constraints", "count": n_hard, "denominator": n_pool, "pct": None if n_hard is None else _pct(n_hard, n_pool),
+         "limit_pct_max": _s(thr["hard_constraints_max_pct"]), "hard_constraint_types": sorted(hard_set or []),
+         "constraint_type_counts": m["constraint_type_counts"],
+         "pass": _pmax(n_hard, n_pool, thr["hard_constraints_max_pct"]), "activities": hard},
+        {"check": "high_float", "count": n_hf, "denominator": n_normal, "pct": None if n_hf is None else _pct(n_hf, n_normal),
          "threshold_working_days": _s(thr["high_float_working_days"]), "limit_pct_max": _s(thr["high_float_max_pct"]),
-         "pass": None if float_unknown else _pct_ok(len(high_float), n_normal, thr["high_float_max_pct"]),
-         "activities": high_float, "total_float_not_stated": float_unknown},
+         "pass": None if float_unknown else _pmax(n_hf, n_normal, thr["high_float_max_pct"]),
+         "activities": high_float, "total_float_not_stated": float_unknown, "calendar_day_length_pending": hf_pending},
         {"check": "negative_float", "count": m["negative_float_count"], "limit_count_max": thr["negative_float_max_count"],
-         "pass": m["negative_float_count"] <= thr["negative_float_max_count"],
+         "pass": _cmax(m["negative_float_count"], thr["negative_float_max_count"]),
          "activities": parsed["negative_float_activities"]},
-        {"check": "high_duration", "count": len(high_dur), "denominator": n_normal, "pct": _pct(len(high_dur), n_normal),
+        {"check": "high_duration", "count": n_hd, "denominator": n_normal, "pct": None if n_hd is None else _pct(n_hd, n_normal),
          "threshold_working_days": _s(thr["high_duration_working_days"]), "limit_pct_max": _s(thr["high_duration_max_pct"]),
-         "pass": _pct_ok(len(high_dur), n_normal, thr["high_duration_max_pct"]), "activities": high_dur},
+         "pass": _pmax(n_hd, n_normal, thr["high_duration_max_pct"]), "activities": high_dur,
+         "calendar_day_length_pending": hd_pending},
         {"check": "invalid_dates", "count": m["invalid_dates_count"], "limit_count_max": thr["invalid_dates_max_count"],
-         "pass": None if m["invalid_dates_count"] is None else m["invalid_dates_count"] <= thr["invalid_dates_max_count"],
+         "pass": _cmax(m["invalid_dates_count"], thr["invalid_dates_max_count"]),
          "note": None if m["invalid_dates_count"] is not None else
          (m.get("invalid_dates_note") or "The file states no data date.")},
-        {"check": "missing_resources",
-         "count": None if missing_rsrc is None else sum(1 for c in missing_rsrc if c in {a["activity_code"] for a in normal}),
-         "denominator": rsrc_den, "limit_pct_max": _s(thr["missing_resources_max_pct"]),
-         "pass": None if missing_rsrc is None else _pct_ok(
-             sum(1 for c in missing_rsrc if c in {a["activity_code"] for a in normal}), rsrc_den, thr["missing_resources_max_pct"]),
+        {"check": "missing_resources", "count": rsrc_cnt, "denominator": rsrc_den,
+         "limit_pct_max": _s(thr["missing_resources_max_pct"]),
+         "pass": _pmax(rsrc_cnt, rsrc_den, thr["missing_resources_max_pct"]),
          "note": None if missing_rsrc is not None else "The file has no resource assignment table (TASKRSRC): not measurable."},
     ]
     not_measurable = [c["check"] for c in checks if c["pass"] is None]
     failed = [c["check"] for c in checks if c["pass"] is False]
+    pending = sorted({mm["field"] for mm in fb.missing})
     # A measured failure is definitive. PASS needs every check measured; otherwise the result is NOT_ASSESSABLE.
-    if failed:
+    if integrity_issues:
+        overall = "NOT_ASSESSABLE"
+    elif pending:
+        overall = "PROVISIONAL"
+    elif failed:
         overall = "FAIL"
     elif not_measurable:
         overall = "NOT_ASSESSABLE"
     else:
         overall = "PASS"
-    return {
+    result = {
         "file_name": f,
         "overall": overall,
         "failed_checks": failed,
         "not_measurable_checks": not_measurable,
+        "pending_facts": pending,
         "integrity_issues": integrity_issues,
         "integrity": integrity,
         "checks": checks,
         "population": {"evaluated_activities": n_pool, "non_milestone_activities": n_normal, "evaluated_relationships": n_links},
         "provenance": fb.ledger(),
     }
+    if integrity_issues:
+        result.update({"fields_not_stated": m.get("fields_not_stated", {}),
+                       "action": "Request a complete, rescheduled export that is free of loops and dangling links and "
+                                 "states every field listed under fields_not_stated, then re-run. The checks below are "
+                                 "measured on the file as it is, for information only."})
+        return result
+    if fb.missing:
+        try:
+            fb.require_complete()
+        except Exception as err:  # qs_eitl.NeedsEngineer: carry the provisional result with the questions
+            err.provisional = {**result, "failed_checks_so_far": failed,  # type: ignore[attr-defined]
+                               "note": "PROVISIONAL: every check computed with the facts known; a check whose limit or "
+                                       "definition is pending has pass = null and is never filled."}
+            raise
+    return result
+
+
+_LIST_CAP = 50
+
+
+def progress_integrity_warnings(parsed: dict[str, Any]) -> dict[str, Any]:
+    """Pass-1 progress-integrity warnings, each with its evidence (first 50 listed, all counted): out-of-sequence
+    progress (open or historic), actual dates after the data date, started work whose remaining duration still equals
+    its original duration, status / percent / remaining contradictions, a date the file states twice (project start,
+    a duplicated field), and calendar dates that are both working and non-working. Nothing here is a threshold."""
+    m = parsed["dcma_14_health"]
+    groups = {
+        "OUT_OF_SEQUENCE_PROGRESS": parsed.get("out_of_sequence_links", []),
+        "ACTUAL_DATE_AFTER_DATA_DATE": parsed.get("actuals_after_data_date", []),
+        "REMAINING_EQUALS_ORIGINAL_ON_STARTED_WORK": parsed.get("remaining_equals_original_on_started", []),
+        "PROGRESS_FIELDS_CONTRADICT": parsed.get("progress_contradictions", []),
+        "FIELD_STATED_TWICE": m.get("duplicate_field_conflicts", []),
+        "CALENDAR_DATE_WORKING_AND_NON_WORKING": m.get("calendar_exception_conflicts", []),
+    }
+    if m.get("project_start_conflict"):
+        groups["PROJECT_START_STATED_TWICE"] = [{"statements": m["project_start_statements"]}]
+    if m.get("data_date_before_project_start"):
+        groups["DATA_DATE_BEFORE_PROJECT_START"] = [m["data_date_before_project_start"]]
+    return {"flags": [k for k, v in groups.items() if v],
+            "counts": {k: len(v) for k, v in groups.items()},
+            "evidence": {k: v[:_LIST_CAP] for k, v in groups.items() if v},
+            "truncated": {k: len(v) > _LIST_CAP for k, v in groups.items() if v},
+            "data_date": m.get("data_date"),
+            "note": "Evidence only, from the file itself; each warning is a question for the planner, not a verdict."}
+
+
+def schedule_findings(parsed: dict[str, Any]) -> list[dict[str, Any]]:
+    """Threshold-free flags the file already establishes, for `findings_so_far` when a question is pending."""
+    m = parsed["dcma_14_health"]
+    f = parsed["file_name"]
+    out: list[dict[str, Any]] = []
+    for w in parsed.get("integrity_warnings", []):
+        out.append({"flag": "FILE_INTEGRITY", "file": f, "detail": w})
+    for key, label in (("cycle_count", "LOGIC_LOOPS"), ("broken_links_count", "DANGLING_LINKS"),
+                       ("stored_dates_contradict_logic_count", "STORED_DATES_CONTRADICT_LOGIC"),
+                       ("negative_float_count", "NEGATIVE_FLOAT"), ("calendar_conflicts_count", "CALENDAR_CONVERSION_CONFLICT")):
+        if m.get(key):
+            out.append({"flag": label, "file": f, "count": m[key]})
+    pi = progress_integrity_warnings(parsed)
+    for flag in pi["flags"]:
+        out.append({"flag": flag, "file": f, "count": pi["counts"].get(flag), "evidence": pi["evidence"][flag][:10]})
+    return out
 
 
 def probe_schedule_structure(sched_path: Path) -> dict[str, Any]:
@@ -1485,6 +1892,7 @@ def probe_schedule_structure(sched_path: Path) -> dict[str, Any]:
         "out_of_sequence_links": parsed.get("out_of_sequence_links", []),
         "stored_dates_contradict_logic": parsed.get("stored_dates_contradict_logic", []),
         "summary_task_links": parsed.get("summary_task_links", []),
+        "progress_integrity": progress_integrity_warnings(parsed),
         "milestones_preview": parsed["milestones"][:15],
         "milestones_preview_truncated": len(parsed["milestones"]) > 15,
     }

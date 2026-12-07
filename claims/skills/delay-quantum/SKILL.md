@@ -25,6 +25,7 @@ Every value that changes a number is a Fact: `{"value", "source"}` with a docume
    - `currency` and `currency_decimals`.
    - `methods[]`: `method` (a label), `basis` (text), `formula_source` (where the method is defined), `inputs` (`{"name": {"value", "source", "label"}}`), `steps` (`name`, `op`, `args`, `round`, `label`) and `result_step`.
    - Each step's `round` is a Fact: `{"decimals", "mode"}` (`ROUND_HALF_UP`, `ROUND_DOWN` or `ROUND_UP`) or `"NONE"`, cited to the printed figures of the source or confirmed by the Engineer. Percentages are entered as fractions (7.0% as 0.07).
+   - Rounding is PRESENTATION: while it is pending, every step is still computed unrounded and returned as a `PROVISIONAL_RESULT` with the question. Without a contract the first question is which method(s) the contract or the Engineer prescribes.
 4. Run `scripts/compute_delay_quantum.py --config-json <quantum.json> --out Delay_Quantum.xlsx`.
    - Exit 3 without an envelope: an unknown reference, a step used before it is computed, or a division by zero.
    - Exit 5 means the LibreOffice recalculation of the workbook disagreed with the Decimal engine.

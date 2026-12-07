@@ -16,6 +16,7 @@ classes, implausible drawing size) is reported for an Engineer-in-the-Loop decis
 
 from __future__ import annotations
 
+import bisect
 import math
 import re
 from collections import Counter
@@ -93,6 +94,7 @@ _QTY_KIND: dict[str, tuple[str, str]] = {  # quantity entity -> (unit type it is
     "IFCQUANTITYTIME": ("TIMEUNIT", "s"),
 }
 _REF_RE = re.compile(r"#(\d+)")
+_DOOR_WINDOW = frozenset({"IFCDOOR", "IFCDOORSTANDARDCASE", "IFCWINDOW", "IFCWINDOWSTANDARDCASE"})
 
 
 def _enum(tok: str) -> str:
@@ -226,6 +228,7 @@ def extract_ifc_qto(ifc_path: Path, *, confirmed_unit_scales: dict[str, Decimal]
     complex_skipped = 0
     storey_elev_raw: list[Decimal] = []                             # IfcBuildingStorey.Elevation (declared length unit)
     extrusion_depth_raw: list[Decimal] = []                         # IfcExtrudedAreaSolid.Depth (declared length unit)
+    opening_raw: dict[str, list[Decimal]] = {}                      # door / window overall sizes (declared length unit)
 
     with ifc_path.open("r", encoding="utf-8", errors="replace") as fh:
         for line in fh:  # header: FILE_SCHEMA(('IFC4'));
@@ -277,6 +280,12 @@ def extract_ifc_qto(ifc_path: Path, *, confirmed_unit_scales: dict[str, Decimal]
                 unit_assignment = _REF_RE.findall(raw)
             elif cls in IFC_ELEMENT_CLASSES or cls in IFC_MEASURED_SPATIAL_CLASSES:
                 products[sid] = cls
+                if cls in _DOOR_WINDOW:  # OverallHeight / OverallWidth attributes, in the declared length unit
+                    a = _split_step_args(raw)
+                    for idx, key in ((8, "height"), (9, "width")):
+                        v = _num(a[idx]) if len(a) > idx else None
+                        if v is not None and v > 0:
+                            opening_raw.setdefault(f"{'door' if 'DOOR' in cls else 'window'}_{key}", []).append(v)
             elif cls.endswith(("TYPE", "STYLE")):
                 a = _split_step_args(raw)
                 if len(a) > 5 and "#" in a[5]:
@@ -422,6 +431,26 @@ def extract_ifc_qto(ifc_path: Path, *, confirmed_unit_scales: dict[str, Decimal]
         qs_, qn_ = c["quantity"].split(".", 1)
         for k in ((c["ifc_class"], c["quantity"].upper()), (c["ifc_class"], qn_.upper())):
             conflict_keys.setdefault(k, []).append(c)
+    # The inventory keeps every conflicted quantity with both readings (never dropped): a type-versus-occurrence
+    # conflict is totalled under each reading; a quantity a set states twice under case-variant names lists its values.
+    conflicted_inventory: list[dict[str, Any]] = []
+    for (cls_, qk), lst in sorted(conflict_keys.items()):
+        if "." not in qk or (cls_, qk) not in qset_totals:
+            continue
+        occ_total = qset_totals[(cls_, qk)]
+        type_total = occ_total + sum((Decimal(c["type_value"]) - Decimal(c["occurrence_value"]) for c in lst), Decimal(0))
+        conflicted_inventory.append({
+            "ifc_class": cls_, "quantity": ".".join(key_parts.get((cls_, qk), (qk, ""))).strip("."), "key": qk,
+            "unit": units_by_key.get((cls_, qk)), "elements_carrying": carriers.get((cls_, qk), 0),
+            "elements_in_conflict": len(lst), "kind": "TYPE_VS_OCCURRENCE",
+            "readings": [{"value": "OCCURRENCE", "total": str(occ_total), "source": lst[0]["occurrence_source"]},
+                         {"value": "TYPE", "total": str(type_total), "source": lst[0]["type_source"]}]})
+    for (cls_, qk), why in sorted(ambiguous.items()):
+        if "." in qk and "case-variant duplicate names in one quantity set" in why:
+            vals = sorted({str(v) for eid, st in per_elem.items() if products[eid] == cls_
+                           for (qs, qn), (lab, v) in st.items() if f"{qs}.{qn}".upper() == qk})
+            conflicted_inventory.append({"ifc_class": cls_, "quantity": qk, "key": qk, "kind": "STATED_TWICE_IN_ONE_SET",
+                                         "values_stated": vals})
     for k in list(ambiguous) + list(conflict_keys):  # ambiguous or self-contradicting quantities are never summed
         totals.pop(k, None)
         qset_totals.pop(k, None)
@@ -452,17 +481,15 @@ def extract_ifc_qto(ifc_path: Path, *, confirmed_unit_scales: dict[str, Decimal]
         "per_element_unit_missing": per_elem_unit_missing,
         "type_occurrence_conflicts": type_occ_conflicts,
         "type_occurrence_conflict_keys": {k: v for k, v in conflict_keys.items()},
+        "conflicted_quantity_inventory": conflicted_inventory,
+        "length_units_defined_in_file": [
+            {"step_id": f"#{uid}", "name": r[1], "scale_to_si": str(r[2]), "assigned": uid in unit_assignment}
+            for uid in sorted(unit_defs, key=int) for r in [_resolve_unit(unit_defs, uid, [])]
+            if r is not None and r[0] == "LENGTHUNIT"],
         "length_evidence_raw": {"storey_elevations": [str(x) for x in storey_elev_raw],
-                                "extrusion_depths": [str(x) for x in extrusion_depth_raw]},
+                                "extrusion_depths": [str(x) for x in extrusion_depth_raw],
+                                **{k: [str(x) for x in v] for k, v in opening_raw.items()}},
     }
-
-
-# Flag-only sanity bounds for the declared length unit (never used to rescale, only to ask): no building storey is
-# less than 0.5 m or more than 50 m above the one below it, and no model's median element length is under 1 cm or
-# over 1 km. Evidence outside them, or two signals of the same file a factor of 100 apart, raises UNIT_CHECK_REQUIRED.
-_UNIT_CHECK_BOUNDS_M = {"storey_gap_median_m": (Decimal("0.5"), Decimal("50")),
-                        "length_quantity_median_m": (Decimal("0.01"), Decimal("1000")),
-                        "extrusion_depth_median_m": (Decimal("0.001"), Decimal("1000"))}
 
 
 def _median(vals: list[Decimal]) -> Decimal | None:
@@ -470,49 +497,113 @@ def _median(vals: list[Decimal]) -> Decimal | None:
     return v[len(v) // 2] if v else None
 
 
-def ifc_length_unit_check(q: dict[str, Any]) -> dict[str, Any] | None:
-    """Evidence that the declared length unit contradicts the magnitude of the model's own values.
+# Length units whose scale to the metre is a definition, not an estimate: the IFC SI prefixes of the metre and the
+# international inch / foot / yard / mile (exact since 1959). A reading is offered only from this list or from a unit
+# a document states (a length unit defined in the IFC itself, or one the agent cites from a document).
+_DEFINITIONAL_LENGTH_UNITS: dict[str, Decimal] = {
+    **{f"{pfx} METRE": f for pfx, f in _SI_PREFIX.items()}, "METRE": Decimal(1),
+    "INCH": Decimal("0.0254"), "FOOT": Decimal("0.3048"), "YARD": Decimal("0.9144"), "MILE": Decimal("1609.344"),
+}
+# The readings shown side by side (presentation only: any other definitional or documented unit is still accepted).
+_SHOWN_READINGS = ("METRE", "DECI METRE", "CENTI METRE", "MILLI METRE", "FOOT", "INCH")
 
-    Returns None when nothing contradicts it, else {declared, evidence{signal: SI median}, reasons[], candidates[]}
-    where each candidate is a power-of-ten scale that would put every signal back inside the bounds. The engine never
-    applies a candidate: the Engineer answers UNIT_CHECK_REQUIRED and the answer is passed as an override."""
+
+def ifc_unit_evidence(q: dict[str, Any], documented_units: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    """The magnitudes that show whether the declared length unit is right, in metres under the declared unit and under
+    each alternative reading - for the agent (and the Engineer) to judge. No plausibility bound is built in.
+
+    Signals: storey heights (gaps between storey elevations), extrusion depths, door / window overall sizes, wall and
+    slab thickness / width quantities, and the median length quantity. Readings: the declared unit, every length unit
+    the file defines, units the agent cites from a document (`documented_units`), and the common definitional units."""
     lu = q["units"].get("LENGTHUNIT")
     if not lu:
         return None
     scale = Decimal(lu["scale_to_si"])
     raw = q.get("length_evidence_raw") or {}
+
+    def stats(vals: list[Decimal]) -> dict[str, str] | None:
+        if not vals:
+            return None
+        v = sorted(vals)
+        return {"count": str(len(v)), "min": str(v[0]), "median": str(_median(v)), "max": str(v[-1])}
+
     elev = sorted({Decimal(x) for x in raw.get("storey_elevations", [])})
-    gaps = [b - a for a, b in zip(elev, elev[1:]) if b - a > 0]
-    sig: dict[str, Decimal] = {}
-    if gaps:
-        sig["storey_gap_median_m"] = _median(gaps) * scale
-    if raw.get("extrusion_depths"):
-        sig["extrusion_depth_median_m"] = _median([Decimal(x) for x in raw["extrusion_depths"]]) * scale
+    sig_raw: dict[str, list[Decimal]] = {"storey_height": [b - a for a, b in zip(elev, elev[1:]) if b - a > 0],
+                                        "extrusion_depth": [Decimal(x) for x in raw.get("extrusion_depths", [])]}
+    for k in ("door_width", "door_height", "window_width", "window_height"):
+        sig_raw[k] = [Decimal(x) for x in raw.get(k, [])]
+    signals = {k: {**st, "unit": "as written in the file (declared unit)"} for k, v in sig_raw.items()
+               if (st := stats(v)) is not None}
+    # quantities are already converted with the declared unit (SI): back to the declared unit for one common basis
+    thick: list[Decimal] = []
+    for eid, qs_ in (q.get("per_element") or {}).items():
+        for name, val in qs_.items():
+            if val.get("unit") == "m" and name.upper().rsplit(".", 1)[-1] in ("WIDTH", "THICKNESS", "DEPTH") \
+                    and Decimal(val["value"]) > 0:
+                thick.append(Decimal(val["value"]) / scale)
+    if thick:
+        signals["element_width_or_thickness_quantity"] = {**stats(thick), "unit": "as written in the file"}
     if q.get("length_quantity_median_m") is not None:
-        sig["length_quantity_median_m"] = Decimal(q["length_quantity_median_m"])
-    reasons = [f"{k} = {v} m is outside {lo}..{hi} m" for k, v in sig.items()
-               for lo, hi in [_UNIT_CHECK_BOUNDS_M[k]] if not lo <= v <= hi]
-    geo = [k for k in ("storey_gap_median_m", "extrusion_depth_median_m") if k in sig]
-    if "length_quantity_median_m" in sig and geo:
-        for k in geo:
-            a, b = sig["length_quantity_median_m"], sig[k]
-            if a > 0 and b > 0 and (a / b >= 100 or b / a >= 100):
-                reasons.append(f"quantity lengths (median {a} m) and {k} ({b} m) differ by a factor of "
-                               f"{(a / b if a > b else b / a).quantize(Decimal('1'))}: quantities and geometry "
-                               "cannot both be in the declared unit")
+        signals["length_quantity_median"] = {"median": str(Decimal(q["length_quantity_median_m"]) / scale),
+                                             "count": str(q.get("length_quantity_count")), "unit": "as written in the file"}
+    pool: list[dict[str, Any]] = [{"unit": lu["name"], "scale": scale, "basis": "DECLARED",
+                                   "source": {"type": "document", "file": q.get("ifc_file", ""),
+                                              "locator": "IfcUnitAssignment LENGTHUNIT"}}]
+    for d in documented_units or []:
+        try:
+            pool.append({"unit": str(d.get("name") or d["value"]), "scale": Decimal(str(d["value"])), "basis": "DOCUMENT",
+                         "source": d["source"]})
+        except (KeyError, ArithmeticError, TypeError):
+            continue
+    for u in q.get("length_units_defined_in_file") or []:
+        if not u.get("assigned"):
+            pool.append({"unit": u["name"], "scale": Decimal(u["scale_to_si"]), "basis": "DOCUMENT",
+                         "source": {"type": "document", "file": q.get("ifc_file", ""),
+                                    "locator": f"{u['step_id']} length unit defined in the file (not assigned)"}})
+    pool += [{"unit": nm, "scale": _DEFINITIONAL_LENGTH_UNITS[nm], "basis": "DEFINITIONAL", "source": None}
+             for nm in _SHOWN_READINGS]
+    readings, seen = [], set()
+    for u in pool:
+        if u["scale"] <= 0 or u["scale"] in seen:
+            continue
+        seen.add(u["scale"])
+        readings.append({"value": "DECLARED" if u["basis"] == "DECLARED" else format(u["scale"].normalize(), "f"),
+                         "unit": u["unit"], "scale_to_m": format(u["scale"].normalize(), "f"), "basis": u["basis"],
+                         "source": u["source"],
+                         "signals_m": {k: str(Decimal(v["median"]) * u["scale"]) for k, v in signals.items()}})
+    return {"declared": {"name": lu["name"], "scale_to_si": str(scale)}, "signals": signals, "readings": readings,
+            "note": "No plausibility bound is built in. Judge the magnitudes (a storey height, a door width, a wall "
+                    "thickness) under each reading against the drawings or the specification; if the declared reading "
+                    "does not fit, set ifc_files[].ask_length_unit: true (or cite a plausibility envelope) and the "
+                    "unit is asked with this evidence."}
+
+
+def ifc_length_unit_check(q: dict[str, Any], documented_units: list[dict[str, Any]] | None = None, *,
+                          envelopes: dict[str, tuple[Decimal, Decimal]] | None = None,
+                          requested: bool = False) -> dict[str, Any] | None:
+    """UNIT_CHECK_REQUIRED evidence, or None. It is raised only by a cited / confirmed envelope the evidence falls
+    outside (`envelopes`: {signal: (min_m, max_m)}, e.g. storey_height or door_width under the declared unit), or by
+    the agent after reading `ifc_unit_evidence` (`requested`). Candidates are definitional or documented units only."""
+    ev = ifc_unit_evidence(q, documented_units)
+    if ev is None:
+        return None
+    scale = Decimal(ev["declared"]["scale_to_si"])
+    reasons = []
+    for key, (lo, hi) in (envelopes or {}).items():
+        sig = "length_quantity_median" if key == "median_length" else key
+        if sig in ev["signals"]:
+            v = Decimal(ev["signals"][sig]["median"]) * scale
+            if not lo <= v <= hi:
+                reasons.append(f"{sig} median {v} m (declared unit) is outside the cited envelope {lo}..{hi} m")
+    if requested:
+        reasons.append("the agent judged the magnitudes under the declared unit implausible and asks for the unit")
     if not reasons:
         return None
-    cands = []
-    for exp in range(-6, 7):
-        f = Decimal(10) ** exp
-        if f == 1:
-            continue
-        geo_ok = all(lo <= sig[k] * f <= hi for k in geo for lo, hi in [_UNIT_CHECK_BOUNDS_M[k]])
-        if geo and geo_ok:
-            cands.append({"value": format((scale * f).normalize(), "f"), "applies_to": "geometry and quantities",
-                          "factor_vs_declared": format(f.normalize(), "f")})
-    return {"declared": {"name": lu["name"], "scale_to_si": str(scale)},
-            "evidence_si": {k: str(v) for k, v in sig.items()}, "reasons": reasons, "candidates": cands}
+    cands = [{"value": r["value"], "unit": r["unit"], "basis": r["basis"], "source": r["source"],
+              "signals_m": r["signals_m"], "factor_vs_declared": format((Decimal(r["scale_to_m"]) / scale).normalize(), "f")}
+             for r in ev["readings"] if r["basis"] != "DECLARED"]
+    return {"declared": ev["declared"], "evidence_si": ev["readings"][0]["signals_m"],
+            "signals": ev["signals"], "reasons": reasons, "candidates": cands}
 
 
 def ifc_unit_plausibility(q: dict[str, Any], envelope_m: tuple[Decimal, Decimal] | None) -> list[str]:
@@ -545,6 +636,15 @@ def summarize_ifc_qto(ifc_path: Path) -> dict[str, Any]:
         if n:
             qsets_by_class.setdefault(cls, {}).setdefault(qset, []).append(
                 f"{qname} [{q['quantity_units'].get((cls, key), '')}] x{n}")
+    for ci in q.get("conflicted_quantity_inventory") or []:
+        qset, _, qname = ci["quantity"].partition(".")
+        if ci["kind"] == "TYPE_VS_OCCURRENCE":
+            r = {x["value"]: x["total"] for x in ci["readings"]}
+            label = (f"{qname} [{ci.get('unit') or ''}] x{ci['elements_carrying']} CONFLICT on {ci['elements_in_conflict']} "
+                     f"elements: OCCURRENCE total {r['OCCURRENCE']} / TYPE total {r['TYPE']}")
+        else:
+            label = f"{qname} STATED TWICE in one set: values {', '.join(ci['values_stated'])}"
+        qsets_by_class.setdefault(ci["ifc_class"], {}).setdefault(qset, []).append(label)
     geometry_only = sorted(c for c, n in q["element_counts"].items() if n and not q["elements_with_quantities"].get(c))
     return {
         "ifc_file": q["ifc_file"],
@@ -563,7 +663,10 @@ def summarize_ifc_qto(ifc_path: Path) -> dict[str, Any]:
         "ambiguous_quantity_names": [f"{c}.{n}: {', '.join(s)}" for (c, n), s in q["ambiguous"].items()],
         "type_level_quantity_links": q["type_level_links"],
         "type_occurrence_conflicts": q["type_occurrence_conflicts"],
-        "unit_check": ifc_length_unit_check(q),
+        "conflicted_quantities": q.get("conflicted_quantity_inventory") or [],
+        "length_units_defined_in_file": q.get("length_units_defined_in_file") or [],
+        # evidence for the agent to judge (no built-in bound); unit_check is raised only on request / cited envelope
+        "unit_evidence": ifc_unit_evidence(q),
         "quantities_reported_in": "SI (m, m2, m3, kg) after applying the file's IfcUnitAssignment",
     }
 
@@ -619,6 +722,116 @@ def _ellipse_arc_length(a: float, b: float, t0: float, t1: float, steps: int = 4
     for i in range(1, steps):
         s += (4 if i % 2 else 2) * f(t0 + i * h)
     return s * h / 3.0
+
+
+def _edge_ends(ed: Any) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    t = getattr(ed, "type", None)
+    name = getattr(t, "name", str(t))
+    try:
+        if name == "LINE":
+            return (ed.start[0], ed.start[1]), (ed.end[0], ed.end[1])
+        if name == "SPLINE":
+            cps = list(ed.control_points or ed.fit_points or [])
+            return ((cps[0][0], cps[0][1]), (cps[-1][0], cps[-1][1])) if len(cps) >= 2 else None
+        return (ed.start_point[0], ed.start_point[1]), (ed.end_point[0], ed.end_point[1])
+    except Exception:
+        return None
+
+
+def _edge_chains(bp: Any) -> list[list[int]] | None:
+    """Indices of the edges of an edge boundary path grouped into chains: an edge whose start meets the previous
+    edge's end continues the chain, any other edge starts a new one. None when an edge's ends are not exposed."""
+    chains: list[list[int]] = []
+    prev_end = None
+    for k, ed in enumerate(bp.edges):
+        ends = _edge_ends(ed)
+        if ends is None:
+            return None
+        if chains and prev_end is not None and math.dist(prev_end, ends[0]) <= _DXF_TOL:
+            chains[-1].append(k)
+        else:
+            chains.append([k])
+        prev_end = ends[1]
+    return chains
+
+
+_HATCH_STYLE_DEPTH = {0: None, 1: 1, 2: 0}  # DXF hatch style: 0 normal (odd parity), 1 outer, 2 ignore islands
+
+
+def _hatch_loops(h: Any) -> list[dict[str, Any]]:
+    """Every boundary loop of a HATCH, measured on its own. A boundary path whose stored edges form several closed
+    chains is split into one loop per chain (never flattened into one ring that jumps between them)."""
+    from ezdxf import path as zpath
+    from ezdxf.entities.boundary_paths import EdgePath
+
+    ocs, elevation = h.ocs(), h.dxf.elevation.z
+    loops: list[dict[str, Any]] = []
+    for bi, bp in enumerate(h.paths):
+        flags = int(getattr(bp, "path_type_flags", 0) or 0)
+        parts = [bp]
+        chains = _edge_chains(bp) if hasattr(bp, "edges") else None
+        if chains and len(chains) > 1:  # one stored boundary path holding several loops: one path per loop
+            parts = []
+            for ch in chains:
+                ep = EdgePath()
+                ep.edges = [bp.edges[k] for k in ch]
+                parts.append(ep)
+        subs = []
+        for part in parts:
+            pth = zpath.from_hatch_boundary_path(part, ocs, elevation=elevation)
+            subs += list(pth.sub_paths()) if pth.has_sub_paths else [pth]
+        for si, sp in enumerate(subs):
+            pts = [(v.x, v.y) for v in sp.flattening(_path_tol(sp))]
+            if len(pts) > 1 and math.dist(pts[0], pts[-1]) <= _DXF_TOL:
+                pts = pts[:-1]
+            if len(pts) < 3:
+                continue
+            loops.append({"boundary_path": bi + 1, "sub_loop": si + 1, "flags": flags,
+                          "external": bool(flags & 1), "outermost": bool(flags & 16), "textbox": bool(flags & 8),
+                          "pts": pts, "area": _shoelace(pts)})
+    return loops
+
+
+def _hatch_area_by_style(h: Any, loops: list[dict[str, Any]]) -> dict[str, Any]:
+    """Net hatch area as the file defines it: the hatch style says which nested loops are holes (normal: odd
+    parity; outer: only the first level of islands is cut out; ignore: islands are not holes). Loops that cross each
+    other (neither inside the other, not disjoint) have no single reading: both readings are returned."""
+    from shapely.geometry import Polygon
+    from shapely.validation import make_valid
+
+    style = int(h.dxf.get("hatch_style", 0) or 0)
+    geoms = []
+    for lp in loops:
+        g = Polygon(lp["pts"])
+        if not g.is_valid:
+            g = make_valid(g)
+        geoms.append(g)
+    n = len(loops)
+    depth = [0] * n
+    crossing: list[tuple[int, int]] = []
+    for i in range(n):
+        for j in range(n):
+            if i == j or geoms[i].is_empty or geoms[j].is_empty:
+                continue
+            if geoms[j].area > geoms[i].area and geoms[j].buffer(_DXF_TOL).contains(geoms[i]):
+                depth[i] += 1
+            elif i < j and geoms[i].intersects(geoms[j]) and geoms[i].intersection(geoms[j]).area > _DXF_TOL \
+                    and not geoms[i].buffer(_DXF_TOL).contains(geoms[j]) and not geoms[j].buffer(_DXF_TOL).contains(geoms[i]):
+                crossing.append((i, j))
+    max_depth = _HATCH_STYLE_DEPTH.get(style)
+    kept = [lp["pts"] for k, lp in enumerate(loops) if max_depth is None or depth[k] <= max_depth]
+    area = _even_odd_area(kept)
+    for k, lp in enumerate(loops):
+        lp["nesting_depth"] = depth[k]
+        lp["role"] = ("ignored (hatch style)" if max_depth is not None and depth[k] > max_depth
+                      else ("hole" if depth[k] % 2 else "filled"))
+    out: dict[str, Any] = {"hatch_style": style, "area": area, "crossing_loops": [[a + 1, b + 1] for a, b in crossing]}
+    if crossing:
+        from shapely.ops import unary_union
+
+        out["area_if_loops_united"] = float(unary_union([g for g in geoms if not g.is_empty]).area)
+        out["area_if_loops_added"] = float(sum(lp["area"] for lp in loops))
+    return out
 
 
 def _even_odd_area(loops: list[list[tuple[float, float]]]) -> float:
@@ -677,6 +890,7 @@ def measure_dxf_layers(dxf_path: Path) -> dict[str, Any]:
     closed_keys: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
     open_polys: list[dict[str, Any]] = []
     hatch_open: list[dict[str, Any]] = []
+    hatch_multi: list[dict[str, Any]] = []
     insert_layers: dict[str, Counter[str]] = {}
 
     def _grow(pts: Iterable[tuple[float, ...]]) -> None:
@@ -783,21 +997,22 @@ def measure_dxf_layers(dxf_path: Path) -> dict[str, Any]:
                 else:
                     lq["open_linear_length"] += length
             elif t == "HATCH":
-                from ezdxf import path as zpath
-
-                loops = []
-                for p in zpath.from_hatch(e):
-                    pts = [(v.x, v.y) for v in p.flattening(_path_tol(p))]
-                    if len(pts) >= 3:
-                        loops.append(pts)
-                        _grow(pts)
-
-                lq["hatch_area"] += _even_odd_area(loops)
+                loops = _hatch_loops(e)
+                for lp in loops:
+                    _grow(lp["pts"])
+                res = _hatch_area_by_style(e, loops)
+                lq["hatch_area"] += res["area"]
                 lq["hatch_count"] += 1
+                if len(loops) > 1:
+                    hatch_multi.append({"layer": lyr, "handle": _handle(e, stack), "hatch_style": res["hatch_style"],
+                                        "raw_area_as_measured": res["area"],
+                                        "loops": [{k: (round(v, 9) if isinstance(v, float) else v) for k, v in lp.items()
+                                                   if k != "pts"} for lp in loops],
+                                        **{k: v for k, v in res.items() if k.startswith("area_if") or k == "crossing_loops"}})
                 gap = _hatch_boundary_gap(e)
                 if gap is not None:
                     hatch_open.append({"layer": lyr, "handle": _handle(e, stack), "gap": gap,
-                                       "raw_area_as_measured": _even_odd_area(loops),
+                                       "raw_area_as_measured": res["area"],
                                        "note": "the area is computed on the implicitly closed boundary"})
             elif t in ("DIMENSION", "LEADER", "MULTILEADER", "TEXT", "MTEXT", "ATTRIB", "ATTDEF", "POINT",
                        "VIEWPORT", "IMAGE", "WIPEOUT", "SOLID", "TRACE", "3DFACE", "XLINE", "RAY"):
@@ -848,7 +1063,7 @@ def measure_dxf_layers(dxf_path: Path) -> dict[str, Any]:
 
     for ent in doc.modelspace():
         _visit(ent)
-    checks = _dxf_integrity(doc, layer_q, closed_keys, open_polys, hatch_open, insert_layers, block_counts)
+    checks = _dxf_integrity(doc, layer_q, closed_keys, open_polys, hatch_open, insert_layers, block_counts, hatch_multi)
 
     used = set(block_counts)
     defined_unused = sorted(
@@ -930,8 +1145,15 @@ def _hatch_boundary_gap(h: Any) -> float | None:
                     return None
             if not ends:
                 continue
-            gaps = [math.dist(ends[i][1], ends[(i + 1) % len(ends)][0]) for i in range(len(ends))]
-            g = max(gaps)
+            # Edges that join end-to-start form a chain; a jump to an edge that does not join starts a new chain (a
+            # second loop of the same boundary path). Only a chain whose own ends do not meet is open.
+            chains: list[list[tuple[tuple[float, float], tuple[float, float]]]] = [[ends[0]]]
+            for ed in ends[1:]:
+                if math.dist(chains[-1][-1][1], ed[0]) <= _DXF_TOL:
+                    chains[-1].append(ed)
+                else:
+                    chains.append([ed])
+            g = max(math.dist(ch[-1][1], ch[0][0]) for ch in chains)
         else:
             vs = list(getattr(bp, "vertices", []))
             if len(vs) < 2 or getattr(bp, "is_closed", True):
@@ -968,6 +1190,19 @@ def _outline_key(pts: list[tuple[float, float, float]]) -> tuple[Any, ...]:
     return ("POLY", best)
 
 
+def _wcs_xy(e: Any, pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """CIRCLE / ARC centres and LWPOLYLINE vertices are stored in the entity's OCS; a mirrored entity has extrusion
+    (0, 0, -1), so its stored x is the negative of its real position. Convert to WCS (exact for a flipped z axis)."""
+    try:
+        ocs = e.ocs()
+        if not ocs.transform:
+            return pts
+        z = float(e.dxf.get("elevation", 0.0) or 0.0) if e.dxftype() == "LWPOLYLINE" else 0.0
+        return [(w.x, w.y) for w in (ocs.to_wcs((x, y, z)) for x, y in pts)]
+    except Exception:
+        return pts
+
+
 def _block_shapes(doc: Any, name: str) -> list[tuple[str, list[tuple[float, float]], float]] | None:
     """Block-local shapes used to recognise an exploded copy: (type, points, size)."""
     out = []
@@ -983,9 +1218,9 @@ def _block_shapes(doc: Any, name: str) -> list[tuple[str, list[tuple[float, floa
             out.append(("LINE", [(be.dxf.start.x, be.dxf.start.y), (be.dxf.end.x, be.dxf.end.y)],
                         math.dist((be.dxf.start.x, be.dxf.start.y), (be.dxf.end.x, be.dxf.end.y))))
         elif t in ("ARC", "CIRCLE"):
-            out.append((t, [(be.dxf.center.x, be.dxf.center.y)], float(be.dxf.radius)))
+            out.append((t, _wcs_xy(be, [(be.dxf.center.x, be.dxf.center.y)]), float(be.dxf.radius)))
         elif t == "LWPOLYLINE":
-            pts = [(float(p[0]), float(p[1])) for p in be.get_points("xy")]
+            pts = _wcs_xy(be, [(float(p[0]), float(p[1])) for p in be.get_points("xy")])
             out.append(("LWPOLYLINE", pts, float(len(pts))))
         elif t in ("TEXT", "MTEXT", "ATTDEF", "ATTRIB", "POINT", "DIMENSION"):
             continue
@@ -1004,56 +1239,120 @@ def _loose_shapes(doc: Any) -> list[tuple[str, list[tuple[float, float]], float,
             a, b = (e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)
             out.append(("LINE", [a, b], math.dist(a, b), h, lyr))
         elif t in ("ARC", "CIRCLE"):
-            out.append((t, [(e.dxf.center.x, e.dxf.center.y)], float(e.dxf.radius), h, lyr))
+            out.append((t, _wcs_xy(e, [(e.dxf.center.x, e.dxf.center.y)]), float(e.dxf.radius), h, lyr))
         elif t == "LWPOLYLINE":
-            pts = [(float(p[0]), float(p[1])) for p in e.get_points("xy")]
+            pts = _wcs_xy(e, [(float(p[0]), float(p[1])) for p in e.get_points("xy")])
             out.append(("LWPOLYLINE", pts, float(len(pts)), h, lyr))
     return out
 
 
 def _exploded_copies(doc: Any, block_counts: Counter[str]) -> dict[str, dict[str, Any]]:
-    """Loose modelspace geometry that reproduces a block's own geometry (translated and rotated by a multiple of
-    90 degrees, scale 1): an exploded copy of a block. Counted per block, with the handles, so both the inserts and
-    the copies are visible; nothing is added to the insert count."""
+    """Loose modelspace geometry that reproduces a block's own geometry under ANY similarity transform - translation,
+    any rotation, uniform scale and mirroring - i.e. an exploded copy of a block inserted at any angle, size or hand.
+    Each hypothesis comes from mapping two points of one block shape onto two points of one loose entity of the same
+    kind; it is accepted only when EVERY block shape lands exactly (coordinates equal to floating precision) on a loose
+    entity of the same kind (radii scaled). Counted per block with the handles and the transform found; nothing is
+    added to the insert count (the Engineer decides). Non-uniformly scaled copies (circles become ellipses) and blocks
+    without a line or polyline are not claimed."""
     loose = _loose_shapes(doc)
-    index: dict[tuple[Any, ...], list[int]] = {}
-    for i, (t, pts, size, _, _) in enumerate(loose):
+    eps = 1e-5
+    grid: dict[tuple[str, int, int], list[int]] = {}
+    for i, (t, pts, _size, _, _) in enumerate(loose):
         for p in pts:
-            index.setdefault((t, _rk(p[0]), _rk(p[1]), _rk(size)), []).append(i)
+            grid.setdefault((t, round(p[0] / eps), round(p[1] / eps)), []).append(i)
+
+    def near(t: str, x: float, y: float, tol: float) -> set[int]:
+        out: set[int] = set()
+        kx, ky = round(x / eps), round(y / eps)
+        r = max(1, int(math.ceil(tol / eps)))
+        for dx in range(-r, r + 1):
+            for dy in range(-r, r + 1):
+                for j in grid.get((t, kx + dx, ky + dy), []):
+                    if any(math.dist(q, (x, y)) <= tol for q in loose[j][1]):
+                        out.add(j)
+        return out
+
+    by_kind: dict[tuple[str, int], list[int]] = {}
+    sizes: dict[str, list[float]] = {}
+    for i, (t, pts, sz, _, _) in enumerate(loose):
+        by_kind.setdefault((t, len(pts)), []).append(i)
+        if t in ("LINE", "ARC", "CIRCLE"):
+            sizes.setdefault(t, []).append(sz)
+    for v in sizes.values():
+        v.sort()
+
+    def size_exists(t: str, target: float, tol: float) -> bool:
+        v = sizes.get(t, [])
+        k = bisect.bisect_left(v, target - tol)
+        return k < len(v) and v[k] <= target + tol
     out: dict[str, dict[str, Any]] = {}
     used: set[int] = set()
     for name in sorted({b.name for b in doc.blocks if not b.name.startswith("*")}):
         shapes = _block_shapes(doc, name)
         if not shapes or len(shapes) < 2:
             continue
-        t0, p0, s0 = shapes[0]
+        anchors = [k for k, (t, pts, _s) in enumerate(shapes) if t in ("LINE", "LWPOLYLINE") and len(pts) >= 2
+                   and math.dist(pts[0], pts[1]) > eps]
+        if not anchors:
+            continue
+        a_idx = min(anchors, key=lambda k: len(by_kind.get((shapes[k][0], len(shapes[k][1])), [])))
+        at, apts, _as = shapes[a_idx]
+        A, B = apts[0], apts[1]
+        ab = math.dist(A, B)
         copies = []
-        for i, (t, pts, size, h, lyr) in enumerate(loose):
-            if i in used or t != t0 or abs(size - s0) > _DXF_TOL:
+        for i in by_kind.get((at, len(apts)), []):
+            if i in used:
                 continue
-            for rot in range(4):
-                c, sn = [(1, 0), (0, 1), (-1, 0), (0, -1)][rot]
-                rp = lambda q: (q[0] * c - q[1] * sn, q[0] * sn + q[1] * c)  # noqa: E731
-                for anchor in pts[:2]:
-                    ox, oy = anchor[0] - rp(p0[0])[0], anchor[1] - rp(p0[0])[1]
+            lpts = loose[i][1]
+            pairs = [(lpts[k], lpts[(k + 1) % len(lpts)]) for k in range(len(lpts) - (0 if at == "LWPOLYLINE" else 1))]
+            pairs += [(q, p) for p, q in pairs]
+            found = None
+            for P, Q in pairs:
+                s = math.dist(P, Q) / ab
+                if s <= 0:
+                    continue
+                # cheap position-free test first: every scaled length / radius of the block must exist in the drawing
+                if not all(size_exists(bt, bsize * s, eps * max(1.0, s)) for bt, _bp, bsize in shapes
+                           if bt in ("LINE", "ARC", "CIRCLE")):
+                    continue
+                for mirror in (False, True):
+                    ax, ay = A[0], (-A[1] if mirror else A[1])
+                    bx, by = B[0], (-B[1] if mirror else B[1])
+                    ang = math.atan2(Q[1] - P[1], Q[0] - P[0]) - math.atan2(by - ay, bx - ax)
+                    c, sn = math.cos(ang) * s, math.sin(ang) * s
+
+                    def tf(pt: tuple[float, float]) -> tuple[float, float]:
+                        x, y = pt[0], (-pt[1] if mirror else pt[1])
+                        return (P[0] + c * (x - ax) - sn * (y - ay), P[1] + sn * (x - ax) + c * (y - ay))
+
+                    tol = eps * max(1.0, s)
                     hit: list[int] = []
-                    for (bt, bpts, bs) in shapes:
-                        cands = None
+                    for bt, bpts, bsize in shapes:
+                        cands: set[int] | None = None
                         for bp in bpts:
-                            x, y = rp(bp)
-                            ids = set(index.get((bt, _rk(x + ox), _rk(y + oy), _rk(bs)), []))
+                            x, y = tf(bp)
+                            ids = near(bt, x, y, tol)
                             cands = ids if cands is None else cands & ids
+                            if not cands:
+                                break
+                        if bt in ("ARC", "CIRCLE"):
+                            cands = {j for j in (cands or set()) if abs(loose[j][2] - bsize * s) <= tol}
+                        elif bt == "LWPOLYLINE":
+                            cands = {j for j in (cands or set()) if len(loose[j][1]) == len(bpts)}
                         cands = (cands or set()) - used - set(hit)
                         if not cands:
                             break
                         hit.append(min(cands))
                     if len(hit) == len(shapes):
-                        used.update(hit)
-                        copies.append({"handles": [loose[j][3] for j in hit], "layers": sorted({loose[j][4] for j in hit}),
-                                       "rotation_deg": rot * 90})
+                        found = (hit, math.degrees(ang) % 360.0, s, mirror)
                         break
-                if copies and copies[-1]["handles"] and i in used:
+                if found:
                     break
+            if found:
+                hit, deg, s, mirror = found
+                used.update(hit)
+                copies.append({"handles": [loose[j][3] for j in hit], "layers": sorted({loose[j][4] for j in hit}),
+                               "rotation_deg": round(deg, 6), "scale": round(s, 9), "mirrored": mirror})
         if copies:
             out[name] = {"inserted": block_counts.get(name, 0), "exploded_copies": len(copies), "copies": copies}
     return out
@@ -1065,7 +1364,8 @@ def _tokens(s: str) -> set[str]:
 
 def _dxf_integrity(doc: Any, layer_q: dict[str, Any], closed_keys: dict[tuple[Any, ...], list[dict[str, Any]]],
                    open_polys: list[dict[str, Any]], hatch_open: list[dict[str, Any]],
-                   insert_layers: dict[str, Counter[str]], block_counts: Counter[str]) -> dict[str, Any]:
+                   insert_layers: dict[str, Counter[str]], block_counts: Counter[str],
+                   hatch_multi: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Drawing-integrity flags that change a take-off if ignored. Each lists the evidence (layer, handle); none of
     them changes a measured quantity: the reconciler turns those touching a mapped layer / block into a question."""
     dup_same, dup_cross = [], []
@@ -1081,11 +1381,15 @@ def _dxf_integrity(doc: Any, layer_q: dict[str, Any], closed_keys: dict[tuple[An
         if op["vertices"] < 3 or op["length"] <= 0:
             continue
         if op["end_gap"] <= _DXF_TOL:
-            unclosed.append({**op, "reason": "ends meet but the outline is not flagged closed: measured as a length, "
-                                             "its area is not counted"})
-        elif op["layer"] in area_layers and op["end_gap"] < op["length"] * 0.01:
-            unclosed.append({**op, "reason": "open outline on a layer that holds closed areas, with an end gap under "
-                                             "1% of its length: probably meant to bound an area"})
+            unclosed.append({**op, "ends_meet": True,
+                             "reason": "ends meet but the outline is not flagged closed: measured as a length, "
+                                       "its area is not counted"})
+        elif op["layer"] in area_layers:
+            # No gap heuristic: every open outline of 3+ vertices on a layer that holds closed areas is listed with
+            # its actual end gap. Whether a gap is small enough to close is a tolerance Fact (cited or Engineer).
+            unclosed.append({**op, "ends_meet": False,
+                             "reason": f"open outline on a layer that holds closed areas; its ends are {op['end_gap']} "
+                                       "drawing units apart"})
     mixed, name_vs_layer = [], []
     layer_tokens = {lyr: _tokens(lyr) for lyr in layer_q}
     for name, lc in sorted(insert_layers.items()):
@@ -1103,6 +1407,7 @@ def _dxf_integrity(doc: Any, layer_q: dict[str, Any], closed_keys: dict[tuple[An
                 name_vs_layer.append({"block": name, "inserted_on": lyr, "count": lc[lyr],
                                       "layers_matching_block_name": better})
     exploded = _exploded_copies(doc, block_counts)
+    hatch_multi = hatch_multi or []
     flags = []
     if dup_same:
         flags.append("DUPLICATE_CLOSED_OUTLINE_SAME_LAYER")
@@ -1112,6 +1417,8 @@ def _dxf_integrity(doc: Any, layer_q: dict[str, Any], closed_keys: dict[tuple[An
         flags.append("UNCLOSED_OUTLINE")
     if hatch_open:
         flags.append("HATCH_BOUNDARY_NOT_CLOSED")
+    if any(hm["crossing_loops"] for hm in hatch_multi):
+        flags.append("HATCH_LOOPS_CROSS")
     if exploded:
         flags.append("EXPLODED_BLOCK_COPIES")
     if mixed:
@@ -1120,7 +1427,8 @@ def _dxf_integrity(doc: Any, layer_q: dict[str, Any], closed_keys: dict[tuple[An
         flags.append("BLOCK_NAME_MATCHES_ANOTHER_LAYER")
     return {"flags": flags, "duplicate_closed_outlines_same_layer": dup_same,
             "duplicate_closed_outlines_across_layers": dup_cross, "unclosed_outlines": unclosed,
-            "hatches_with_open_boundary": hatch_open, "exploded_block_copies": exploded,
+            "hatches_with_open_boundary": hatch_open, "hatches_with_several_loops": hatch_multi,
+            "exploded_block_copies": exploded,
             "blocks_on_several_layers": mixed, "block_name_vs_layer": name_vs_layer,
             "tolerance_drawing_units": _DXF_TOL}
 

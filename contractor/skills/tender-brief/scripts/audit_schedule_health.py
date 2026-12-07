@@ -15,7 +15,9 @@ Facts in `--config-json`, each cited from the standard / company procedure or co
      "thresholds": {"high_float_working_days": {"value": "...", "source": {...}}, ...},
      "calendar_hours_per_day": {"<clndr_id>": {"value": "...", "source": {...}}}}
 
-A missing Fact exits 3 with a NEEDS_ENGINEER envelope whose `ask_now` is the single next question.
+A missing Fact (or no `--config-json` at all) exits 3 with a NEEDS_ENGINEER envelope whose `ask_now` is the single next
+question and whose `findings_so_far` lists every flag the file already establishes (integrity, out-of-sequence
+progress, actuals after the data date, dates stated twice, contradictory calendar exceptions).
 """
 
 from __future__ import annotations
@@ -29,7 +31,13 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_eitl import NeedsEngineer, emit_needs_engineer  # noqa: E402
-from qs_schedule_engine import assess_schedule_quality, compare_schedule_updates, parse_schedule_file  # noqa: E402
+from qs_schedule_engine import (  # noqa: E402
+    assess_schedule_quality,
+    compare_schedule_updates,
+    parse_schedule_file,
+    progress_integrity_warnings,
+    schedule_findings,
+)
 
 
 def main() -> None:
@@ -53,10 +61,9 @@ def main() -> None:
             print(f"[FAIL] {exc}", file=sys.stderr)
             sys.exit(2)
         return
-    if not args.config_json:
-        print("[AGENT_SCHEMA_REQUIRED] Pass --config-json with the cited assessment facts.", file=sys.stderr)
-        sys.exit(4)
-    cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig"))
+    # No config is not a bare stop: every fact the standard needs is missing, so the engine asks for them in one
+    # NEEDS_ENGINEER envelope (ask_now first) and returns every flag the file already establishes with it.
+    cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig")) if args.config_json else {}
     try:
         parsed = parse_schedule_file(sched)
     except ValueError as exc:
@@ -65,11 +72,14 @@ def main() -> None:
     try:
         result = assess_schedule_quality(parsed, cfg)
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=args.language)
+        prov = getattr(err, "provisional", None)
+        findings = schedule_findings(parsed) + ([{"flag": "PROVISIONAL_RESULT", "result": prov}] if prov else [])
+        emit_needs_engineer(err, language=args.language or cfg.get("language"), findings=findings)
     result["file_metrics"] = parsed["dcma_14_health"]
     result["integrity_warnings"] = parsed.get("integrity_warnings", [])
     result["stored_dates_contradict_logic"] = parsed.get("stored_dates_contradict_logic", [])
     result["summary_task_links"] = parsed.get("summary_task_links", [])
+    result["progress_integrity"] = progress_integrity_warnings(parsed)
     result["calendar_conversion_conflicts"] = [{k: v for k, v in c.items() if not k.startswith("_")}
                                                for c in parsed.get("calendars", []) + parsed.get("work_calendars", [])
                                                if c.get("conversion_conflicts")]

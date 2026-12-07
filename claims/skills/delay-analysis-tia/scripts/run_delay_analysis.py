@@ -22,7 +22,8 @@ Fact stops the run with exit 3 and one question; nothing is defaulted.
 
 Results go to `Delay_Analysis.xlsx` (live formulas reconciled through LibreOffice) with a `Provenance` sheet.
 
-Exit codes: 3 = NEEDS_ENGINEER / zero-assumption gate, 4 = agent contract required,
+Exit codes: 3 = NEEDS_ENGINEER / zero-assumption gate (also when no contract is given: the questions come with
+every flag the programmes establish, and with a PROVISIONAL result whenever the key facts are known),
 5 = Engineer rejected an unreproduced programme, or workbook reconciliation mismatch.
 """
 
@@ -187,17 +188,52 @@ def compare_updates(xers: list[Path], overrides: dict[str, str] | None, proj_id:
 # --------------------------------------------------------------------------------------------
 # Facts
 # --------------------------------------------------------------------------------------------
-def _common_facts(fb: FactBook, contract: dict[str, Any], key_candidates: list[dict[str, Any]]) -> dict[str, Any]:
+def _threshold_fact(fb: FactBook, contract: dict[str, Any], sources: list[tuple[Path, Network]]) -> Any:
+    """The critical-float threshold a programme states (PROJECT.critical_drtn_hr_cnt) is a document Fact: it is read
+    and cited, never asked. Several updates or a contract value that disagree are a DOCUMENT_CONFLICT; an Engineer
+    value is a ruling (it decides only where the statements differ, and is ledgered with them)."""
+    q = Question("facts.critical_float_threshold_hours", "decides which activities are reported as critical",
+                 "At or below how many hours of total float is an activity critical for this analysis?",
+                 "عند أي عدد من ساعات الفائض الكلي أو أقل يُعد النشاط حرجًا في هذا التحليل؟")
+    stmts = []
+    for x, n in sources:
+        v = str(n.project.get("critical_drtn_hr_cnt") or "").strip()
+        if v:
+            cpt = str(n.project.get("critical_path_type") or "").strip()
+            stmts.append({"value": v, "source": _doc(x, f"PROJECT proj_id={n.project.get('proj_id')} critical_drtn_hr_cnt"
+                                                        + (f" (critical_path_type {cpt})" if cpt else ""))})
+    given = (contract.get("facts") or {}).get("critical_float_threshold_hours")
+    if not stmts:
+        return fb.get("facts.critical_float_threshold_hours", q, kind="decimal", impact="DECISIVE")
+    local: dict[str, Any] = {"statements": list(stmts)}
+    if isinstance(given, dict):
+        if "statements" in given:
+            local["statements"] += list(given["statements"])
+            if "ruling" in given:
+                local["ruling"] = given["ruling"]
+        elif (given.get("source") or {}).get("type") == "engineer":
+            local["statements"].append(given)
+            local["ruling"] = given
+        else:
+            local["statements"].append(given)
+    elif given is not None:
+        local["statements"].append({"value": given})  # a bare value: refused by the fact gate with the question
+    sub = FactBook({"facts": {"critical_float_threshold_hours": local}})
+    v = sub.get("facts.critical_float_threshold_hours", q, kind="decimal", impact="DECISIVE")
+    fb.used.extend(sub.used)
+    fb.missing.extend(sub.missing)
+    return v
+
+
+def _common_facts(fb: FactBook, contract: dict[str, Any], key_candidates: list[dict[str, Any]],
+                  sources: list[tuple[Path, Network]] | None = None) -> dict[str, Any]:
     f: dict[str, Any] = {}
     f["key"] = fb.get("facts.key_activity_code", Question(
         "facts.key_activity_code", "the delay is measured to this activity (contract or sectional completion)",
         "Which activity represents the contractual completion date the delay is measured to?",
         "ما هو النشاط الذي يمثل تاريخ الإنجاز التعاقدي الذي يُقاس التأخير إليه؟"), kind="text", candidates=key_candidates,
         impact="DECISIVE")
-    f["threshold_h"] = fb.get("facts.critical_float_threshold_hours", Question(
-        "facts.critical_float_threshold_hours", "decides which activities are reported as critical",
-        "At or below how many hours of total float is an activity critical for this analysis?",
-        "عند أي عدد من ساعات الفائض الكلي أو أقل يُعد النشاط حرجًا في هذا التحليل؟"), kind="decimal", impact="DECISIVE")
+    f["threshold_h"] = _threshold_fact(fb, contract, sources or [])
     dec = fb.get("facts.delay_reporting.decimals", Question(
         "facts.delay_reporting.decimals", "the precision the delay is stated in",
         "To how many decimal places is the delay to be stated (days)?",
@@ -210,13 +246,26 @@ def _common_facts(fb: FactBook, contract: dict[str, Any], key_candidates: list[d
     return f
 
 
-def _acceptance(fb: FactBook, contract: dict[str, Any], label: str) -> str | None:
+def _acceptance(fb: FactBook, contract: dict[str, Any], label: str,
+                repros: list[tuple[Path, dict[str, Any]]] | None = None) -> str | None:
+    """DECISIVE and asked first: the programme does not reproduce its own stored dates. The two readings of the same
+    file (P6's stored dates vs. its logic, calendars and options recomputed) are the cited options."""
+    detail = "; ".join(f"{x.name}: {r['mismatched_values']} of {r['values_checked']} stored values not reproduced "
+                       f"({', '.join(f'{k} {v}' for k, v in list(r.get('mismatch_by_field', {}).items())[:4])})"
+                       for x, r in (repros or []) if r.get("mismatched_values"))
+    files = ", ".join(x.name for x, r in (repros or []) if r.get("mismatched_values")) or label
+    opts = [{"value": "ACCEPT_UNREPRODUCED_PROGRAMME",
+             "label": "analyse on the programme as it is (its logic recomputed; the stored dates are not relied on)",
+             "source": {"type": "document", "file": files, "locator": "TASKPRED logic, CALENDAR, SCHEDOPTIONS (recomputed)"}},
+            {"value": "REJECT", "label": "do not analyse on it: ask for a rescheduled export / the native schedule",
+             "source": {"type": "document", "file": files, "locator": "TASK early/late dates and total float as stored"}}]
     val = fb.get("facts.unreproduced_programme_acceptance", Question(
         "facts.unreproduced_programme_acceptance",
-        f"the engine does not reproduce every date P6 stored in {label}, so the analysis rests on the Engineer",
-        "The engine does not reproduce every date P6 stored in this programme. Proceed on it?",
-        "المحرك لا يعيد إنتاج كل التواريخ المخزنة في هذا البرنامج. هل نتابع عليه؟",
-        options=[{"value": v} for v in ACCEPT]), kind="enum", choices=ACCEPT, impact="DECISIVE")
+        f"the programme does not reproduce its own stored dates ({detail or label}); every delay figure rests on "
+        "which reading is accepted",
+        f"The programme does not reproduce its stored dates ({detail or label}). Accept it as it is, or reject it?",
+        f"البرنامج لا يعيد إنتاج تواريخه المخزنة ({detail or label}). هل نقبله كما هو أم نرفضه؟",
+        options=opts), kind="enum", choices=ACCEPT, impact="DECISIVE")
     raw = (contract.get("facts") or {}).get("unreproduced_programme_acceptance") or {}
     if val is not None and (raw.get("source") or {}).get("type") != "engineer":
         fb.used.pop()
@@ -224,9 +273,9 @@ def _acceptance(fb: FactBook, contract: dict[str, Any], label: str) -> str | Non
                            "reason": "'facts.unreproduced_programme_acceptance' can only be the Engineer's decision",
                            "question": Question("facts.unreproduced_programme_acceptance",
                                                 "only the Engineer can accept an unreproduced programme",
-                                                "Proceed on a programme the engine does not fully reproduce?",
-                                                "هل نتابع على برنامج لا يعيد المحرك إنتاجه بالكامل؟",
-                                                [{"value": v} for v in ACCEPT], "DECISIVE").as_dict()})
+                                                "The programme does not reproduce its stored dates. Accept it as it is, "
+                                                "or reject it?", "البرنامج لا يعيد إنتاج تواريخه المخزنة. هل نقبله أم نرفضه؟",
+                                                opts, "DECISIVE").as_dict()})
         return None
     return val
 
@@ -325,6 +374,72 @@ def _apply_fragnet(fb: FactBook, net: Network, frag: dict[str, Any], idx: int, r
         net.links.append(Link(p.task_id, s.task_id, kind, int(lag * 60)))
 
 
+def _fragnet_checks(fb: FactBook, net: Network, frags: list[dict[str, Any]], xer: Path) -> list[dict[str, Any]]:
+    """Findings on each fragnet, from cited facts only: its event date against the update's data date (a TIA inserts
+    an event into the last update BEFORE it; an earlier-dated event may already be in the progress) and its logic
+    ties into the programme (a fragnet with no tie in or no tie out cannot move any programme date)."""
+    findings: list[dict[str, Any]] = []
+    prog_codes = {a.code for a in net.acts.values()}
+    dd = net.data_date
+    for i, fr in enumerate(frags):
+        eid = str(fr.get("event_id") or f"#{i}")
+        tag = f"fragnets[{eid}]"
+        if fr.get("event_date") is not None:
+            ed = _sub(fb, fr, "event_date", f"{tag}.event_date", "the event date decides which update the TIA uses",
+                      f"On what date did delay event {eid} occur (cite the notice / record)?",
+                      f"في أي تاريخ وقع حدث التأخير {eid} (اذكر الإشعار أو السجل)؟", kind="text")
+            try:
+                edt = datetime.fromisoformat(str(ed)) if ed is not None else None
+            except ValueError:
+                edt = None
+                fb.missing.append({"field": f"{tag}.event_date", "reason": f"'{tag}.event_date' is not an ISO date",
+                                   "question": Question(f"{tag}.event_date", "an ISO date is needed",
+                                                        f"What is the date of event {eid} (YYYY-MM-DD)?",
+                                                        f"ما تاريخ الحدث {eid}؟").as_dict()})
+            if edt is not None and edt < dd:
+                fnd = {"flag": "EVENT_BEFORE_DATA_DATE", "event": eid, "event_date": str(ed),
+                       "data_date": fmt_dt(dd), "data_date_source": _doc(xer, "PROJECT last_recalc_date"),
+                       "event_date_source": (fr.get("event_date") or {}).get("source")}
+                findings.append(fnd)
+                _sub(fb, fr, "update_selection", f"{tag}.update_selection",
+                     f"event {eid} ({ed}) is dated before the update's data date ({fmt_dt(dd)}): its effect may "
+                     "already be in the recorded progress",
+                     f"Event {eid} is dated {ed}, before the data date {fmt_dt(dd)} of {xer.name}. A) Re-run on the last "
+                     "update whose data date precedes the event  B) Proceed on this update  C) Stop",
+                     f"الحدث {eid} بتاريخ {ed} قبل تاريخ بيانات {xer.name} ({fmt_dt(dd)}). أ) إعادة التحليل على آخر تحديث "
+                     "يسبق الحدث  ب) المتابعة على هذا التحديث  ج) إيقاف",
+                     kind="enum", choices=("USE_EARLIER_UPDATE", "PROCEED_ON_THIS_UPDATE", "STOP"), impact="DECISIVE")
+        elif fr.get("event_id"):
+            findings.append({"flag": "EVENT_DATE_NOT_STATED", "event": eid,
+                             "note": "event-vs-data-date check not run: give fragnets[].event_date (cited)"})
+        acts = {str(a.get("code")) for a in fr.get("activities") or []}
+        links = fr.get("links") or []
+        tie_in = [ln for ln in links if str(ln.get("pred")) in prog_codes and str(ln.get("succ")) in acts]
+        tie_out = [ln for ln in links if str(ln.get("pred")) in acts and str(ln.get("succ")) in prog_codes]
+        if acts and (not tie_in or not tie_out):
+            kind = "FRAGNET_HAS_NO_LOGIC" if not links else ("FRAGNET_NOT_TIED_OUT" if not tie_out else "FRAGNET_NOT_TIED_IN")
+            findings.append({"flag": kind, "event": eid, "activities": sorted(acts), "links": len(links),
+                             "note": "without a tie out to the programme the fragnet cannot move any programme date; "
+                                     "without a tie in it floats from the data date"})
+            _sub(fb, fr, "logic_ties_confirmed", f"{tag}.logic_ties_confirmed",
+                 f"fragnet {eid} has {len(tie_in)} ties in and {len(tie_out)} ties out to the programme",
+                 f"Fragnet {eid} has {len(tie_in)} logic ties into and {len(tie_out)} out of the programme, so it "
+                 "cannot show its effect. A) Add the ties from the event record  B) Confirm it as it is",
+                 f"الشبكة الفرعية {eid} لها {len(tie_in)} علاقة داخلة و{len(tie_out)} خارجة. أ) إضافة العلاقات  ب) تأكيدها كما هي",
+                 kind="enum", choices=("ADD_TIES", "CONFIRMED_AS_IS"), impact="DECISIVE")
+    return findings
+
+
+def _raise_with(fb: FactBook, findings: list[dict[str, Any]], provisional: dict[str, Any] | None) -> None:
+    """Every pending fact is asked together; the flags and any provisional result travel with the questions."""
+    if not fb.missing:
+        return
+    err = NeedsEngineer(fb.missing)
+    err.findings = findings  # type: ignore[attr-defined]
+    err.provisional = provisional  # type: ignore[attr-defined]
+    raise err
+
+
 def run_tia(xer: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
     fb = FactBook(contract)
     overrides = _scheduling_overrides(fb, contract)
@@ -338,19 +453,23 @@ def run_tia(xer: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBo
     base = load_network(xer, proj_id=proj_id, option_overrides=overrides)
     schedule(base)
     repro = compare_with_p6(base)
+    # DECISIVE and first: whether the programme reproduces its own stored dates decides whether anything follows.
+    acc = _acceptance(fb, contract, xer.name, [(xer, repro)]) if repro["mismatched_values"] else None
     has_succ = {ln.pred for ln in base.links}
     cands = [{"value": a.code, "source": _doc(xer, f"TASK task_code={a.code} ({a.name})")}
              for a in base.acts.values() if a.is_finish_milestone or (a.task_id not in has_succ and not a.is_level_of_effort)]
-    f = _common_facts(fb, contract, cands[:12])
+    f = _common_facts(fb, contract, cands[:12], [(xer, base)])
     frags = contract.get("fragnets") or []
     _gate(bool(frags), "at least one fragnet is required for a TIA.")
     probe_net = load_network(xer, proj_id=proj_id, option_overrides=overrides)
     for i, fr in enumerate(frags):
         _apply_fragnet(fb, probe_net, fr, i, read_facts=True)
+    findings = _fragnet_checks(fb, base, frags, xer)
     if repro["mismatched_values"]:
-        acc = _acceptance(fb, contract, xer.name)
-    else:
-        acc = None
+        findings.insert(0, {"flag": "PROGRAMME_DOES_NOT_REPRODUCE_STORED_DATES", "file": xer.name,
+                            "mismatched_values": repro["mismatched_values"], "values_checked": repro["values_checked"],
+                            "mismatch_by_field": repro.get("mismatch_by_field"),
+                            "sample": repro.get("sample_mismatches", [])[:5]})
     base_key = _by_code(base).get(f["key"]) if f["key"] else None
     if f["key"]:
         _gate(base_key is not None, f"key_activity_code '{f['key']}' is not in the programme.",
@@ -359,11 +478,36 @@ def run_tia(xer: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBo
               ar=f"النشاط '{f['key']}' غير موجود في {xer.name}. ما النشاط الذي يمثل الإنجاز التعاقدي؟",
               options=cands[:12])
     day_min = _day_minutes(fb, base_key, xer) if base_key is not None else None
-    fb.require_complete()
+    if fb.missing:
+        prov = None
+        frag_def = (".activities[", ".links[", ".source", ".event_date")  # facts the fragnet itself needs
+        if base_key is not None and day_min and not any(m_["field"].startswith("fragnets[") and
+                                                        any(t in m_["field"] for t in frag_def) for m_ in fb.missing):
+            try:  # provisional: exact working hours and unrounded days; never rounded or filled
+                prov = _tia_scenarios(xer, proj_id, overrides, frags, f, base_key, day_min, fb, provisional=True)
+            except Exception as exc:  # noqa: BLE001 - a provisional figure is a convenience, never a reason to stop
+                prov = {"not_computed": str(exc)}
+        _raise_with(fb, findings, {"method": "TIA_PROSPECTIVE", "data_date": fmt_dt(base.data_date),
+                                   "p6_reproduction": {k: repro[k] for k in ("values_checked", "mismatched_values")},
+                                   "scenarios": prov, "status": "PROVISIONAL"})
     if acc == "REJECT":
-        return {"status": "PROGRAMME_REJECTED_BY_ENGINEER", "p6_reproduction": repro}, fb
-    rnd: Rounding = f["rounding"]
-    thr_min = int(f["threshold_h"] * 60)
+        return {"status": "PROGRAMME_REJECTED_BY_ENGINEER", "p6_reproduction": repro, "findings": findings}, fb
+    res = _tia_scenarios(xer, proj_id, overrides, frags, f, base_key, day_min, fb, provisional=False)
+    return {"method": "TIA_PROSPECTIVE", "data_date": fmt_dt(base.data_date),
+            "key_activity": {"code": f["key"], "name": base_key.name, "unimpacted_early_finish": fmt_dt(base_key.ef),
+                             "unimpacted_dt": base_key.ef, "calendar": base_key.cal.name},
+            "rounding": f["rounding"].as_dict(), "critical_float_threshold_hours": str(f["threshold_h"]),
+            "p6_reproduction": repro, "findings": findings, "scenarios": res}, fb
+
+
+def _tia_scenarios(xer: Path, proj_id: str | None, overrides: dict[str, str] | None, frags: list[dict[str, Any]],
+                   f: dict[str, Any], base_key: Activity, day_min: int, fb: FactBook, *, provisional: bool
+                   ) -> list[dict[str, Any]]:
+    rnd: Rounding | None = f["rounding"]
+    thr_min = int(f["threshold_h"] * 60) if f["threshold_h"] is not None else None
+
+    def q(v: Decimal) -> Any:
+        return rnd.q(v) if rnd is not None else str(v)
 
     def run(name: str, chosen: list[dict[str, Any]]) -> dict[str, Any]:
         net = load_network(xer, proj_id=proj_id, option_overrides=overrides)
@@ -372,29 +516,32 @@ def run_tia(xer: Path, contract: dict[str, Any]) -> tuple[dict[str, Any], FactBo
         schedule(net)
         k = _by_code(net)[f["key"]]
         wd_min = k.cal.work_between(base_key.ef, k.ef)
-        crit = set(critical_path(net, thr_min))
-        return {
+        crit = set(critical_path(net, thr_min)) if thr_min is not None else None
+        out = {
             "scenario": name, "fragnets": [fr["event_id"] for fr in chosen],
             "key_early_finish": fmt_dt(k.ef), "key_early_finish_dt": k.ef,
-            "delay_calendar_days": rnd.q(Decimal(int((k.ef - base_key.ef).total_seconds())) / Decimal(86400)),
-            "delay_working_days": rnd.q(Decimal(wd_min) / Decimal(day_min)),
+            "delay_calendar_days": q(Decimal(int((k.ef - base_key.ef).total_seconds())) / Decimal(86400)),
+            "delay_working_days": q(Decimal(wd_min) / Decimal(day_min)),
             "delay_working_hours": Decimal(wd_min) / Decimal(60),
             "key_total_float_hr": Decimal(k.total_float_min) / Decimal(60) if k.total_float_min is not None else None,
-            "critical_fragnet_activities": [a.code for a in net.acts.values()
-                                            if a.task_id.startswith("FRAG::") and a.code in crit],
+            "critical_fragnet_activities": None if crit is None else [
+                a.code for a in net.acts.values() if a.task_id.startswith("FRAG::") and a.code in crit],
             "sources": [fr.get("source") for fr in chosen],
         }
+        if provisional:
+            out.pop("key_early_finish_dt")
+            out["delay_working_hours"] = str(out["delay_working_hours"])
+            out["key_total_float_hr"] = None if out["key_total_float_hr"] is None else str(out["key_total_float_hr"])
+            out["note"] = ("PROVISIONAL: " + ("unrounded (rounding pending); " if rnd is None else "")
+                           + ("critical list pending the threshold" if crit is None else ""))
+        return out
 
     scenarios: list[dict[str, Any]] = []
     if len(frags) > 1:
         for fr in frags:
             scenarios.append(run(f"Individual: {fr.get('event_id')}", [fr]))
     scenarios.append(run("Cumulative: all fragnets", frags))
-    return {"method": "TIA_PROSPECTIVE", "data_date": fmt_dt(base.data_date),
-            "key_activity": {"code": f["key"], "name": base_key.name, "unimpacted_early_finish": fmt_dt(base_key.ef),
-                             "unimpacted_dt": base_key.ef, "calendar": base_key.cal.name},
-            "rounding": rnd.as_dict(), "critical_float_threshold_hours": str(f["threshold_h"]),
-            "p6_reproduction": repro, "scenarios": scenarios}, fb
+    return scenarios
 
 
 # --------------------------------------------------------------------------------------------
@@ -424,17 +571,20 @@ def run_windows(xers: list[Path], contract: dict[str, Any]) -> tuple[dict[str, A
               "updates? A) Replace the duplicate with the correct update  B) Remove one file  C) Stop"),
           ar="تحديثان يحملان نفس تاريخ البيانات. أ) استبدال المكرر بالتحديث الصحيح  ب) حذف أحد الملفين  ج) إيقاف",
           options=[{"value": "REPLACE_DUPLICATE"}, {"value": "REMOVE_ONE"}, {"value": "STOP"}])
+    unrepro = [x.name for x, _, r in nets if r["mismatched_values"]]
+    acc = _acceptance(fb, contract, ", ".join(unrepro), [(x, r) for x, _, r in nets]) if unrepro else None
+    findings = [{"flag": "PROGRAMME_DOES_NOT_REPRODUCE_STORED_DATES", "file": x.name,
+                 "mismatched_values": r["mismatched_values"], "values_checked": r["values_checked"]}
+                for x, _, r in nets if r["mismatched_values"]]
     first = nets[0][1]
     has_succ = {ln.pred for ln in first.links}
     cands = [{"value": a.code, "source": _doc(nets[0][0], f"TASK task_code={a.code} ({a.name})")}
              for a in first.acts.values() if a.is_finish_milestone or (a.task_id not in has_succ and not a.is_level_of_effort)]
-    f = _common_facts(fb, contract, cands[:12])
+    f = _common_facts(fb, contract, cands[:12], [(x, n) for x, n, _ in nets])
     same = fb.get("facts.updates_are_same_project", Question(
         "facts.updates_are_same_project", f"the files carry project names {sorted(map(str, names))}",
         "Are these files successive updates of the same project programme?",
         "هل هذه الملفات تحديثات متتالية لبرنامج المشروع نفسه؟"), kind="bool", impact="DECISIVE")
-    unrepro = [x.name for x, _, r in nets if r["mismatched_values"]]
-    acc = _acceptance(fb, contract, ", ".join(unrepro)) if unrepro else None
     keys = [(_by_code(n).get(f["key"]) if f["key"] else None) for _, n, _ in nets]
     if f["key"]:
         missing_in = [x.name for (x, _, _), k in zip(nets, keys) if k is None]
@@ -445,7 +595,22 @@ def run_windows(xers: list[Path], contract: dict[str, Any]) -> tuple[dict[str, A
               ar=f"النشاط الرئيسي '{f['key']}' غير موجود في {', '.join(missing_in)}. ما النشاط الذي يمثل الإنجاز في كل تحديث؟",
               options=cands[:12])
     day_min = _day_minutes(fb, keys[0], nets[0][0]) if keys[0] is not None else None
-    fb.require_complete()
+    for (xa, _, _), (xb, _, _) in zip(nets, nets[1:]):
+        chg = compare_schedule_updates(xa, xb)
+        if chg["summary"]["recorded_actuals_changed"]:
+            findings.append({"flag": "RECORDED_ACTUALS_CHANGED_BETWEEN_UPDATES", "earlier": xa.name, "later": xb.name,
+                             "changes": chg["recorded_actuals_changed"][:20]})
+    if fb.missing:
+        prov = None
+        if f["key"] and all(k is not None for k in keys) and day_min:
+            prov = [{"window": f"{fmt_dt(na.data_date)} -> {fmt_dt(nb.data_date)}", "opening_update": xa.name,
+                     "closing_update": xb.name, "key_finish_opening": fmt_dt(_finish(ka)),
+                     "key_finish_closing": fmt_dt(_finish(kb)),
+                     "delay_working_hours": str(Decimal(ka.cal.work_between(_finish(ka), _finish(kb))) / Decimal(60)),
+                     "delay_working_days_unrounded": str(Decimal(ka.cal.work_between(_finish(ka), _finish(kb)))
+                                                         / Decimal(day_min)), "note": "PROVISIONAL"}
+                    for (xa, na, _), (xb, nb, _), ka, kb in zip(nets, nets[1:], keys, keys[1:])]
+        _raise_with(fb, findings, {"method": "WINDOWS_CONTEMPORANEOUS", "windows": prov, "status": "PROVISIONAL"})
     _gate(same is True, "the Engineer did not confirm the files are updates of the same project.",
           field="facts.updates_are_same_project",
           en="You stated these files are not updates of the same programme; a windows analysis needs one programme's "
@@ -488,7 +653,7 @@ def run_windows(xers: list[Path], contract: dict[str, Any]) -> tuple[dict[str, A
             "critical_activities_opening": len(crit_a), "critical_path_slippers": movers[:200],
         })
     return {"method": "WINDOWS_CONTEMPORANEOUS", "key_activity": {"code": f["key"], "name": keys[0].name},
-            "rounding": rnd.as_dict(), "critical_float_threshold_hours": str(f["threshold_h"]),
+            "rounding": rnd.as_dict(), "critical_float_threshold_hours": str(f["threshold_h"]), "findings": findings,
             "updates": [{"file": x.name, "data_date": fmt_dt(n.data_date), "p6_reproduction": r} for x, n, r in nets],
             "windows": windows,
             "causation": "NOT_ASSIGNED: the windows measure movement; attributing it to events is the Engineer's call."}, fb
@@ -577,6 +742,42 @@ def write_report(out: Path, res: dict[str, Any], contract: dict[str, Any], ledge
     return expected
 
 
+def _pre_findings(xers: list[Path], contract: dict[str, Any]) -> dict[str, Any]:
+    """Flags each programme establishes before any analysis fact is known: reproduction of its own stored dates, the
+    critical-float threshold it states, and its progress integrity (out-of-sequence, actuals after the data date,
+    dates stated twice). A programme that cannot be loaded yet is reported, never guessed."""
+    from qs_schedule_engine import parse_schedule_file, schedule_findings
+
+    out: dict[str, Any] = {"findings": [], "repros": [], "decisions": []}
+    try:
+        fbx = FactBook(contract)
+        ov = _scheduling_overrides(fbx, contract)
+    except Exception:  # noqa: BLE001
+        ov = None
+    for x in xers:
+        try:
+            n = load_network(x, option_overrides=ov)
+            schedule(n)
+            r = compare_with_p6(n)
+            out["findings"].append({"flag": "P6_REPRODUCTION", "file": x.name, "values_checked": r["values_checked"],
+                                    "mismatched_values": r["mismatched_values"],
+                                    "critical_float_threshold_stated": n.project.get("critical_drtn_hr_cnt") or None,
+                                    "data_date": fmt_dt(n.data_date)})
+            if r["mismatched_values"]:
+                out["repros"].append((x, r))
+        except ScheduleError as exc:
+            out["findings"].append({"flag": "PROGRAMME_NOT_YET_SCHEDULABLE", "file": x.name, "detail": str(exc)})
+            if isinstance(exc, EngineerDecision):  # asked with the others, ranked by impact (conflicts first)
+                out["decisions"].append(exc.as_missing())
+            elif isinstance(exc, MissingOptions):
+                out["decisions"] += _options_question(exc).missing
+        try:
+            out["findings"] += schedule_findings(parse_schedule_file(x))
+        except Exception as exc:  # noqa: BLE001
+            out["findings"].append({"flag": "PROGRAMME_NOT_READ", "file": x.name, "detail": str(exc)})
+    return out
+
+
 def _options_question(err: MissingOptions) -> NeedsEngineer:
     return NeedsEngineer([{"field": f"scheduling_options.{k}",
                            "reason": f"'scheduling_options.{k}' is not stated in the XER",
@@ -612,18 +813,24 @@ def main() -> None:
                 return
             print(json.dumps([probe(x, ov, args.proj_id) for x in xers], ensure_ascii=False, indent=2, default=str))
             return
-        if not args.contract_json:
-            print("[AGENT_SCHEMA_REQUIRED] Run --probe, then write the contract: cited facts (method, key activity, "
-                  "critical-float threshold, delay reporting) and cited fragnets; pass --contract-json.", file=sys.stderr)
-            sys.exit(4)
-        contract = json.loads(Path(args.contract_json).read_text(encoding="utf-8-sig"))
+        # No contract is not a bare stop: the method (and, first, the acceptance of a programme that does not
+        # reproduce its own dates) is asked, with every flag the programmes already establish.
+        contract = json.loads(Path(args.contract_json).read_text(encoding="utf-8-sig")) if args.contract_json else {}
         fb0 = FactBook(contract)
+        pre = _pre_findings(xers, contract)
+        if pre["repros"] and "unreproduced_programme_acceptance" not in (contract.get("facts") or {}):
+            _acceptance(fb0, contract, ", ".join(x.name for x, _ in pre["repros"]), pre["repros"])
+        seen_q = set()
+        for dq in pre["decisions"]:
+            if dq["field"] not in seen_q:
+                seen_q.add(dq["field"])
+                fb0.missing.append(dq)
         method = fb0.get("facts.analysis_method", Question(
             "facts.analysis_method", "the method decides what is measured; CharterQS never chooses it",
             "Which delay-analysis method applies (as the contract or the Engineer requires)?",
             "ما طريقة تحليل التأخير المطلوبة (حسب العقد أو المهندس)؟",
             [{"value": m} for m in METHODS]), kind="enum", choices=METHODS, impact="DECISIVE")
-        fb0.require_complete()
+        _raise_with(fb0, pre["findings"], None)
         if method == "TIA_PROSPECTIVE":
             _gate(len(xers) == 1, "a TIA runs on one update (pass a single --xer).")
             res, fb = run_tia(xers[0], contract)
@@ -631,7 +838,10 @@ def main() -> None:
             res, fb = run_windows(xers, contract)
         ledger = fb0.ledger() + fb.ledger()
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=contract.get("language"))
+        fnd = list(getattr(err, "findings", None) or [])
+        if getattr(err, "provisional", None):
+            fnd.append({"flag": "PROVISIONAL_RESULT", "result": json.loads(json.dumps(err.provisional, default=str))})
+        emit_needs_engineer(err, language=contract.get("language"), findings=fnd)
         return
     except MissingOptions as err:
         emit_needs_engineer(_options_question(err), language=contract.get("language"))
@@ -640,6 +850,9 @@ def main() -> None:
         emit_needs_engineer(_stop_as_question(exc), language=contract.get("language"))
         return
 
+    seen_ledger: set[str] = set()
+    ledger = [e for e in ledger if not (json.dumps(e, sort_keys=True, default=str) in seen_ledger
+                                        or seen_ledger.add(json.dumps(e, sort_keys=True, default=str)))]
     if res.get("status") == "PROGRAMME_REJECTED_BY_ENGINEER":
         print(json.dumps({**res, "provenance": ledger}, ensure_ascii=False, indent=2, default=str))
         sys.exit(5)

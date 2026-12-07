@@ -27,6 +27,7 @@ Transforms any construction tender (regardless of language, country, Excel/PDF B
    ```bash
    uv run --no-project scripts/probe_tender_structure.py --input "<tender_path>" --out ".tender/probe.json"
    ```
+   For schedules the probe adds `progress_integrity` (out-of-sequence progress incl. completed predecessors, actuals after the data date, remaining = original on started work, percent / remaining contradictions, a field or project start stated twice, calendar dates both working and non-working); for DXF, `hatches_with_several_loops` and open outlines with their actual end gap; for IFC, `conflicted_quantities` (both readings kept) and a `unit_check` that offers only definitional or documented units.
 
 2. **Agent Brain - Synthesize Project Schema Contract:**
    Consult `references/schema-contract-spec.md` and inspect `.tender/probe.json`:
