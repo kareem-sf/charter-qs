@@ -34,6 +34,11 @@ HARD_COST | RETENTION_RELEASE | ADVANCE_PAYMENT | SOFT_COST | CONTINGENCY | OTHE
   (DOCUMENT_CONFLICT with both values); `CHAIN_BREAK` and `CERTIFICATE_GAP` between certificates.
 - `CERTIFICATE_ALREADY_FUNDED`, `CERTIFICATE_CITED_TWICE`, `LINE_EXCEEDS_SUPPORT` (e.g. gross requested instead of
   net), `LINE_BELOW_SUPPORT`, `LINE_WITHOUT_SUPPORT`, `CONTINGENCY_EXCEEDED`, `FACILITY_EXCEEDED`, `NOT_IN_BALANCE`.
+- Soft-cost invoices funded by earlier draws (`facility.invoices_funded_previously`: register entries with the amount
+  funded): `INVOICE_ALREADY_FUNDED` / `INVOICE_PARTLY_FUNDED` (only the balance supports the line);
+  `INVOICE_CITED_TWICE`; an invoice with the same vendor and number as another id (in the register or this request) is
+  `POSSIBLE_DUPLICATE_INVOICE` and asked (`invoices[].same_as.<id>`), never merged by the engine.
+- Non-blocking: supported amounts of every line whose support is known are returned in `provisional` with the question.
 - Two documents stating different drawn-to-date figures (`statements`): DOCUMENT_CONFLICT, asked first.
 
 ## Workflow

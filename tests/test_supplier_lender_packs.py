@@ -123,9 +123,9 @@ def test_price_adjustment_printed_mismatch_and_late_rule(tmp_path: Path) -> None
 
 # ------------------------------------------------------------------ supplier quotation
 def sq_cfg() -> dict:
-    resp = {k: F(v) for k, v in {"main_carriage": "SELLER", "insurance": "SELLER", "export_clearance": "NOT_APPLICABLE",
-                                  "import_clearance": "NOT_APPLICABLE", "unloading_at_destination": "SELLER"}.items()}
-    resp["risk_transfer_point"] = F("at discharge")
+    resp = F({"main_carriage": "SELLER", "insurance": "SELLER", "export_clearance": "NOT_APPLICABLE",
+              "import_clearance": "NOT_APPLICABLE", "unloading_at_destination": "SELLER",
+              "risk_transfer_point": "at discharge"})  # one cited matrix, one question when missing
     return {
         "quotation": {"currency": F("USD"), "currency_decimals": F(2), "quote_date": F("2025-07-08")},
         "rfq": {"currency": F("USD")},

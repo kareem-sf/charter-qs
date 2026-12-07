@@ -18,8 +18,11 @@ metadata:
 - Which activity needs each material is a Fact. When it is missing the engine lists programme activities whose names
   share a word with the material, each cited to its `TASK` row, as options; it never picks one.
 - START or FINISH need point, buffer, transit, lead time and approval periods are Facts from the quotation, the RFQ,
-  the specification's submittal clause, or the Engineer. Weeks convert by 7; working days need the Engineer's
-  calendar-day equivalent.
+  the specification's submittal clause, or the Engineer. Weeks convert by 7; a period in working days names a cited
+  working calendar (`calendars.<name>`: working weekdays, holidays with the period the list covers, counting rule) and
+  is worked back step by step with live `WORKDAY.INTL` formulas; a count past the holiday list is asked.
+- Non-blocking: a pending period leaves the later dates blank in `<out>_PROVISIONAL.xlsx`; the steps already known
+  (required on site, leave supplier by ...) are returned with the question.
 - The need date is the programme's own forecast date (P6 remaining dates, MS Project dates of unstarted tasks). When
   the file does not state it the engine asks for a rescheduled export or a confirmed date; early, target and baseline
   dates are never substituted. An activity with an actual start is flagged `ACTIVITY_ALREADY_PAST_NEED_POINT`.
@@ -27,7 +30,7 @@ metadata:
 ## Workflow
 
 1. Write the contract: `{"materials": [{"item", "activity_code", "need", "site_buffer_days", "transit_days",
-   "lead_time": {"value", "unit"}, "approval_days"}]}`, every value a Fact.
+   "lead_time": {"value", "unit", "calendar"}, "approval_days"}], "calendars": {...}}`, every value a Fact.
 2. Run `scripts/plan_deliveries_from_programme.py --schedule <programme.xer|.xml> --config-json <deliveries.json> --out Delivery_Schedule.xlsx`.
 3. Exit 3: ask `ask_now`. Exit 2: the programme file is unreadable. Exit 0: present `deliveries` and the
    `ORDER_DATE_ALREADY_PASSED` flags with the activity's total float from the file.

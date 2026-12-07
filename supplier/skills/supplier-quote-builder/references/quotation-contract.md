@@ -20,23 +20,29 @@ engine asks; the Engineer's answer is the `ruling`).
     "pack_size": "Fact (optional)", "discount_pct": "Fact (optional)",
     "rounding": "Fact {\"decimals\": n, \"mode\": ROUND_HALF_UP | ROUND_DOWN | ROUND_UP} or \"NONE\"",
     "expiry_date": "Fact (optional, overrides the quotation expiry)",
-    "lead_time": {"value": "Fact", "unit": "Fact CALENDAR_DAYS | WEEKS | WORKING_DAYS", "from": "Fact",
-                  "calendar_days_equivalent": "Fact (asked for working days)"},
+    "lead_time": {"value": "Fact int", "unit": "Fact CALENDAR_DAYS | WEEKS | WORKING_DAYS", "from": "Fact",
+                  "calendar": "Fact (name of a calendar under 'calendars'; working days only)"},
+    "taxable": "Fact bool (optional; per-line tax)", "printed_tax": {"Sales Tax": "Fact (optional per-line check)"},
     "required_on_site": "Fact (optional)", "printed_price_quantity": "Fact (optional printed check)"
   }],
   "charges": [{"name": "fuel surcharge", "amount": "Fact"}],
-  "taxes": [{"name": "Sales Tax", "rate_pct": "Fact", "base": "Fact LINES | LINES_AND_CHARGES", "rounding": "Fact",
+  "calendars": {"supplier": {"working_weekdays": "Fact [\"MON\", ...]",
+                             "holidays": "Fact {\"from\", \"to\", \"dates\": [...]}",
+                             "count_from": "Fact DAY_AFTER_EVENT | EVENT_DAY"}},
+  "taxes": [{"name": "Sales Tax", "rate_pct": "Fact",
+             "base": "Fact LINES | LINES_AND_CHARGES | EACH_LINE | EACH_LINE_AND_CHARGE", "rounding": "Fact",
              "printed_amount": "Fact (optional)"}],
   "terms": {
     "delivery_term": {"rule_set": "Fact INCOTERMS_2020 | INCOTERMS_2010 | UCC | DELIVERED_TO_SITE | OTHER",
                       "term": "Fact", "named_place": "Fact",
-                      "responsibilities": {"main_carriage": "Fact SELLER | BUYER | NOT_APPLICABLE", "insurance": "...",
-                                           "export_clearance": "...", "import_clearance": "...",
-                                           "unloading_at_destination": "...", "risk_transfer_point": "Fact text"}},
+                      "responsibilities": "ONE Fact: {main_carriage, insurance, export_clearance, import_clearance,
+                                           unloading_at_destination: SELLER | BUYER | NO_OBLIGATION | NOT_APPLICABLE |
+                                           BUYER_UNLESS_IN_SELLERS_CONTRACT_OF_CARRIAGE, risk_transfer_point: text}",
+                      "quotation_wording": {"main_carriage": "Fact (optional: what the quotation itself says)"}},
     "payment_terms": "Fact", "price_basis": "Fact FIRM | SUBJECT_TO_ESCALATION_CLAUSE | SUBJECT_TO_CHANGE_WITHOUT_NOTICE"
   },
   "fx": {"rfq_per_quote": "Fact", "rate_date": "Fact", "rounding": "Fact"},
-  "printed": {"lines": {"ref": "Fact"}, "total": {"value": "...", "source": {}, "includes": ["LINES", "CHARGES", "TAXES"]}},
+  "printed": {"lines": {"ref": "Fact"}, "lines_total": "Fact (checked and cross-footed)", "total": {"value": "...", "source": {}, "includes": ["LINES", "CHARGES", "TAXES"]}},
   "printed_resolution": {"total": "Fact INPUTS | PRINTED (only after the engine asks)"}
 }
 ```

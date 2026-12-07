@@ -29,6 +29,10 @@ metadata:
   `KEY_ACTIVITY_RENAMED`, `ACTUAL_DATE_REWRITTEN`, `ACTUAL_DATE_REMOVED`, `ACTUAL_AFTER_DATA_DATE`,
   `FORECAST_BEFORE_DATA_DATE`, `DATA_DATE_NOT_ADVANCED`.
 - The same date stated differently (report text vs table): DOCUMENT_CONFLICT, asked first.
+- Key activities are matched by code AND by name / WBS path: a missing code matched by exactly one activity with the
+  same name and WBS is used and flagged `KEY_ACTIVITY_RECODED`; when the code and the name point to different
+  activities, or several share the name, the engine asks with each candidate cited.
+- MS Project baselines stored in the current file (`Task/Baseline`) are read: `LATE_AGAINST_BASELINE` per baseline.
 
 ## Workflow
 

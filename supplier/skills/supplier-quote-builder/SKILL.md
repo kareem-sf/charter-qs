@@ -32,10 +32,21 @@ language) and re-run.
 - **Printed figures** (line quantity, tax, total): compared at the printed precision; a printed total whose label
   contradicts what it adds up to is flagged `PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE` and asked.
 - **Tax base and tax rounding**: asked unless a clause states them (never reverse-engineered from a printed tax).
-- **Delivery term**: rule set (Incoterms 2020 / 2010, UCC, delivered to site), term, named place and five
-  responsibilities, each cited. Working-day lead times need the supplier's calendar-day equivalent.
+  `EACH_LINE` / `EACH_LINE_AND_CHARGE` compute and round the tax line by line when the document states line tax;
+  printed per-line tax (`lines[].printed_tax`) is checked.
+- **Delivery term**: rule set (Incoterms 2020 / 2010, UCC, delivered to site), term and named place, then ALL the
+  responsibilities (carriage, insurance, export / import clearance, unloading, risk point) as ONE cited matrix: when it is
+  missing the engine asks one table question, offering the ICC rule's own allocation (cited to its articles) as an
+  option; a confirmed allocation that varies the rule, or quotation wording (`quotation_wording`) that contradicts it,
+  is flagged.
+- **Working-day lead times**: counted on a cited working calendar (`calendars.<name>`: working weekdays, holidays with
+  the period the list covers, counting rule); a count that runs past the holiday list is asked. Live `WORKDAY.INTL`.
+- **Non-blocking**: a pending fact leaves its cells blank; the engine still writes `<out>_PROVISIONAL.xlsx` (a `Pending`
+  sheet lists the questions) and returns `provisional`, `findings_so_far` and an `ask_table` (all pending items of the
+  top impact, for one confirmation turn). PRESENTATION items (rounding) wait in `deferred_presentation`.
 - Flags: `VALIDITY_SHORTER_THAN_REQUIRED`, `LEAD_TIME_MISSES_REQUIRED_DATE`, `PRICE_NOT_FIRM`,
-  `DELIVERY_TERM_DIFFERS_FROM_RFQ`, `ROUNDED_UP_TO_PACK`.
+  `DELIVERY_TERM_DIFFERS_FROM_RFQ`, `DELIVERY_TERM_ALLOCATION_VARIES_RULE`,
+  `QUOTATION_WORDING_CONTRADICTS_DELIVERY_ALLOCATION`, `ROUNDED_UP_TO_PACK`, `PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE`.
 
 ## Workflow
 

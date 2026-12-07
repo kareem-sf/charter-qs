@@ -1,0 +1,233 @@
+"""Supplier and Lender packs, round 4: behaviours the round-4 real-document evaluation exposed, locked synthetically.
+
+Each config is small and synthetic; no engine sees a file, project or clause name in code. Hand checks are in comments.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import openpyxl
+
+from test_supplier_lender_packs import CTC, DS, DV, PA, PS, SQ, F, _xer, dv_cfg, eng, pa_cfg, run, sq_cfg
+
+
+# ------------------------------------------------------------------ shared helper
+def test_old_stated_form_is_refused_and_statements_corroborate(tmp_path: Path) -> None:
+    cfg = pa_cfg()
+    cfg["currency"] = {"stated": [F("USD")]}
+    code, out = run(PA, cfg, tmp_path, name="old")
+    assert code == 3 and "statements" in out.get("stderr", "")
+    cfg = pa_cfg()
+    cfg["currency"] = {"statements": [F("USD", "p.1"), F("USD", "p.9")]}
+    code, out = run(PA, cfg, tmp_path, name="agree")
+    assert code == 0
+    roles = [e.get("role") for e in out["provenance"] if e["field"] == "currency"]
+    assert sorted(roles, key=str) == [None, "corroborating"]
+
+
+def test_pending_rounding_does_not_hide_flags(tmp_path: Path) -> None:
+    cfg = pa_cfg()
+    del cfg["rounding"]
+    cfg["elements"][0]["current_index"] = {"value": "85.3", "source": F("x")["source"], "provisional": True}
+    code, out = run(PA, cfg, tmp_path)
+    assert code == 3 and out["ask_now"]["field"] == "rounding.element_term"
+    kinds = {f.get("flag") for f in out["findings_so_far"]}
+    assert "PROVISIONAL_INDEX" in kinds
+    partial = next(f for f in out["findings_so_far"] if f["kind"] == "partial_result")
+    assert partial["term Labor (before the pending rounding answer)"].startswith("0.34200")  # 0.34 x 85.3 / 84.8
+    # the money rounding (PRESENTATION) is held back while MATERIAL questions are pending
+    assert "rounding.adjustment" in out["deferred_presentation"]
+    assert [r["field"] for r in out["ask_table"]["rows"]] == ["rounding.element_term", "rounding.factor"]
+
+
+def test_printed_parts_catch_an_error_smaller_than_half_a_printed_unit(tmp_path: Path) -> None:
+    cfg = pa_cfg()
+    # printed Labor term 0.34201 instead of 0.34200: the computed factor still rounds to the printed 1.02720, but the
+    # printed terms now add to 1.02721 - the document's own arithmetic is inconsistent by 0.00001.
+    cfg["printed"]["terms"]["Labor"] = F("0.34201")
+    code, out = run(PA, cfg, tmp_path)
+    assert code == 3
+    fields = [m["field"] for m in out["missing"]]
+    assert "printed_resolution.factor.parts" in fields and "printed_resolution.term.Labor" in fields
+    parts = next(f for f in out["findings_so_far"] if f.get("check") == "factor.parts")
+    assert parts["difference"] == "0.00001" and parts["within_rounding_of_parts"] is True
+
+
+def test_index_currency_is_converted_at_each_index_date(tmp_path: Path, recalc_status: str) -> None:
+    cfg = {"currency": F("USD"), "currency_decimals": F(2), "formula_source": F("cl 13.8"),
+           "coefficient_basis": F("FRACTION"), "fixed_coefficient": F("0.1"),
+           "index_dates": {"base_date_rule": F("bid"), "current_date_rule": F("period")},
+           "rounding": {k: F("NONE") for k in ("element_term", "factor")} | {"adjustment": F({"decimals": 2, "mode": "ROUND_HALF_UP"})},
+           "late_completion": {"after_time_for_completion": F(False)}, "dead_band": {"applies": F(False)},
+           "index_conversion_rule": F("each index at the rate of its own date"),
+           "elements": [{"name": "Oil", "coefficient": F("0.9"), "index_source": F("Brent"), "index_currency": F("EUR"),
+                         "base_index": F("100"), "current_index": F("110")}],
+           "period": {"value_of_work": F("1000")}}
+    code, out = run(PA, cfg, tmp_path, name="ask")
+    assert code == 3 and out["ask_now"]["field"].startswith("elements[Oil].fx.") and out["ask_now"]["impact"] == "DECISIVE"
+    cfg["elements"][0]["fx"] = {k: {"rate": F(r), "direction": F("PAYMENT_PER_INDEX_UNIT"), "rate_date": F(d)}
+                                for k, r, d in (("base_index", "2.0", "2026-01-01"), ("current_index", "2.2", "2026-06-01"))}
+    code, out = run(PA, cfg, tmp_path, name="ok")
+    # Pn = 0.1 + 0.9 x (110 x 2.2) / (100 x 2.0) = 0.1 + 0.9 x 1.21 = 1.189 -> 1000 x 0.189 = 189.00
+    assert code == 0 and out["pn"] == "1.189" and out["adjustment"] == "189.00"
+    assert out["formula_verification"]["status"] == recalc_status
+
+
+# ------------------------------------------------------------------ supplier quotation
+def _sq_round4() -> dict:
+    cfg = sq_cfg()
+    cfg.pop("printed")
+    cfg["taxes"][0].pop("printed_amount")
+    cfg["terms"]["delivery_term"] = {"rule_set": F("INCOTERMS_2020"), "term": F("FCA"), "named_place": F("works")}
+    cfg["taxes"][0]["base"] = F("EACH_LINE")
+    cfg["lines"].append({"ref": "C2", "rfq_quantity": F("3"), "rfq_unit": F("ea"), "price_unit": F("each"),
+                         "unit_price": F("10.333"), "rounding": F({"decimals": 2, "mode": "ROUND_HALF_UP"}),
+                         "expiry_date": F("2025-09-30"), "required_on_site": F("2025-07-16"),
+                         "lead_time": {"value": F(10), "unit": F("WORKING_DAYS"), "from": F("order"),
+                                       "calendar": F("supplier")}})
+    cfg["rfq"]["order_date"] = F("2025-07-02")
+    cfg["calendars"] = {"supplier": {"working_weekdays": F(["MON", "TUE", "WED", "THU", "FRI"]),
+                                     "holidays": F({"from": "2025-01-01", "to": "2025-12-31", "dates": ["2025-07-04"]}),
+                                     "count_from": F("DAY_AFTER_EVENT")}}
+    return cfg
+
+
+def test_delivery_responsibilities_are_one_table_question_and_quote_is_provisional(tmp_path: Path) -> None:
+    code, out = run(SQ, _sq_round4(), tmp_path)
+    q = out["ask_now"]
+    assert code == 3 and q["field"] == "terms.delivery_term.responsibilities"
+    assert "| main_carriage | BUYER |" in q["question_en"] and "| export_clearance | SELLER |" in q["question_en"]
+    assert q["options"][0]["source"]["file"] == "ICC Incoterms 2020"
+    # the quotation is still computed: per-line tax, totals, working-day arrival; nothing pending is filled
+    prov = out["provisional"]
+    assert prov["status"] == "PROVISIONAL" and prov["quotation_total"] == "7590.92"
+    assert prov["taxes"][0]["per_line"] == {"C1": "702.71", "C2": "3.32"}  # round(6560 x 10.712%), round(31.00 x 10.712%)
+    # 2 Jul + 10 working days, Mon-Fri, 4 Jul a holiday, counted from the next day: 3, 7-11, 14-17 -> 17 Jul
+    assert [ln["arrival"] for ln in prov["lines"]] == [None, "2025-07-17"]
+    assert "LEAD_TIME_MISSES_REQUIRED_DATE" in {f.get("flag") for f in out["findings_so_far"]}
+    wb = openpyxl.load_workbook(prov["workbook"])
+    assert wb.sheetnames[0] == "Pending" and wb["Terms"]["B10"].value == "PENDING"
+
+
+def test_confirmed_allocation_that_varies_the_rule_is_flagged(tmp_path: Path, recalc_status: str) -> None:
+    cfg = _sq_round4()
+    cfg["terms"]["delivery_term"]["responsibilities"] = {"value": {
+        "main_carriage": "BUYER", "insurance": "NO_OBLIGATION", "export_clearance": "SELLER", "import_clearance": "BUYER",
+        "unloading_at_destination": "SELLER", "risk_transfer_point": "loaded on the buyer's truck"},
+        "source": eng("rule table, but the supplier unloads")}
+    cfg["terms"]["delivery_term"]["quotation_wording"] = {"main_carriage": F("SELLER", "p.2 'freight prepaid'")}
+    code, out = run(SQ, cfg, tmp_path)
+    flags = {f["flag"] for f in out["flags"]}
+    assert code == 0 and {"DELIVERY_TERM_ALLOCATION_VARIES_RULE", "QUOTATION_WORDING_CONTRADICTS_DELIVERY_ALLOCATION",
+                          "LEAD_TIME_MISSES_REQUIRED_DATE"} <= flags
+    assert out["formula_verification"]["status"] == recalc_status  # WORKDAY.INTL with the holiday range
+
+
+def test_working_days_past_the_holiday_list_are_asked(tmp_path: Path) -> None:
+    cfg = _sq_round4()
+    cfg["calendars"]["supplier"]["holidays"] = F({"from": "2025-01-01", "to": "2025-07-10", "dates": ["2025-07-04"]})
+    cfg["terms"]["delivery_term"]["responsibilities"] = {"value": {k: "BUYER" for k in (
+        "main_carriage", "insurance", "export_clearance", "import_clearance", "unloading_at_destination")}
+        | {"risk_transfer_point": "x"}, "source": eng("x")}
+    code, out = run(SQ, cfg, tmp_path)
+    assert code == 3 and out["ask_now"]["field"] == "calendars[supplier].holidays"
+
+
+# ------------------------------------------------------------------ delivery schedule (working days back from need)
+def test_delivery_works_back_in_working_days(tmp_path: Path, recalc_status: str) -> None:
+    cur = _xer(tmp_path / "u1.xer", "2026-02-01 00:00", [
+        (1, 1, 9, "A100", "Piling", "TT_Task", "TK_Complete", 80, 0, 0, "2026-01-02 08:00", "2026-01-20 17:00", "", ""),
+        (2, 1, 9, "M900", "Completion", "TT_FinMile", "TK_NotStart", 0, 0, 8, "", "", "2026-03-16 17:00", "2026-03-16 17:00")])
+    mat = {"materials": [{"item": "Steel", "activity_code": F("M900"), "need": F("FINISH"), "site_buffer_days": F(0),
+                          "transit_days": F(0), "approval_days": F(0),
+                          "lead_time": {"value": F(5), "unit": F("WORKING_DAYS"), "calendar": F("works")}}],
+           "calendars": {"works": {"working_weekdays": F(["MON", "TUE", "WED", "THU", "FRI"]),
+                                   "holidays": F({"from": "2026-01-01", "to": "2026-12-31", "dates": ["2026-03-13"]}),
+                                   "count_from": F("DAY_AFTER_EVENT")}}}
+    code, out = run(DS, mat, tmp_path, ["--schedule", str(tmp_path / "u1.xer")])
+    # need Mon 16 Mar; 5 working days ending 16 Mar with Fri 13 Mar a holiday: 16, 12, 11, 10, 9 -> order by Sun 8 Mar
+    assert code == 0 and out["deliveries"][0]["latest_order_date"] == "2026-03-08"
+    assert out["formula_verification"]["status"] == recalc_status
+
+
+# ------------------------------------------------------------------ slippage: name / WBS matching, MSP baselines
+def test_recoded_key_activity_matched_by_name_and_ambiguity_asked(tmp_path: Path) -> None:
+    rows = lambda code, fin: [  # noqa: E731
+        (1, 1, 9, "A100", "Piling", "TT_Task", "TK_Complete", 80, 0, 0, "2026-01-02 08:00", "2026-01-20 17:00", "", ""),
+        (2, 1, 9, code, "Completion", "TT_FinMile", "TK_NotStart", 0, 0, 8, "", "", fin, fin)]
+    prev = _xer(tmp_path / "p.xer", "2026-01-01 00:00", rows("M900", "2026-03-02 17:00"))
+    cur = _xer(tmp_path / "c.xer", "2026-02-01 00:00", rows("MS-900", "2026-03-09 17:00"))
+    cfg = {"key_dates": [{"name": "Completion", "activity_code": F("M900"), "field": F("FINISH")}]}
+    code, out = run(PS, cfg, tmp_path, ["--previous", str(prev), "--current", str(cur)])
+    assert code == 0 and out["key_dates"][0]["activity"] == "MS-900" and out["key_dates"][0]["slip_calendar_days"] == 7
+    assert "KEY_ACTIVITY_RECODED" in {f["flag"] for f in out["flags"]}
+    both = rows("MS-900", "2026-03-09 17:00") + [(3, 1, 9, "M900", "Completion review", "TT_Task", "TK_NotStart", 8, 8, 0,
+                                                   "", "", "2026-03-10 08:00", "2026-03-10 17:00")]
+    cur2 = _xer(tmp_path / "c2.xer", "2026-02-01 00:00", both)
+    code, out = run(PS, cfg, tmp_path, ["--previous", str(prev), "--current", str(cur2)], name="amb")
+    assert code == 3 and out["ask_now"]["field"] == "key_dates[Completion].current_activity_code"
+    assert {o["value"] for o in out["ask_now"]["options"]} == {"M900", "MS-900"}
+
+
+def test_msp_baseline_in_file_is_read(tmp_path: Path, recalc_status: str) -> None:
+    def msp(path: Path, status: str, finish: str) -> Path:
+        path.write_text(f"""<?xml version="1.0"?><Project xmlns="http://schemas.microsoft.com/project">
+<StatusDate>{status}T08:00:00</StatusDate><MinutesPerDay>480</MinutesPerDay><Tasks>
+<Task><UID>1</UID><ID>1</ID><Name>Handover</Name><Milestone>1</Milestone><Start>{finish}T17:00:00</Start>
+<Finish>{finish}T17:00:00</Finish><Duration>PT0H0M0S</Duration><TotalSlack>0</TotalSlack>
+<Baseline><Number>0</Number><Start>2026-05-01T17:00:00</Start><Finish>2026-05-01T17:00:00</Finish></Baseline>
+</Task></Tasks></Project>""", encoding="utf-8")
+        return path
+    prev, cur = msp(tmp_path / "p.xml", "2026-03-01", "2026-05-04"), msp(tmp_path / "c.xml", "2026-04-01", "2026-05-11")
+    cfg = {"key_dates": [{"name": "Handover", "activity_code": F("A-1"), "field": F("FINISH")}]}
+    code, out = run(PS, cfg, tmp_path, ["--previous", str(prev), "--current", str(cur)])
+    assert code == 0, out
+    kd = out["key_dates"][0]
+    assert kd["slip_calendar_days"] == 7 and kd["current_vs_baselines_days"] == {"0": 10}
+    assert "LATE_AGAINST_BASELINE" in {f["flag"] for f in out["flags"]}
+    assert out["formula_verification"]["status"] == recalc_status
+
+
+# ------------------------------------------------------------------ drawdown: soft-cost invoices funded before
+def test_invoices_funded_in_earlier_draws_are_not_funded_twice(tmp_path: Path) -> None:
+    cfg = dv_cfg()
+    cfg["invoices"] = [{"id": "INV-7", "vendor": "Acme Design", "number": "1042", "amount": F("12000.00")},
+                       {"id": "INV-9", "vendor": "Acme  design", "number": "1042", "amount": F("12000.00")},
+                       {"id": "INV-8", "vendor": "Survey Co", "number": "77", "amount": F("5000.00")}]
+    cfg["facility"]["invoices_funded_previously"] = F([{"id": "INV-8", "amount": "2000.00", "draw": "DR-4"}])
+    cfg["request"]["lines"].append({"id": "2", "category": F("SOFT_COST"), "amount": F("29000.00"),
+                                    "supported_by": ["INV-7", "INV-9", "INV-8"]})
+    code, out = run(DV, cfg, tmp_path)
+    assert code == 3 and out["ask_now"]["field"] == "invoices[INV-9].same_as.INV-7"
+    flags = {f.get("flag") for f in out["findings_so_far"]}
+    assert {"POSSIBLE_DUPLICATE_INVOICE", "INVOICE_PARTLY_FUNDED"} <= flags
+    assert out["provisional"]["invoices_left_to_fund"]["INV-8"] == "3000.00"
+    cfg["invoices"][1]["same_as"] = {"INV-7": {"value": True, "source": eng("same invoice, scanned twice")}}
+    code, out = run(DV, cfg, tmp_path, name="ok")
+    # support = 12000 (INV-7) + 0 (INV-9 is INV-7) + 3000 (INV-8 less 2000 funded in DR-4) = 15000
+    line = next(ln for ln in out["lines"] if ln["id"] == "2")
+    assert code == 0 and line["support"] == "15000.00" and line["unsupported"] == "14000.00"
+    assert "LINE_EXCEEDS_SUPPORT" in {f["flag"] for f in out["flags"]}
+
+
+# ------------------------------------------------------------------ cost to complete: month-on-month movement
+def test_month_on_month_movement(tmp_path: Path) -> None:
+    cfg = {"currency": F("USD"), "currency_decimals": F(0),
+           "lines": [{"code": "10", "name": "Civil", "budget": F("1000"), "incurred": F("700"), "cost_to_complete": F("400")},
+                     {"code": "20", "name": "Systems", "budget": F("500"), "incurred": F("90"), "cost_to_complete": F("410")}],
+           "contingency": {"remaining": F("60"), "definition": F("budget contingency less changes")},
+           "previous_report": {"label": F("May report"), "contingency_remaining": F("100"),
+                               "lines": {"10": {"budget": F("1000"), "incurred": F("500"), "cost_to_complete": F("150")},
+                                         "20": {"budget": F("450"), "incurred": F("100"), "cost_to_complete": F("350")},
+                                         "30": {"budget": F("50"), "incurred": F("0"), "cost_to_complete": F("50")}}}}
+    code, out = run(CTC, cfg, tmp_path)
+    assert code == 0, out
+    flags = {(f["flag"], f["subject"]) for f in out["flags"]}
+    assert {("SPENT_MORE_THAN_PREVIOUS_COST_TO_COMPLETE", "10"), ("FORECAST_INCREASED", "10"),
+            ("INCURRED_DECREASED", "20"), ("BUDGET_CHANGED", "20"), ("LINE_REMOVED_SINCE_PREVIOUS", "30"),
+            ("CONTINGENCY_DRAWN_THIS_PERIOD", "contingency")} <= flags
+    mv = {m["code"]: m for m in out["movement_since_previous"]}
+    assert mv["10"]["incurred"] == "200" and mv["10"]["forecast"] == "450" and mv["CONTINGENCY_REMAINING"]["contingency"] == "-40"
+    assert json.dumps(out)  # serialisable

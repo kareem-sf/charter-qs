@@ -25,6 +25,8 @@ Everything here enforces the strict EITL rule on top of `qs_eitl.FactBook` and a
 
 from __future__ import annotations
 
+import json
+import sys
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -32,7 +34,8 @@ from typing import Any, Iterable
 
 from openpyxl.styles import Font, PatternFill
 
-from qs_eitl import FactBook, NeedsEngineer, Question, _source_problem, emit_needs_engineer  # noqa: F401
+from qs_eitl import (EXIT_NEEDS_ENGINEER, FactBook, NeedsEngineer, Question, _ask_order, _source_problem,  # noqa: F401
+                     _write_utf8, emit_needs_engineer)
 from qs_excel_engine import auto_fit_columns
 
 # brand/tokens/tokens.json -> role.<name>.light.fg (text-safe on white); header text is white for contrast.
@@ -60,6 +63,7 @@ class Ctx:
     flags: list[dict[str, Any]] = field(default_factory=list)
     findings: list[dict[str, Any]] = field(default_factory=list)
     partial: dict[str, Any] = field(default_factory=dict)
+    result: Any = None          # the engine's computed state, for a PROVISIONAL deliverable with pending cells blank
 
     def so_far(self) -> list[dict[str, Any]]:
         out = [dict(f, kind="flag") for f in self.flags]
@@ -70,8 +74,42 @@ class Ctx:
         return out
 
 
-def emit(err: NeedsEngineer, cfg: dict[str, Any], ctx: Ctx) -> None:
-    emit_needs_engineer(err, language=cfg.get("language"), findings=ctx.so_far())
+def _is_conflict(m: dict[str, Any]) -> bool:
+    opts = (m.get("question") or {}).get("options") or []
+    return len({str(o.get("value")) for o in opts if isinstance(o, dict)
+                and (o.get("source") or {}).get("type") == "document"}) >= 2
+
+
+def emit(err: NeedsEngineer, cfg: dict[str, Any], ctx: Ctx, *, provisional: dict[str, Any] | None = None) -> None:
+    """NEEDS_ENGINEER envelope (same keys as qs_eitl.emit_needs_engineer) plus, so the agent asks less and smarter:
+
+    - `ask_table`: every pending item of the same impact as `ask_now`, as ONE consolidated confirmation table (each row
+      with its cited options) the agent may put to the Engineer in a single turn;
+    - `deferred_presentation`: PRESENTATION items (rounding, display) held back until nothing else is pending;
+    - `findings_so_far` and `provisional`: what the cited facts already establish; pending figures stay blank.
+    """
+    ordered = _ask_order(err.missing)
+    top = ordered[0]["question"].get("impact") if ordered else None
+    rows = [m for m in ordered if m["question"].get("impact") == top]
+    deferred = [m["field"] for m in ordered if m["question"].get("impact") == "PRESENTATION" and top != "PRESENTATION"]
+    envelope = {
+        "status": "NEEDS_ENGINEER", "exit_code": EXIT_NEEDS_ENGINEER,
+        "rule": "No default, no guess, no probability: every fact is cited from the documents or confirmed by the Engineer.",
+        "instruction_to_agent": (
+            "First search the documents for each pending fact and cite it. Only if it is not written there, put "
+            "ask_table to the Engineer as ONE confirmation table (or ask_now alone), in their language, options only "
+            "from the documents; record each answer as an engineer-sourced fact (a conflict's answer as its 'ruling') "
+            "and re-run. findings_so_far and the provisional deliverable may be shown now, marked PROVISIONAL."),
+        "language": cfg.get("language"), "missing_count": len(err.missing),
+        "ask_now": ordered[0]["question"] if ordered else None,
+        "ask_table": {"impact": top, "rows": [{"field": m["field"], "document_conflict": _is_conflict(m),
+                                               "question_en": m["question"]["question_en"],
+                                               "question_ar": m["question"]["question_ar"],
+                                               "options": m["question"]["options"]} for m in rows]},
+        "deferred_presentation": deferred, "missing": ordered, "findings_so_far": ctx.so_far(),
+        "provisional": provisional}
+    _write_utf8(json.dumps(envelope, ensure_ascii=False, indent=2, default=str))
+    sys.exit(EXIT_NEEDS_ENGINEER)
 
 
 def dec(v: Any) -> Decimal | None:

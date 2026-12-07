@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import xml.etree.ElementTree as ET
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -38,9 +39,9 @@ import openpyxl
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from qs_commercial_xlsx import excel_serial, reconcile_cells  # noqa: E402
-from qs_eitl import FactBook, NeedsEngineer, emit_needs_engineer  # noqa: E402
+from qs_eitl import FactBook, NeedsEngineer  # noqa: E402
 from qs_excel_engine import auto_fit_columns  # noqa: E402
-from qs_party_facts import (GateError, cited, dec, fact_source, gate, mark_input, parse_date, src_text,  # noqa: E402
+from qs_party_facts import (Ctx, GateError, cited, emit, dec, fact_source, gate, mark_input, parse_date, src_text,  # noqa: E402
                             style_header, write_flags, write_provenance)
 from qs_schedule_engine import parse_schedule_file  # noqa: E402
 
@@ -49,6 +50,76 @@ ROLE = "lender"
 
 def _loc(fname: str, code: str, field: str) -> dict[str, Any]:
     return {"type": "document", "file": fname, "locator": f"TASK {code} {field}"}
+
+
+def _nm(x: Any) -> str:
+    return " ".join(str(x or "").split()).casefold()
+
+
+def msp_baselines(path: Path) -> dict[str, dict[int, dict[str, str]]]:
+    """MS Project baselines stored in the file itself: {activity code: {baseline number: {start, finish}}}.
+    Read-only, exactly as written (Task/Baseline/Number, Start, Finish); a P6 baseline is a separate project."""
+    if path.suffix.lower() != ".xml":
+        return {}
+    root = ET.parse(str(path)).getroot()
+    ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+    out: dict[str, dict[int, dict[str, str]]] = {}
+    for t in root.iter(f"{ns}Task"):
+        uid = (t.findtext(f"{ns}UID") or "").strip()
+        for b in t.findall(f"{ns}Baseline"):
+            num = (b.findtext(f"{ns}Number") or "").strip()
+            st, fi = (b.findtext(f"{ns}Start") or "")[:10], (b.findtext(f"{ns}Finish") or "")[:10]
+            if uid and num.isdigit() and (st or fi):
+                out.setdefault(f"A-{uid}", {})[int(num)] = {"start": st, "finish": fi}
+    return out
+
+
+def _match(fb: FactBook, kd: dict[str, Any], name: str, code: str, prev: dict[str, Any], cur: dict[str, Any],
+           flags: list[dict[str, Any]]) -> str | None:
+    """The current activity that carries this key date: by code AND by name / WBS path. An unambiguous match is used
+    (and flagged when it is not the same code and name); two readings (code says one activity, name and WBS another)
+    or several same-name activities are asked with each candidate cited - the engine never picks between them."""
+    pa = next((a for a in prev["activities"] if a["activity_code"] == code), None)
+    ca = next((a for a in cur["activities"] if a["activity_code"] == code), None)
+    if pa is None:
+        return code if ca is not None else None
+    same_name = [a for a in cur["activities"] if _nm(a["activity_name"]) == _nm(pa["activity_name"])
+                 and a["activity_code"] != code]
+    same_wbs = [a for a in same_name if _nm(a.get("wbs_path")) == _nm(pa.get("wbs_path"))]
+    if ca is not None and _nm(ca["activity_name"]) == _nm(pa["activity_name"]):
+        return code
+    options: list[dict[str, Any]] = []
+    if ca is not None:
+        if not same_wbs:
+            return code  # renamed in place: flagged after the dates are read
+        options.append({"value": code, "source": _loc(cur["file_name"], code, f"same code, now '{ca['activity_name']}'")})
+        options += [{"value": a["activity_code"], "source": _loc(cur["file_name"], a["activity_code"],
+                                                                  f"same name and WBS '{a.get('wbs_path')}'")}
+                    for a in same_wbs]
+    elif len(same_wbs) == 1:
+        a = same_wbs[0]
+        flags.append({"flag": "KEY_ACTIVITY_RECODED", "subject": name,
+                      "detail": f"{code} is not in {cur['file_name']}; matched to {a['activity_code']} by identical name "
+                                f"'{a['activity_name']}' and WBS '{a.get('wbs_path')}'",
+                      "source": _loc(cur["file_name"], a["activity_code"], "name and WBS")})
+        return a["activity_code"]
+    else:
+        options = [{"value": a["activity_code"], "source": _loc(cur["file_name"], a["activity_code"],
+                                                                 f"same name, WBS '{a.get('wbs_path')}'")}
+                   for a in (same_wbs or same_name)]
+    if ca is None:
+        flags.append({"flag": "KEY_ACTIVITY_MISSING_IN_CURRENT", "subject": name, "detail": f"{code} not in {cur['file_name']}"})
+    v = cited(fb, kd, "current_activity_code", f"key_dates[{name}].current_activity_code",
+              f"Key date '{name}' was {code} '{pa['activity_name']}' (WBS '{pa.get('wbs_path')}') in "
+              f"{prev['file_name']}. In {cur['file_name']} "
+              + (f"{code} is now '{ca['activity_name']}' while another activity has the old name and WBS" if ca
+                 else f"{code} is missing") + ". Which current activity carries this key date?",
+              f"التاريخ الرئيسي '{name}' كان {code}. ما النشاط الذي يحمله في التحديث الحالي؟", kind="text",
+              impact="DECISIVE", candidates=options)
+    if v is not None:
+        gate(any(a["activity_code"] == str(v) for a in cur["activities"]),
+             f"key_dates[{name}].current_activity_code '{v}' is not in {cur['file_name']}.")
+    return str(v) if v is not None else None
 
 
 def _file_date(fb: FactBook, kd: dict[str, Any], sched: dict[str, Any], code: str, which: str, name: str,
@@ -70,9 +141,11 @@ def _file_date(fb: FactBook, kd: dict[str, Any], sched: dict[str, Any], code: st
     return (parse_date(v, f"{name} {tag}") if v else None), a, fact_source(kd, f"{tag}_date")
 
 
-def from_files(cfg: dict[str, Any], prev: dict[str, Any], cur: dict[str, Any]) -> dict[str, Any]:
+def from_files(cfg: dict[str, Any], prev: dict[str, Any], cur: dict[str, Any], ctx: Ctx | None = None,
+               baselines: dict[str, dict[int, dict[str, str]]] | None = None) -> dict[str, Any]:
+    ctx = ctx or Ctx()
     fb = FactBook(cfg)
-    flags: list[dict[str, Any]] = []
+    flags = ctx.flags
     for s in (prev, cur):
         gate(bool(s.get("data_date")), f"{s['file_name']} states no data date: the updates cannot be ordered.")
     dd_prev, dd_cur = parse_date(prev["data_date"], "previous data date"), parse_date(cur["data_date"], "current data date")
@@ -108,28 +181,22 @@ def from_files(cfg: dict[str, Any], prev: dict[str, Any], cur: dict[str, Any]) -
                          kind="text", impact="MATERIAL") if "contract_date" in kd else None
         if code is None or which is None:
             continue
-        if code not in cur_codes:
-            same = [a for a in cur["activities"] if prev_codes.get(code) and a["activity_name"] == prev_codes[code]["activity_name"]]
-            cited(fb, kd, "current_activity_code", f"key_dates[{name}].current_activity_code",
-                  f"Key activity {code} is not in the current update {cur['file_name']} (deleted or re-coded). Which "
-                  "current activity carries this key date?", f"النشاط {code} غير موجود في التحديث الحالي. ما النشاط البديل؟",
-                  kind="text", impact="DECISIVE",
-                  candidates=[{"value": a["activity_code"], "source": _loc(cur["file_name"], a["activity_code"], "same name")}
-                              for a in same])
-            flags.append({"flag": "KEY_ACTIVITY_MISSING_IN_CURRENT", "subject": name, "detail": f"{code} not in {cur['file_name']}"})
-            if "current_activity_code" not in kd:
-                continue
-        cur_code = str((kd.get("current_activity_code") or {}).get("value") or code) if code not in cur_codes else code
         if code not in prev_codes:
             flags.append({"flag": "KEY_ACTIVITY_NEW_IN_CURRENT", "subject": name,
                           "detail": f"{code} is not in {prev['file_name']}: no previous date to compare"})
             continue
+        cur_code = _match(fb, kd, name, code, prev, cur, flags)
+        if cur_code is None:
+            continue
         d_prev, a_prev, s_prev = _file_date(fb, kd, prev, code, which, name, "previous")
         d_cur, a_cur, s_cur = _file_date(fb, kd, cur, cur_code, which, name, "current")
+        bl = {n: parse_date(v["start" if which == "START" else "finish"], f"{cur_code} baseline {n}")
+              for n, v in sorted(((baselines or {}).get(cur_code) or {}).items())
+              if v["start" if which == "START" else "finish"]}
         rows.append({"name": name, "code": code, "cur_code": cur_code, "which": which, "prev": d_prev, "cur": d_cur,
-                     "a_prev": a_prev, "a_cur": a_cur, "s_prev": s_prev, "s_cur": s_cur,
+                     "a_prev": a_prev, "a_cur": a_cur, "s_prev": s_prev, "s_cur": s_cur, "baselines": bl,
                      "contract": parse_date(contract, f"{name} contract date") if contract else None})
-    fb.require_complete()
+    rows = [r for r in rows if r["prev"] is not None and r["cur"] is not None]
     for r in rows:
         ap, ac = r["a_prev"], r["a_cur"]
         if ap["activity_name"] != ac["activity_name"]:
@@ -153,15 +220,16 @@ def from_files(cfg: dict[str, Any], prev: dict[str, Any], cur: dict[str, Any]) -
         if ap["hours_per_day"] != ac["hours_per_day"]:
             flags.append({"flag": "CALENDAR_CHANGED", "subject": r["name"],
                           "detail": f"day length {ap['hours_per_day']} h -> {ac['hours_per_day']} h: float days not comparable"})
-    return {"fb": fb, "flags": flags, "rows": rows, "dd_prev": dd_prev, "dd_cur": dd_cur,
+    return {"fb": fb, "flags": flags, "rows": rows, "dd_prev": dd_prev, "dd_cur": dd_cur, "ctx": ctx,
             "labels": (prev["file_name"], cur["file_name"]), "mode": "PROGRAMME_FILES",
             "activity_counts": (len(prev_codes), len(cur_codes), len(set(prev_codes) - set(cur_codes)),
                                 len(set(cur_codes) - set(prev_codes)))}
 
 
-def from_reports(cfg: dict[str, Any]) -> dict[str, Any]:
+def from_reports(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
+    ctx = ctx or Ctx()
     fb = FactBook(cfg)
-    flags: list[dict[str, Any]] = []
+    flags = ctx.flags
     ups = cfg.get("updates") or []
     gate(len(ups) == 2, "reported mode needs exactly two updates: previous, then current.")
     labels = [str(u.get("label") or f"update {i + 1}") for i, u in enumerate(ups)]
@@ -183,15 +251,16 @@ def from_reports(cfg: dict[str, Any]) -> dict[str, Any]:
                          f"What contractual / baseline date applies to '{name}'?", f"ما التاريخ التعاقدي لـ '{name}'؟",
                          kind="text", impact="MATERIAL") if "contract_date" in kd else None
         rows.append({"name": name, "code": "", "cur_code": "", "which": "", "prev": vals[0][0], "cur": vals[1][0],
-                     "s_prev": vals[0][1], "s_cur": vals[1][1], "tf_prev": None, "tf_cur": None,
+                     "s_prev": vals[0][1], "s_cur": vals[1][1], "tf_prev": None, "tf_cur": None, "baselines": {},
                      "contract": parse_date(contract, f"{name} contract date") if contract else None})
-    fb.require_complete()
-    dd_prev, dd_cur = parse_date(dds[0], "previous data date"), parse_date(dds[1], "current data date")
-    if dd_cur <= dd_prev:
+    rows = [r for r in rows if r["prev"] is not None and r["cur"] is not None]
+    dd_prev = parse_date(dds[0], "previous data date") if dds[0] else None
+    dd_cur = parse_date(dds[1], "current data date") if dds[1] else None
+    if dd_prev and dd_cur and dd_cur <= dd_prev:
         flags.append({"flag": "DATA_DATE_NOT_ADVANCED", "subject": "updates",
                       "detail": f"'{labels[1]}' data date {dd_cur} is not after '{labels[0]}' {dd_prev}"})
     return {"fb": fb, "flags": flags, "rows": rows, "dd_prev": dd_prev, "dd_cur": dd_cur, "labels": tuple(labels),
-            "mode": "REPORTED_KEY_DATES", "activity_counts": None}
+            "mode": "REPORTED_KEY_DATES", "activity_counts": None, "ctx": ctx}
 
 
 def finish(res: dict[str, Any]) -> None:
@@ -207,6 +276,13 @@ def finish(res: dict[str, Any]) -> None:
         if r["to_contract"] is not None and r["to_contract"] > 0:
             res["flags"].append({"flag": "LATE_AGAINST_CONTRACT_DATE", "subject": r["name"],
                                  "detail": f"{r['cur']} is {r['to_contract']} calendar days after {r['contract']}"})
+        r["to_baseline"] = {n: (r["cur"] - d).days for n, d in (r.get("baselines") or {}).items()}
+        for n, days in r["to_baseline"].items():
+            if days > 0:
+                res["flags"].append({"flag": "LATE_AGAINST_BASELINE", "subject": r["name"],
+                                     "detail": f"{r['cur']} is {days} calendar days after Baseline{n if n else ''} "
+                                               f"{r['baselines'][n]} stored in the current file",
+                                     "source": _loc(res["labels"][1], r["cur_code"], f"Baseline {n}")})
         if r["tf_prev"] is not None and r["tf_cur"] is not None:
             r["tf_change"] = r["tf_cur"] - r["tf_prev"]
             if r["tf_change"] < 0:
@@ -215,6 +291,9 @@ def finish(res: dict[str, Any]) -> None:
             if r["tf_cur"] < 0:
                 res["flags"].append({"flag": "NEGATIVE_FLOAT", "subject": r["name"],
                                      "detail": f"total float {r['tf_cur']} working days in the current update"})
+    for r in res["rows"]:
+        res["ctx"].partial[f"slip {r['name']} (calendar days)"] = r["slip"]
+    res["fb"].require_complete()
 
 
 def write_workbook(out: Path, res: dict[str, Any]) -> list[tuple[str, str, Decimal]]:
@@ -224,7 +303,7 @@ def write_workbook(out: Path, res: dict[str, Any]) -> list[tuple[str, str, Decim
     lp, lc = res["labels"]
     hdr = ["Key date", "Activity", "Start / finish", f"Previous ({lp})", f"Current ({lc})", "Slip (calendar days)",
            "Contract date", "Current vs contract (days)", "Float prev (working d)", "Float current (working d)",
-           "Float change", "Citation (current)"]
+           "Float change", "Citation (current)", "Baseline (in file)", "Current vs baseline (days)"]
     ws.append(hdr)
     style_header(ws, len(hdr), ROLE)
     exp: list[tuple[str, str, Decimal]] = []
@@ -236,6 +315,12 @@ def write_workbook(out: Path, res: dict[str, Any]) -> list[tuple[str, str, Decim
                    float(r["tf_cur"]) if r["tf_cur"] is not None else None,
                    f"=J{n}-I{n}" if r["tf_prev"] is not None and r["tf_cur"] is not None else None,
                    src_text(r["s_cur"]) if r["s_cur"] else ""])
+        if r.get("baselines"):
+            b0 = min(r["baselines"])
+            ws.cell(n, 13).value = r["baselines"][b0]
+            ws.cell(n, 14).value = f"=E{n}-M{n}"
+            ws.cell(n, 13).number_format = "yyyy-mm-dd"
+            exp.append(("Key_Dates", f"N{n}", Decimal(r["to_baseline"][b0])))
         for c in (4, 5, 7):
             ws.cell(n, c).number_format = "yyyy-mm-dd"
             mark_input(ws.cell(n, c))
@@ -269,6 +354,7 @@ def main() -> None:
         print("[AGENT_SCHEMA_REQUIRED] Write a SlippageContract (see SKILL.md) and pass --config-json.", file=sys.stderr)
         sys.exit(4)
     cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig"))
+    ctx = Ctx()
     try:
         if args.previous or args.current:
             gate(bool(args.previous and args.current), "give both --previous and --current programme files.")
@@ -278,12 +364,12 @@ def main() -> None:
             except (OSError, ValueError, UnicodeDecodeError) as exc:
                 print(f"[UNREADABLE_PROGRAMME] {exc}", file=sys.stderr)
                 sys.exit(2)
-            res = from_files(cfg, prev, cur)
+            res = from_files(cfg, prev, cur, ctx, msp_baselines(Path(args.current)))
         else:
-            res = from_reports(cfg)
+            res = from_reports(cfg, ctx)
         finish(res)
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=cfg.get("language"))
+        emit(err, cfg, ctx)
         return
     except GateError as exc:
         print(str(exc), file=sys.stderr)
@@ -302,7 +388,8 @@ def main() -> None:
                        "contract_date": r["contract"].isoformat() if r["contract"] else None,
                        "current_vs_contract_days": r["to_contract"],
                        "float_previous_working_days": str(r["tf_prev"]) if r["tf_prev"] is not None else None,
-                       "float_current_working_days": str(r["tf_cur"]) if r["tf_cur"] is not None else None}
+                       "float_current_working_days": str(r["tf_cur"]) if r["tf_cur"] is not None else None,
+                       "current_vs_baselines_days": r.get("to_baseline") or None}
                       for r in res["rows"]],
         "flags": res["flags"], "formula_verification": rec, "provenance": res["fb"].ledger()},
         ensure_ascii=False, indent=2, default=str))

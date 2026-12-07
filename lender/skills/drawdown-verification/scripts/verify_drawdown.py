@@ -35,10 +35,10 @@ import openpyxl
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from qs_commercial_xlsx import reconcile_cells  # noqa: E402
-from qs_eitl import FactBook, NeedsEngineer, emit_needs_engineer  # noqa: E402
+from qs_eitl import FactBook, NeedsEngineer  # noqa: E402
 from qs_excel_engine import auto_fit_columns  # noqa: E402
-from qs_party_facts import (GateError, cited, fact_source, gate, mark_input, printed_check, src_text,  # noqa: E402
-                            style_header, write_flags, write_provenance)
+from qs_party_facts import (Ctx, GateError, cited, dec, emit, fact_source, gate, mark_input,  # noqa: E402
+                            printed_check, src_text, style_header, write_flags, write_provenance)
 
 ROLE = "lender"
 CATEGORIES = ("HARD_COST", "RETENTION_RELEASE", "ADVANCE_PAYMENT", "SOFT_COST", "CONTINGENCY", "OTHER")
@@ -82,9 +82,40 @@ def _cert(fb: FactBook, c: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def compute(cfg: dict[str, Any]) -> dict[str, Any]:
+def _register(fb: FactBook, fac: dict[str, Any], key: str, what: str) -> list[dict[str, Any]] | None:
+    """The lender's draw register for one kind of document: a cited list of entries funded by earlier draws."""
+    v = cited(fb, fac, key, f"facility.{key}",
+              f"Which {what} were already funded by earlier draws, and for how much (lender's draw register)? Answer [] "
+              "if none.", f"ما {what} التي مُوّلت في سحوبات سابقة وبأي مبلغ وفق سجل السحوبات؟", kind="text",
+              impact="DECISIVE")
+    if v is None:
+        return None
+    if isinstance(v, str):
+        try:
+            v = json.loads(v) if v.strip().startswith("[") else [x.strip() for x in v.split(",") if x.strip()]
+        except json.JSONDecodeError:
+            raise GateError(f"[ZERO_ASSUMPTION_GATE] facility.{key} must be a list.") from None
+    gate(isinstance(v, list), f"facility.{key} must be a list.")
+    out = []
+    for e in v:
+        e = {"id": e} if not isinstance(e, dict) else e
+        gate(bool(e.get("id")), f"facility.{key}: every entry needs an 'id'.")
+        out.append({"id": str(e["id"]), "amount": dec(e.get("amount")), "draw": e.get("draw"),
+                    "vendor": e.get("vendor"), "number": e.get("number")})
+    return out
+
+
+def _key(vendor: Any, number: Any) -> tuple[str, str] | None:
+    if not vendor or not number:
+        return None
+    return (" ".join(str(vendor).lower().split()), str(number).strip().lower())
+
+
+def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
+    """Every certificate, line, register and facility check the cited facts allow; pending items stay blank."""
+    ctx = ctx or Ctx()
     fb = FactBook(cfg)
-    flags: list[dict[str, Any]] = []
+    flags = ctx.flags
     cur = cited(fb, cfg, "currency", "currency", "In which currency is the facility drawn?", "بأي عملة يُسحب التمويل؟",
                 kind="text", impact="MATERIAL")
     dp = cited(fb, cfg, "currency_decimals", "currency_decimals", "How many decimals does that currency use?",
@@ -96,9 +127,7 @@ def compute(cfg: dict[str, Any]) -> dict[str, Any]:
     drawn = cited(fb, fac, "drawn_to_date", "facility.drawn_to_date",
                   "How much has been drawn before this request (lender's ledger / agent's statement)?",
                   "كم سُحب قبل هذا الطلب وفق سجل الممول؟", impact="DECISIVE")
-    funded = cited(fb, fac, "certificates_funded_previously", "facility.certificates_funded_previously",
-                   "Which certificates were already funded by earlier draws (lender's draw register)? Answer [] if none.",
-                   "ما الشهادات التي مُوّلت في سحوبات سابقة وفق سجل السحوبات؟", kind="text", impact="DECISIVE")
+    funded = _register(fb, fac, "certificates_funded_previously", "certificates")
     req = cfg.get("request") or {}
     req_no = cited(fb, req, "number", "request.number", "What is the drawdown request number?", "ما رقم طلب السحب؟",
                    kind="text", impact="PRESENTATION")
@@ -106,11 +135,15 @@ def compute(cfg: dict[str, Any]) -> dict[str, Any]:
     ids = [c["id"] for c in certs]
     gate(len(set(ids)) == len(ids), "certificate ids must be unique.")
     invoices: dict[str, Any] = {}
+    inv_meta: dict[str, Any] = {}
     for inv in cfg.get("invoices") or []:
         iid = str(inv.get("id") or "")
         gate(bool(iid) and iid not in invoices, "every invoice needs a unique 'id'.")
         invoices[iid] = cited(fb, inv, "amount", f"invoices[{iid}].amount", f"What amount does invoice {iid} state?",
                               f"ما مبلغ الفاتورة {iid}؟", impact="DECISIVE")
+        inv_meta[iid] = {"vendor": inv.get("vendor"), "number": inv.get("number"), "source": fact_source(inv, "amount"),
+                         "same_as": inv.get("same_as") or {}}
+    inv_funded = _register(fb, fac, "invoices_funded_previously", "invoices") if invoices else []
     lines = []
     for i, ln in enumerate(req.get("lines") or [], start=1):
         lid = str(ln.get("id") or i)
@@ -149,18 +182,18 @@ def compute(cfg: dict[str, Any]) -> dict[str, Any]:
         other = cited(fb, ib, "other_committed_sources", "in_balance.other_committed_sources",
                       "What other committed sources of funds count under the test?", "ما مصادر التمويل الأخرى الملتزم بها؟",
                       impact="DECISIVE")
-    fb.require_complete()
 
-    try:
-        funded_ids = set(json.loads(funded)) if isinstance(funded, str) and funded.strip().startswith("[") else \
-            {x.strip() for x in str(funded).split(",") if x.strip()}
-    except json.JSONDecodeError:
-        raise GateError("[ZERO_ASSUMPTION_GATE] facility.certificates_funded_previously must be a list of ids.") from None
+    # ---- certificates: recompute every one whose printed lines are known ----
     by_id = {c["id"]: c for c in certs}
     for c in certs:
-        if not c["deductions_complete"]:
+        c["ready"] = all(c.get(k) is not None for k, *_ in CERT_FIELDS) and all(d["amount"] is not None
+                                                                                for d in c["deductions"])
+        c["support_net"] = None
+        if c["deductions_complete"] is False:
             flags.append({"flag": "CERTIFICATE_DEDUCTIONS_NOT_LISTED", "subject": c["id"],
                           "detail": "the certificate prints deductions that were not entered: recompute is incomplete"})
+        if not c["ready"]:
+            continue
         ded = sum((d["amount"] for d in c["deductions"]), Decimal(0))
         c["recomputed_net"] = c["gross_to_date"] - c["retention_to_date"] - ded - c["previous_certified"]
         c["earned_less_deductions"] = c["gross_to_date"] - c["retention_to_date"] - ded
@@ -171,50 +204,117 @@ def compute(cfg: dict[str, Any]) -> dict[str, Any]:
                                     f"previous {c['previous_certified']} = {c['recomputed_net']}, certificate prints "
                                     f"{c['net_due']}", "source": c["source"]})
             raw = next(x for x in cfg.get("certificates") or [] if str(x.get("id")) == c["id"])
+            n_before = len(fb.missing)
             printed_check(fb, cfg, f"certificate.{c['id']}.net_due", f"Certificate {c['id']} net amount due",
                           c["recomputed_net"], {"value": str(c["net_due"]), "source": fact_source(raw, "net_due")},
-                          [], inputs_note="gross to date - retention - listed deductions - previous certified, as printed")
-            c["support_net"] = c["recomputed_net"]
-    fb.require_complete()
-    seq = sorted(certs, key=lambda c: c["sequence"])
-    for a, b in zip(seq, seq[1:]):
-        if b["sequence"] == a["sequence"] + 1 and b["previous_certified"] != a["earned_less_deductions"]:
-            flags.append({"flag": "CHAIN_BREAK", "subject": f"{a['id']} -> {b['id']}",
-                          "detail": f"{b['id']} previous certified {b['previous_certified']} != {a['id']} earned less "
-                                    f"retention and deductions {a['earned_less_deductions']}", "source": b["source"]})
-        elif b["sequence"] != a["sequence"] + 1:
-            flags.append({"flag": "CERTIFICATE_GAP", "subject": f"{a['id']} -> {b['id']}",
-                          "detail": f"sequence {a['sequence']} to {b['sequence']}: intermediate certificates not supplied, "
+                          ctx.findings, inputs_note="gross to date - retention - listed deductions - previous certified, "
+                                                    "as printed")
+            c["support_net"] = c["recomputed_net"] if len(fb.missing) == n_before else None
+    seq = sorted([c for c in certs if c["sequence"] is not None], key=lambda c: c["sequence"])
+    for x, y in zip(seq, seq[1:]):
+        if y["sequence"] == x["sequence"] + 1:
+            if x["ready"] and y["ready"] and y["previous_certified"] != x["earned_less_deductions"]:
+                flags.append({"flag": "CHAIN_BREAK", "subject": f"{x['id']} -> {y['id']}",
+                              "detail": f"{y['id']} previous certified {y['previous_certified']} != {x['id']} earned less "
+                                        f"retention and deductions {x['earned_less_deductions']}", "source": y["source"]})
+        else:
+            flags.append({"flag": "CERTIFICATE_GAP", "subject": f"{x['id']} -> {y['id']}",
+                          "detail": f"sequence {x['sequence']} to {y['sequence']}: intermediate certificates not supplied, "
                                     "chain not checked"})
-    used_certs: dict[str, str] = {}
+
+    # ---- invoices: earlier funding from the register, and the same invoice under another id ----
+    inv_avail: dict[str, Decimal | None] = {}
+    reg_by_id = {e["id"]: e for e in inv_funded or []}
+    for iid, amt in invoices.items():
+        meta = inv_meta[iid]
+        inv_avail[iid] = None
+        if amt is None or inv_funded is None:
+            continue
+        funded_amt = Decimal(0)
+        e = reg_by_id.get(iid)
+        if e is not None:
+            gate(e["amount"] is not None, f"facility.invoices_funded_previously: entry {iid} needs the amount funded.")
+            funded_amt += e["amount"]
+        # the same vendor + invoice number under another id (in the register or in this request) is asked, never merged
+        k = _key(meta["vendor"], meta["number"])
+        twins = [("register", x) for x in inv_funded if x["id"] != iid and _key(x["vendor"], x["number"]) == k and k] + \
+                [("request", {"id": j, "amount": invoices[j]}) for j in invoices
+                 if j < iid and _key(inv_meta[j]["vendor"], inv_meta[j]["number"]) == k and k]
+        pending = False
+        for where, t in twins:
+            same = cited(fb, meta["same_as"], t["id"], f"invoices[{iid}].same_as.{t['id']}",
+                         f"Invoice {iid} ({meta['vendor']} no. {meta['number']}) has the same vendor and invoice number "
+                         f"as {t['id']} ({'funded in an earlier draw' if where == 'register' else 'also in this request'}). "
+                         "Is it the same invoice?", f"الفاتورة {iid} لها نفس المورد ورقم الفاتورة مثل {t['id']}. هل هي "
+                         "الفاتورة نفسها؟", kind="bool", impact="DECISIVE",
+                         candidates=[{"value": True, "source": meta["source"]}])
+            flags.append({"flag": "POSSIBLE_DUPLICATE_INVOICE", "subject": iid,
+                          "detail": f"same vendor and number as {t['id']} ({where})", "source": meta["source"]})
+            if same is None:
+                pending = True
+            elif same:
+                if where == "register":
+                    gate(t["amount"] is not None, f"register entry {t['id']} needs the amount funded.")
+                    funded_amt += t["amount"]
+                else:
+                    funded_amt += amt  # the earlier id in this request already carries it
+        if pending:
+            continue
+        inv_avail[iid] = amt - funded_amt
+        if funded_amt >= amt and funded_amt > 0:
+            flags.append({"flag": "INVOICE_ALREADY_FUNDED", "subject": iid,
+                          "detail": f"invoice {amt} already funded {funded_amt} in earlier draws: nothing left to fund",
+                          "source": meta["source"]})
+        elif funded_amt > 0:
+            flags.append({"flag": "INVOICE_PARTLY_FUNDED", "subject": iid,
+                          "detail": f"invoice {amt}, funded earlier {funded_amt}: {amt - funded_amt} left",
+                          "source": meta["source"]})
+
+    # ---- request lines ----
+    funded_ids = {e["id"] for e in funded or []}
+    used: dict[str, str] = {}
     for ln in lines:
-        sup_amt = Decimal(0)
+        ln["supported"] = ln["supported_amount"] = ln["unsupported"] = None
+        if ln["category"] is None or ln["amount"] is None:
+            continue
+        sup_amt: Decimal | None = Decimal(0)
         for ref in ln["supported_by"]:
+            key = f"{ref}:{ln['category']}"
+            twice = key in used
+            if twice:
+                flags.append({"flag": "INVOICE_CITED_TWICE" if ln["category"] in ("SOFT_COST", "OTHER")
+                              else "CERTIFICATE_CITED_TWICE", "subject": ref,
+                              "detail": f"lines {used[key]} and {ln['id']} both draw {ln['category']} on {ref}: counted once"})
+            used.setdefault(key, ln["id"])
             if ln["category"] in ("SOFT_COST", "OTHER"):
                 gate(ref in invoices, f"request line {ln['id']} cites invoice '{ref}' that was not supplied.")
-                sup_amt += invoices[ref]
+                if inv_avail.get(ref) is None:
+                    sup_amt = None
+                elif sup_amt is not None and not twice:
+                    sup_amt += max(inv_avail[ref], Decimal(0))
                 continue
             gate(ref in by_id, f"request line {ln['id']} cites certificate '{ref}' that was not supplied.")
             c = by_id[ref]
-            if ref in funded_ids:
+            if funded is not None and ref in funded_ids:
                 flags.append({"flag": "CERTIFICATE_ALREADY_FUNDED", "subject": ref,
                               "detail": f"line {ln['id']} cites {ref}, which the draw register shows as funded already"})
-            key = f"{ref}:{ln['category']}"
-            if key in used_certs:
-                flags.append({"flag": "CERTIFICATE_CITED_TWICE", "subject": ref,
-                              "detail": f"lines {used_certs[key]} and {ln['id']} both draw {ln['category']} on {ref}"})
-            used_certs[key] = ln["id"]
+            if twice:
+                continue
             if ln["category"] == "HARD_COST":
-                sup_amt += c["support_net"]
+                val = c["support_net"]
             elif ln["category"] == "RETENTION_RELEASE":
                 gate("retention_released" in c, f"line {ln['id']}: {ref} certifies no retention release.")
-                sup_amt += c["retention_released"]
+                val = c["retention_released"]
             elif ln["category"] == "ADVANCE_PAYMENT":
                 gate("advance_certified" in c, f"line {ln['id']}: {ref} certifies no advance payment.")
-                sup_amt += c["advance_certified"]
+                val = c["advance_certified"]
+            else:
+                val = Decimal(0)
+            sup_amt = None if (val is None or sup_amt is None) else sup_amt + val
         if ln["category"] == "CONTINGENCY":
-            sup_amt = c_appr - c_drawn
-            ln["support_basis"] = "approved contingency less drawn / allocated to date"
+            sup_amt = (c_appr - c_drawn) if c_appr is not None and c_drawn is not None else None
+        if sup_amt is None:
+            continue
         ln["supported"] = sup_amt
         ln["supported_amount"] = min(ln["amount"], sup_amt) if sup_amt > 0 else Decimal(0)
         ln["unsupported"] = ln["amount"] - ln["supported_amount"]
@@ -228,22 +328,30 @@ def compute(cfg: dict[str, Any]) -> dict[str, Any]:
         elif ln["amount"] < sup_amt and ln["category"] != "CONTINGENCY":
             flags.append({"flag": "LINE_BELOW_SUPPORT", "subject": ln["id"],
                           "detail": f"requested {ln['amount']}, certificates / invoices support {sup_amt}: confirm why"})
-    total = sum((ln["amount"] for ln in lines), Decimal(0))
-    supported_total = sum((ln["supported_amount"] for ln in lines), Decimal(0))
-    undrawn_after = commitment - drawn - total
-    if undrawn_after < 0:
+    known = all(ln["amount"] is not None for ln in lines)
+    total = sum((ln["amount"] for ln in lines), Decimal(0)) if known else None
+    supported_total = sum((ln["supported_amount"] for ln in lines), Decimal(0)) \
+        if all(ln["supported_amount"] is not None for ln in lines) else None
+    undrawn_after = commitment - drawn - total if None not in (commitment, drawn, total) else None
+    if undrawn_after is not None and undrawn_after < 0:
         flags.append({"flag": "FACILITY_EXCEEDED", "subject": "request total",
                       "detail": f"drawn {drawn} + request {total} exceeds commitment {commitment} by {-undrawn_after}"})
     ib_res = None
-    if ib_applies:
+    if ib_applies and None not in (undrawn_after, eq, other, ctc):
         available = undrawn_after + eq + other
         ib_res = {"available_after_draw": available, "cost_to_complete": ctc, "surplus": available - ctc}
         if available < ctc:
             flags.append({"flag": "NOT_IN_BALANCE", "subject": "funds sufficiency",
                           "detail": f"available {available} < cost to complete {ctc} (shortfall {ctc - available})"})
-    return {"fb": fb, "flags": flags, "currency": cur, "dp": dp, "request_no": req_no, "certs": seq, "lines": lines,
-            "total": total, "supported_total": supported_total, "commitment": commitment, "drawn": drawn,
-            "undrawn_after": undrawn_after, "in_balance": ib_res, "invoices": invoices}
+    for k, v in (("requested_total", total), ("supported_total", supported_total), ("undrawn_after_request", undrawn_after)):
+        if v is not None:
+            ctx.partial[k] = v
+    res = {"fb": fb, "flags": flags, "currency": cur, "dp": dp, "request_no": req_no, "certs": seq, "lines": lines,
+           "total": total, "supported_total": supported_total, "commitment": commitment, "drawn": drawn,
+           "undrawn_after": undrawn_after, "in_balance": ib_res, "invoices": invoices, "inv_avail": inv_avail}
+    ctx.result = res
+    fb.require_complete()
+    return res
 
 
 def write_workbook(out: Path, r: dict[str, Any]) -> list[tuple[str, str, Decimal]]:
@@ -313,6 +421,17 @@ def write_workbook(out: Path, r: dict[str, Any]) -> list[tuple[str, str, Decimal
     return exp
 
 
+def _provisional(r: dict[str, Any] | None) -> dict[str, Any] | None:
+    if r is None:
+        return None
+    s = lambda v: str(v) if v is not None else "PENDING"  # noqa: E731
+    return {"status": "PROVISIONAL", "requested_total": s(r["total"]), "supported_total": s(r["supported_total"]),
+            "lines": [{"id": ln["id"], "category": ln["category"], "requested": s(ln["amount"]),
+                       "support": s(ln["supported"]), "supported": s(ln["supported_amount"])} for ln in r["lines"]],
+            "invoices_left_to_fund": {k: s(v) for k, v in r["inv_avail"].items()},
+            "undrawn_after_request": s(r["undrawn_after"])}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Lender's Technical Advisor drawdown verification, fact-gated.")
     ap.add_argument("--config-json")
@@ -322,10 +441,11 @@ def main() -> None:
         print("[AGENT_SCHEMA_REQUIRED] Write a DrawdownContract (see SKILL.md) and pass --config-json.", file=sys.stderr)
         sys.exit(4)
     cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig"))
+    ctx = Ctx()
     try:
-        r = compute(cfg)
+        r = compute(cfg, ctx)
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=cfg.get("language"))
+        emit(err, cfg, ctx, provisional=_provisional(ctx.result))
         return
     except GateError as exc:
         print(str(exc), file=sys.stderr)

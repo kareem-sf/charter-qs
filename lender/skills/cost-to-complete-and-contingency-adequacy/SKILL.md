@@ -31,6 +31,9 @@ optional `funding.committed_funding` and `funding.multiplier`.
 
 - A line whose printed forecast is not incurred + cost to complete; a printed subtotal that is not the sum of its
   lines; a printed contingency total that is not the sum of its components: each asked as a DOCUMENT_CONFLICT.
+- Month-on-month movement (`previous_report`: label, lines by code, contingency_remaining): `Movement` sheet and flags
+  `SPENT_MORE_THAN_PREVIOUS_COST_TO_COMPLETE`, `FORECAST_INCREASED`, `INCURRED_DECREASED`, `BUDGET_CHANGED`,
+  `LINE_NEW_SINCE_PREVIOUS`, `LINE_REMOVED_SINCE_PREVIOUS`, `LINE_RENAMED_SINCE_PREVIOUS`, `CONTINGENCY_DRAWN_THIS_PERIOD`.
 - Several stated figures for remaining contingency: DOCUMENT_CONFLICT asked first, with every citation.
 - A risk stated on a different basis from the test basis: asks for its exposure on the test basis.
 - Flags: `LINE_FORECAST_OVER_BUDGET`, `COMMITTED_EXCEEDS_FORECAST`, `NEGATIVE_COST_TO_COMPLETE`,
