@@ -2868,8 +2868,18 @@ def _unbound_column_findings(wb_v: Any, wb_f: Any, sheet_cells: dict[str, dict[s
 
 
 def _ruling(rulings: dict[str, Any], field_name: str) -> Any:
-    """An Engineer ruling (or document citation) recorded for a question, or None. Only a sourced Fact counts."""
+    """An Engineer ruling (or document citation) recorded for a question, or None. Only a sourced Fact counts.
+
+    The multi-statement shape is accepted ({"statements": [...], "ruling": {...}}): statements that all agree are the
+    Fact (the first is returned); statements that differ count only through an Engineer `ruling`, else None (open)."""
     raw = rulings.get(field_name) if isinstance(rulings, dict) else None
+    if isinstance(raw, dict) and isinstance(raw.get("statements"), list):
+        stmts = [x for x in raw["statements"] if isinstance(x, dict) and "value" in x and _source_problem(x.get("source")) is None]
+        if stmts and len(stmts) == len(raw["statements"]) and len({str(x["value"]) for x in stmts}) == 1:
+            raw = stmts[0]
+        else:
+            rl = raw.get("ruling")
+            raw = rl if isinstance(rl, dict) and (rl.get("source") or {}).get("type") == "engineer" else None
     if isinstance(raw, dict) and "value" in raw and _source_problem(raw.get("source")) is None:
         return raw
     return None

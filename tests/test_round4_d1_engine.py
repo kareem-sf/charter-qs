@@ -328,3 +328,21 @@ def test_reader_scales_and_halves_and_the_agents_reading_is_compared_exactly(tmp
                                     "stated_readings": {"BOQ-BILL-R0002": doc("2000", "Bill!B2", quote="Two Thousand Rand")}})
     q = rep.pending_confirmations[0]["question"]
     assert q["impact"] == "DECISIVE" and {o["value"] for o in q["options"]} == {"2000", "20000"}
+
+
+def test_thresholds_and_rulings_accept_multi_statement_facts(tmp_path: Path) -> None:
+    p = _bill(tmp_path, [[1, "(i) 5500mm x 165mm", "m", 25, None, None], [2, "(ii) 5500mm x 1025mm", "m", 400, None, None],
+                         [3, "(iii) 250mm x 250mm", "m", 10, None, None]])
+    two = {"statements": [doc(10, "Preamble note 3", quote="query any quantity ten times its neighbours"), eng(10)]}
+    rep = parse_boq_with_schema(p, {"sheets": [SHEET], "plausibility_rules": {"quantity_outlier_ratio": two,
+                                                                             "sibling_word_differences": eng(2)}})
+    assert any(a["type"] == "QUANTITY_ORDER_OF_MAGNITUDE_OUTLIER" for a in rep.formula_anomalies)
+    differ = {"statements": [doc(10, "Preamble note 3", quote="ten times"), eng(5)]}
+    rep = parse_boq_with_schema(p, {"sheets": [SHEET], "plausibility_rules": {"quantity_outlier_ratio": differ,
+                                                                             "sibling_word_differences": eng(2)}})
+    q = next(m for m in rep.pending_confirmations if m["field"] == "plausibility_rules.quantity_outlier_ratio")
+    assert {str(o["value"]) for o in q["question"]["options"]} >= {"10", "5"}  # a conflict: both cited values offered
+    ruled = {"statements": [eng(True), {"value": False, "source": {"type": "document", "file": "b", "locator": "Note 1"}}],
+             "ruling": eng(True)}
+    rep = parse_boq_with_schema(p, {"sheets": [SHEET], "engineer_rulings": {"include_hidden_rows": ruled}})
+    assert not any(m["field"] == "include_hidden_rows" for m in rep.pending_confirmations)
