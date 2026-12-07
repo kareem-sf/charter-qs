@@ -80,7 +80,7 @@ def test_extractor_flags_every_change_and_asks_for_an_undeclared_layout(tmp_path
     proc = _run(EXTRACT, "--baseline-rfq", str(base), "--vendor", f"Alpha={tmp_path / 'A.xlsx'}", "--package-code", "WP",
                 "--out-json", str(out))
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    kinds = {(a["master_boq_id"], a["type"]) for a in json.loads(out.read_text())["stealth_rfq_tampering_alerts"]}
+    kinds = {(a["master_boq_id"], a["type"]) for a in json.loads(out.read_text(encoding="utf-8"))["stealth_rfq_tampering_alerts"]}
     assert kinds == {("X1", "QTY_TAMPERED"), ("X2", "DESCRIPTION_TAMPERED"), ("X2", "UNIT_TAMPERED"),
                      ("X3", "ROW_HIDDEN_IN_QUOTE"), ("X9", "ROW_ADDED")}
 
@@ -106,7 +106,7 @@ def test_extractor_flags_every_change_and_asks_for_an_undeclared_layout(tmp_path
     proc = _run(EXTRACT, "--baseline-rfq", str(base), "--vendor", f"Beta={tmp_path / 'B.xlsx'}", "--package-code", "WP",
                 "--out-json", str(out), "--layout-json", str(layout))
     assert proc.returncode == 0, proc.stdout
-    payload = json.loads(out.read_text())
+    payload = json.loads(out.read_text(encoding="utf-8"))
     assert [(i["master_boq_id"], i["raw_rate"]) for i in payload["bidders"][0]["quoted_items"]] == [("02.01", "4100"), ("02.02", "26")]
     assert [(a["master_boq_id"], a["type"]) for a in payload["stealth_rfq_tampering_alerts"]] == [("02.03", "ROW_DELETED")]
 
@@ -163,7 +163,7 @@ def test_seed_carries_only_values_that_exist_in_the_cited_cell(tmp_path: Path) -
     comp = tmp_path / "Bid_Comparison.xlsx"
     assert _run(LEVELER, "--input-json", str(lin), "--out", str(comp), "--db", str(db)).returncode == 0
     res = json.loads(_run(SEED, "--db", str(db), "--out", str(tmp_path / "seed.json")).stdout)
-    items = {i["master_boq_id"]: i for i in json.loads((tmp_path / "seed.json").read_text())["boq_cost_items"]}
+    items = {i["master_boq_id"]: i for i in json.loads((tmp_path / "seed.json").read_text(encoding="utf-8"))["boq_cost_items"]}
     sub = items["BOQ-BILL-R0002"]
     assert sub["cost_route"] == "SUBCONTRACT" and sub["rate_card_source"]["file"] == "Bid_Comparison.xlsx"
     assert sub["rate_card_source"]["locator"].startswith("Commercial_Leveling!F2")
@@ -224,7 +224,7 @@ def test_extractor_refuses_a_repeating_line_key_and_flags_a_quantity_written_on_
     proc = _run(EXTRACT, "--baseline-rfq", str(base), "--vendor", f"A={tmp_path / 'A.xlsx'}", "--package-code", "WP",
                 "--out-json", str(out))
     assert proc.returncode == 0
-    assert [(a["master_boq_id"], a["type"], a["vendor"]) for a in json.loads(out.read_text())["stealth_rfq_tampering_alerts"]] == [
+    assert [(a["master_boq_id"], a["type"], a["vendor"]) for a in json.loads(out.read_text(encoding="utf-8"))["stealth_rfq_tampering_alerts"]] == [
         ("X3", "QTY_TAMPERED", "12")]
     # Item numbers restart per bill: a key that repeats cannot pair lines, so it is asked, never paired by order.
     wb = openpyxl.load_workbook(base)
@@ -241,7 +241,7 @@ def test_extractor_refuses_a_repeating_line_key_and_flags_a_quantity_written_on_
     # lines still pair; only lines repeating key AND content are left out, as a pending item - never paired by order.
     proc = _run(EXTRACT, "--baseline-rfq", str(base), "--vendor", f"A={tmp_path / 'A.xlsx'}", "--package-code",
                 "WP", "--out-json", str(out), "--layout-json", str(layout))
-    res = json.loads(out.read_text())
+    res = json.loads(out.read_text(encoding="utf-8"))
     assert proc.returncode == 0 and res["issued_lines_with_ambiguous_key_not_levelled"] == []
     assert len(res["bidders"][0]["quoted_items"]) == 3
     wb = openpyxl.load_workbook(base)
@@ -250,7 +250,7 @@ def test_extractor_refuses_a_repeating_line_key_and_flags_a_quantity_written_on_
     wb.save(tmp_path / "A.xlsx")
     proc = _run(EXTRACT, "--baseline-rfq", str(base), "--vendor", f"A={tmp_path / 'A.xlsx'}", "--package-code",
                 "WP", "--out-json", str(out), "--layout-json", str(layout))
-    res = json.loads(out.read_text())
+    res = json.loads(out.read_text(encoding="utf-8"))
     assert proc.returncode == 0 and len(res["issued_lines_with_ambiguous_key_not_levelled"]) == 2
     assert res["result_status"] == "PROVISIONAL"
     assert res["pending_confirmations"][0]["field"] == "rfq_layout[RFQ.xlsx].key"

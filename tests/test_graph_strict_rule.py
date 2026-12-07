@@ -171,7 +171,7 @@ def test_bim_nodes_carry_set_qualified_si_quantities_and_no_primary_pick(tmp_pat
 
 def test_bim_quantity_without_stated_unit_type_is_not_indexed(tmp_path: Path) -> None:
     path = _ifc(tmp_path / "nolen.ifc")
-    path.write_text(path.read_text().replace("#4=IFCUNITASSIGNMENT((#1,#2,#3));", "#4=IFCUNITASSIGNMENT((#2,#3));"))
+    path.write_text(path.read_text(encoding="utf-8").replace("#4=IFCUNITASSIGNMENT((#1,#2,#3));", "#4=IFCUNITASSIGNMENT((#2,#3));"))
     w1 = {n.metadata["guid"]: n for n in stream_parse_ifc(path)}["w1"]
     assert "BaseQuantities.Length" not in w1.metadata["quantities"]
     assert w1.metadata["quantities_without_stated_unit"]["BaseQuantities.Length"] == "LENGTHUNIT"

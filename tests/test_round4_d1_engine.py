@@ -221,7 +221,7 @@ def test_extractor_reads_every_declared_priced_sheet_in_one_run(tmp_path: Path) 
     out = tmp_path / "q.json"
     proc = _run(EXTRACT, "--baseline-rfq", str(tmp_path / "issued.xlsx"), "--vendor", f"B={tmp_path / 'ret.xlsx'}",
                 "--package-code", "P", "--out-json", str(out), "--layout-json", str(tmp_path / "l.json"))
-    res = json.loads(out.read_text())
+    res = json.loads(out.read_text(encoding="utf-8"))
     assert proc.returncode == 0 and len(res["bidders"][0]["quoted_items"]) == 4
     assert {x["sheet"] for x in res["bidders"][0]["sheets_read"]} == {"Earthworks", "Concrete"}
     assert any(a["type"] == "SHEET_WITH_NUMBERS_NOT_READ" and "Notes" in a["vendor_cell"] for a in res["stealth_rfq_tampering_alerts"])
@@ -245,7 +245,7 @@ def test_seed_flags_suspect_lines_and_hunter_scales_to_a_bills_only_pack(tmp_pat
     assert _run(INGEST, "--input", str(tender), "--schema-json", str(tmp_path / "c.json"), "--db", str(db), "--json").returncode == 0
     seed = json.loads(_run(SEED, "--db", str(db), "--out", str(tmp_path / "s.json")).stdout)
     assert seed["suspect_lines_count"] == 1 and seed["suspect_lines"][0]["flags"][0].startswith("MATCHED_IN_HIDDEN_SHEET")
-    item = next(i for i in json.loads((tmp_path / "s.json").read_text())["boq_cost_items"] if i.get("suspect_flags"))
+    item = next(i for i in json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))["boq_cost_items"] if i.get("suspect_flags"))
     assert item["rfi_flag"].startswith("SUSPECT")
     hunt = json.loads(_run(HUNT, "--db", str(db)).stdout)
     kinds = [c["candidate_type"] for c in hunt["candidates"]]

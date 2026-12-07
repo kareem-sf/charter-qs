@@ -138,7 +138,7 @@ def test_mislabelled_length_unit_only_raises_a_question_against_a_confirmed_enve
 
 def test_ifc_unit_type_missing_from_unit_assignment_is_never_read_as_scale_one(tmp_path: Path) -> None:
     path = _ifc(tmp_path / "nolen.ifc")
-    path.write_text(path.read_text().replace("#4=IFCUNITASSIGNMENT((#1,#2,#3));", "#4=IFCUNITASSIGNMENT((#2,#3));"))
+    path.write_text(path.read_text(encoding="utf-8").replace("#4=IFCUNITASSIGNMENT((#1,#2,#3));", "#4=IFCUNITASSIGNMENT((#2,#3));"))
     q = extract_ifc_qto(path)
     assert q["missing_unit_types"].get("LENGTHUNIT", 0) > 0
     assert ("IFCWALL", "BASEQUANTITIES.LENGTH") not in q["qset_totals"]
@@ -272,7 +272,7 @@ def test_boq_unit_different_from_the_measured_unit_needs_a_sourced_conversion(tm
 
 def test_ifc_without_a_length_unit_asks_for_its_scale(tmp_path: Path) -> None:
     path = _ifc(tmp_path / "nolen.ifc")
-    path.write_text(path.read_text().replace("#4=IFCUNITASSIGNMENT((#1,#2,#3));", "#4=IFCUNITASSIGNMENT((#2,#3));"))
+    path.write_text(path.read_text(encoding="utf-8").replace("#4=IFCUNITASSIGNMENT((#1,#2,#3));", "#4=IFCUNITASSIGNMENT((#2,#3));"))
     cfg = _ifc_cfg(path, [("L1", ["IfcWall", "IfcWallStandardCase"], "BaseQuantities.Length", "8", "m")])
     env = _reconcile(tmp_path, cfg, code=3)
     assert env["ask_now"]["field"] == "ifc_files[nolen.ifc].confirmed_unit_scale_to_si.LENGTHUNIT"
