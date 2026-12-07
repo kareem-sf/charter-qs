@@ -31,10 +31,11 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from qs_eitl import EXIT_NEEDS_ENGINEER, FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
+from qs_eitl import EXIT_NEEDS_ENGINEER, FactBook, NeedsEngineer, Question, _ask_order, _write_utf8, emit_needs_engineer  # noqa: E402
 from qs_excel_engine import find_soffice, to_decimal  # noqa: E402
 from qs_rule_facts import (  # noqa: E402
-    CARRY, ROUND, check_rule_record, conflict, get_rule, raise_conflict, read_stage, rule_source_problem,
+    CARRY, ROUND, attach_findings, check_rule_record, conflict, get_rule, line_arithmetic, order_by_stake, parts_vs_total,
+    confirmation_table, raise_conflict, read_stage, rule_source_problem, screen_engineer_sources, stated, statement_values, stop_with,
 )
 
 ROUNDING_MODES = {
@@ -50,8 +51,19 @@ __all__ = [
     "EXIT_NEEDS_ENGINEER", "FactBook", "Money", "NOT_APPLIED", "NeedsEngineer", "Question", "ROUNDING_MODES",
     "add_provenance_sheet", "ask", "check_source", "dec", "gap", "money_from_facts", "pct", "reconcile_formulas",
     "rule_or_not_applied", "run_engine", "source_text", "stop", "get_rule", "conflict", "raise_conflict", "check_rule_record",
-    "rule_source_problem", "ROUND", "CARRY",
+    "rule_source_problem", "ROUND", "CARRY", "begin", "stated", "statement_values", "stop_with", "attach_findings",
+    "line_arithmetic", "parts_vs_total", "order_by_stake", "emit_provisional", "confirmation_table",
 ]
+
+
+def begin(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """First step of every engine: refuse engineer sources that only repeat the task request (qs_rule_facts) and keep
+    the refusals on the config so the envelope reports them in `findings_so_far`."""
+    if not isinstance(cfg, dict):
+        return []
+    if "_engineer_source_refusals" not in cfg:
+        cfg["_engineer_source_refusals"] = screen_engineer_sources(cfg)
+    return list(cfg["_engineer_source_refusals"])
 
 
 # --------------------------------------------------------------------------------------------- questions and gaps
@@ -233,13 +245,46 @@ def add_provenance_sheet(wb: Any, ledger: list[dict[str, Any]], title: str = "Pr
 
 def run_engine(fn: Callable[..., dict[str, Any]], cfg: dict[str, Any], *args: Any) -> None:
     """Run an engine; a NEEDS_ENGINEER stop prints the shared envelope and exits 3, otherwise print the JSON result."""
+    begin(cfg)
     try:
         res = fn(cfg, *args)
     except NeedsEngineer as err:
         lang = cfg.get("engineer_language") if isinstance(cfg, dict) else None
-        emit_needs_engineer(err, language=lang if lang in ("ar", "en") else None)
+        findings = list(getattr(err, "findings", []) or [])
+        findings += [r for r in (cfg.get("_engineer_source_refusals") or []) if r not in findings] if isinstance(cfg, dict) else []
+        emit_provisional(err, language=lang if lang in ("ar", "en") else None, findings=findings,
+                         provisional=getattr(err, "provisional", None))
         return
+    if isinstance(res, dict) and isinstance(cfg, dict) and cfg.get("_engineer_source_refusals"):
+        res.setdefault("engineer_source_refusals", cfg["_engineer_source_refusals"])
     print(json.dumps(res, ensure_ascii=False, indent=2))
+
+
+def emit_provisional(err: NeedsEngineer, *, language: str | None = None, findings: list[dict[str, Any]] | None = None,
+                     provisional: dict[str, Any] | None = None) -> None:
+    """The shared NEEDS_ENGINEER envelope (same keys and exit code 3 as qs_eitl.emit_needs_engineer) plus what a
+    non-blocking engine already computed: `provisional` (the result with every pending item left blank, never filled)
+    and `confirmation_table` (every pending item with its cited options, so one turn can confirm several facts;
+    PRESENTATION items are deferred until the rest is settled)."""
+    ordered = _ask_order(order_by_stake(list(err.missing)))
+    envelope = {
+        "status": "NEEDS_ENGINEER",
+        "exit_code": EXIT_NEEDS_ENGINEER,
+        "rule": "No default, no guess, no probability: every fact is cited from the documents or confirmed by the Engineer.",
+        "instruction_to_agent": (
+            "First search the tender documents for each missing fact and cite it. Only if it is not written there, ask the Engineer "
+            "ask_now (or the confirm_now rows of confirmation_table in one cited table), record the answers as engineer-sourced facts, "
+            "and re-run. The provisional result is not a certificate: its pending items are blank."),
+        "language": language,
+        "missing_count": len(err.missing),
+        "ask_now": ordered[0]["question"] if ordered else None,
+        "missing": ordered,
+        "findings_so_far": list(findings or []),
+        "confirmation_table": confirmation_table(ordered),
+        "provisional": provisional,
+    }
+    _write_utf8(json.dumps(envelope, ensure_ascii=False, indent=2, default=str))
+    sys.exit(EXIT_NEEDS_ENGINEER)
 
 
 def load_config(path: str) -> dict[str, Any]:

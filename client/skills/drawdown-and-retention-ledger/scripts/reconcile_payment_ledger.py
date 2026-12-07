@@ -25,8 +25,10 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_contract_ledger import (  # noqa: E402
-    FactBook, add_provenance_sheet, ask, check_source, dec, gap, load_config, money_from_facts, reconcile_formulas, run_engine, source_text,
+    FactBook, add_provenance_sheet, ask, begin, check_source, dec, gap, load_config, money_from_facts, reconcile_formulas, run_engine,
+    source_text, stated, stop_with,
 )
+from qs_rule_facts import unit_of  # noqa: E402
 from qs_excel_engine import FILL_ALERT, FILL_NAVY, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx  # noqa: E402
 
 ZERO = Decimal("0")
@@ -43,6 +45,7 @@ def _hdr(ws: Any, headers: list[str]) -> None:
 
 def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
     """Read the ledger's Facts and validate every certificate, payment and draw citation before any check."""
+    begin(cfg)
     fb = FactBook(cfg)
     f: dict[str, Any] = {"money": money_from_facts(fb)}
     f["original"] = fb.get("contract.original_contract_sum", ask(
@@ -82,81 +85,107 @@ def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
     return fb, f
 
 
-def reconcile(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
-    fb, facts = read_facts(cfg)
-    fb.require_complete()
-    m = facts["money"]
-    original = facts["original"]
-    certs_in = cfg.get("certificates") or []
-    lim_type, lim_val = facts["lim_type"], facts.get("lim_val")
-    src_of = {row["field"]: source_text(row["source"]) for row in fb.ledger()}
+CERT_FIELDS = (
+    # key, letter, impact of a conflict between two statements of it, question words
+    ("contract_sum_to_date", "C", "MATERIAL", "contract sum to date"),
+    ("gross_to_date", "D", "DECISIVE", "total completed / gross valuation to date"),
+    ("retention_to_date", "E", "DECISIVE", "retention to date"),
+    ("other_deductions_to_date", "X", "DECISIVE", "other deductions to date"),
+    ("previous_certified", "G", "DECISIVE", "previous certificates / payments"),
+    ("amount_certified", "H", "DECISIVE", "amount certified (current payment due)"),
+)
 
+
+def analyse(cfg: dict[str, Any], fb: FactBook, facts: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Every check that needs no rounding rule, on the exact printed figures: certificate arithmetic, the chain between
+    certificates, retention against the cited limit, payments and draws. A value the documents state twice with different
+    figures (a certificate's summary and its own schedule, or two certificates) is a DOCUMENT_CONFLICT question; the
+    flags already established are returned with it (findings_so_far), never hidden behind a rounding question."""
+    certs_in = cfg.get("certificates") or []
+    lim_type, lim_val, original = facts.get("lim_type"), facts.get("lim_val"), facts.get("original")
+    src_of = {row["field"]: source_text(row["source"]) for row in fb.ledger()}
+    dec_fact = (cfg.get("rounding") or {}).get("minor_unit_decimals") if isinstance(cfg.get("rounding"), dict) else None
+    decimals = int(dec_fact["value"]) if isinstance(dec_fact, dict) and str(dec_fact.get("value", "")).isdigit() else None
     flags: list[dict[str, Any]] = []
-    certs = []
+    certs: list[dict[str, Any]] = []
     seqs: set[int] = set()
     for c in certs_in:
         no = str(c.get("number"))
         seq = c.get("sequence")
         if not isinstance(seq, int) or seq < 1:
-            raise gap(f"certificates[{no}].sequence", "must be a positive integer (1 for the first application)",
-                      f"What is the application / certificate number in sequence for certificate {no}?", f"ما الرقم التسلسلي لطلب الدفع / الشهادة {no}؟")
+            fb.missing.append(gap(f"certificates[{no}].sequence", "must be a positive integer (1 for the first application)",
+                                  f"What is the application / certificate number in sequence for certificate {no}?", f"ما الرقم التسلسلي لطلب الدفع / الشهادة {no}؟").missing[0])
+            continue
         if seq in seqs:
-            raise gap(f"certificates[{no}].sequence", f"duplicates sequence {seq}", f"Two certificates carry sequence {seq}. Which one is application {seq}?",
-                      f"شهادتان تحملان الرقم التسلسلي {seq}. أيهما الطلب رقم {seq}؟")
+            fb.missing.append(gap(f"certificates[{no}].sequence", f"duplicates sequence {seq}", f"Two certificates carry sequence {seq}. Which one is application {seq}?",
+                                  f"شهادتان تحملان الرقم التسلسلي {seq}. أيهما الطلب رقم {seq}؟", impact="DECISIVE").missing[0])
+            continue
         seqs.add(seq)
-        row = {
-            "number": no, "seq": seq, "date": str(c.get("date") or ""), "source": source_text(c.get("source")),
-            "C": m.q(dec(c.get("contract_sum_to_date"), f"{no}.contract_sum_to_date", allow_negative=False)),
-            "D": m.q(dec(c.get("gross_to_date"), f"{no}.gross_to_date", allow_negative=False)),
-            "E": m.q(dec(c.get("retention_to_date"), f"{no}.retention_to_date", allow_negative=False)),
-            "X": m.q(dec(c.get("other_deductions_to_date"), f"{no}.other_deductions_to_date", allow_negative=False)),
-            "G": m.q(dec(c.get("previous_certified"), f"{no}.previous_certified", allow_negative=False)),
-            "H": m.q(dec(c.get("amount_certified"), f"{no}.amount_certified")),
-        }
-        row["F"] = row["D"] - row["E"]
-        row["H_expected"] = row["F"] - row["X"] - row["G"]
-        row["balance_to_finish"] = row["C"] - row["F"]
-        if row["H"] != row["H_expected"]:
-            flags.append({"type": "CERTIFICATE_ARITHMETIC", "item": no, "detail": f"certified {row['H']} but D-E-deductions-G = {row['H_expected']} (difference {row['H'] - row['H_expected']})"})
-        if row["D"] > row["C"]:
-            flags.append({"type": "OVER_CERTIFIED", "item": no, "detail": f"gross to date {row['D']} exceeds contract sum to date {row['C']}"})
-        if lim_type != "none":
-            if lim_type == "fixed_amount":
-                cap = m.q(lim_val)
-            else:
-                base = row["C"] if lim_type == "pct_of_contract_sum_to_date" else original
-                cap = m.q(base * lim_val / HUNDRED)
+        row: dict[str, Any] = {"number": no, "seq": seq, "date": str(c.get("date") or ""), "source": source_text(c.get("source"))}
+        for key, letter, impact, words in CERT_FIELDS:
+            row[letter] = stated(fb, c.get(key), f"certificates[{no}].{key}",
+                                 f"What is the {words} of certificate {no}, and where is it written?",
+                                 f"ما قيمة ({words}) في الشهادة {no} وأين وردت؟", impact=impact,
+                                 required=key != "other_deductions_to_date" or key in c, minimum=None)
+        if row["X"] is None and "other_deductions_to_date" not in c:
+            row["X"] = None
+        D, E, X, G, H, C = row["D"], row["E"], row["X"], row["G"], row["H"], row["C"]
+        row["F"] = None if D is None or E is None else D - E
+        row["H_expected"] = None if row["F"] is None or X is None or G is None else row["F"] - X - G
+        row["balance_to_finish"] = None if C is None or row["F"] is None else C - row["F"]
+        if H is not None and row["H_expected"] is not None and H != row["H_expected"]:
+            flags.append({"type": "CERTIFICATE_ARITHMETIC", "item": no, "detail": f"certified {H} but D-E-deductions-G = {row['H_expected']} (difference {H - row['H_expected']})",
+                          "difference": str(H - row["H_expected"])})
+        for key, letter in (("stated_earned_less_retention", "F"), ("stated_balance_to_finish", "balance_to_finish")):
+            if c.get(key) is not None and row.get(letter) is not None:
+                sv = stated(fb, c.get(key), f"certificates[{no}].{key}", f"What does certificate {no} print for {key}?", f"ما الرقم المطبوع {key} في الشهادة {no}؟")
+                if sv is not None and sv != row[letter]:
+                    flags.append({"type": "CERTIFICATE_ARITHMETIC", "item": no, "detail": f"{key} printed {sv} but computed {row[letter]} (difference {sv - row[letter]})",
+                                  "difference": str(sv - row[letter])})
+        if D is not None and C is not None and D > C:
+            flags.append({"type": "OVER_CERTIFIED", "item": no, "detail": f"gross to date {D} exceeds contract sum to date {C}", "excess": str(D - C)})
+        if lim_type not in (None, "none") and E is not None:
+            cap = None
+            if lim_type == "fixed_amount" and lim_val is not None:
+                cap = lim_val
+            elif lim_val is not None and (lim_type == "pct_of_original_contract_sum" and original is not None or lim_type == "pct_of_contract_sum_to_date" and C is not None):
+                base = C if lim_type == "pct_of_contract_sum_to_date" else original
+                cap = base * lim_val / HUNDRED  # exact: no rounding rule is needed to see an excess larger than a printed unit
             row["retention_cap"] = cap
-            if row["E"] > cap:
-                flags.append({"type": "RETENTION_EXCEEDS_LIMIT", "item": no, "detail": f"retention {row['E']} exceeds limit {cap} by {row['E'] - cap} ({src_of.get('retention_policy.limit.type', '')})"})
+            if cap is not None and E > cap:
+                excess = E - cap
+                unit = unit_of(c.get("retention_to_date") if not isinstance(c.get("retention_to_date"), dict) else "0.01", decimals=decimals)
+                flags.append({"type": "RETENTION_EXCEEDS_LIMIT" if excess >= unit else "RETENTION_AT_LIMIT_ROUNDING_LEVEL", "item": no,
+                              "detail": f"retention {E} exceeds limit {cap.normalize()} by {excess.normalize()} ({src_of.get('retention_policy.limit.type', '')})",
+                              "excess": str(excess.normalize()), "impact": "MATERIAL" if excess >= unit else "PRESENTATION"})
         certs.append(row)
     certs.sort(key=lambda r: r["seq"])
 
     # Chain: each certificate's 'previous' must equal the prior certificate's net cumulative (F less deductions).
     prev = None
-    cum_certified = ZERO
     for row in certs:
+        net_prev = None if prev is None or prev["F"] is None or prev["X"] is None else prev["F"] - prev["X"]
         if prev is None:
             if row["seq"] != 1:
                 flags.append({"type": "CERTIFICATE_GAP", "item": row["number"], "detail": f"ledger starts at sequence {row['seq']}; earlier certificates not supplied (implied net cumulative {row['G']})"})
         elif row["seq"] != prev["seq"] + 1:
-            flags.append({"type": "CERTIFICATE_GAP", "item": row["number"], "detail": f"sequences {prev['seq'] + 1}..{row['seq'] - 1} missing; implied certified in the gap {row['G'] - (prev['F'] - prev['X'])}"})
-        else:
-            exp_g = prev["F"] - prev["X"]
-            if row["G"] != exp_g:
-                flags.append({"type": "CHAIN_BREAK", "item": row["number"], "detail": f"previous certified {row['G']} but prior certificate {prev['number']} net cumulative is {exp_g} (difference {row['G'] - exp_g})"})
-        row["G_chain"] = None if prev is None or row["seq"] != prev["seq"] + 1 else prev["F"] - prev["X"]
-        cum_certified += row["H"]
+            gap_amt = None if row["G"] is None or net_prev is None else row["G"] - net_prev
+            flags.append({"type": "CERTIFICATE_GAP", "item": row["number"], "detail": f"sequences {prev['seq'] + 1}..{row['seq'] - 1} missing; implied certified in the gap {gap_amt}"})
+        elif row["G"] is not None and net_prev is not None and row["G"] != net_prev:
+            flags.append({"type": "CHAIN_BREAK", "item": row["number"], "detail": f"previous certified {row['G']} but prior certificate {prev['number']} net cumulative is {net_prev} (difference {row['G'] - net_prev})",
+                          "difference": str(row["G"] - net_prev)})
+        row["G_chain"] = None if prev is None or row["seq"] != prev["seq"] + 1 else net_prev
         prev = row
-    latest = certs[-1]
 
-    # Payments against certificates.
     by_no = {r["number"]: r for r in certs}
     pay_rows = []
     paid_by_cert: dict[str, Decimal] = {}
     for p in cfg.get("payments") or []:
         cno = str(p.get("certificate_number"))
-        amt = m.q(dec(p.get("amount"), f"payment {p.get('id')}.amount"))
+        amt = stated(fb, p.get("amount"), f"payments[{p.get('id')}].amount", f"What amount does payment record {p.get('id')} show?",
+                     f"ما مبلغ سجل الدفع {p.get('id')}؟", impact="DECISIVE")
+        if amt is None:
+            continue
         if cno not in by_no:
             flags.append({"type": "PAYMENT_WITHOUT_CERTIFICATE", "item": str(p.get("id")), "detail": f"payment {amt} references certificate {cno} not in the ledger"})
         paid_by_cert[cno] = paid_by_cert.get(cno, ZERO) + amt
@@ -165,33 +194,71 @@ def reconcile(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
         for row in certs:
             paid = paid_by_cert.get(row["number"])
             row["paid"] = paid
+            if row["H"] is None:
+                continue
             if paid is None:
                 flags.append({"type": "UNPAID_CERTIFICATE", "item": row["number"], "detail": f"no payment recorded against certified {row['H']}"})
             elif paid > row["H"]:
-                flags.append({"type": "OVERPAYMENT", "item": row["number"], "detail": f"paid {paid} vs certified {row['H']} (over by {paid - row['H']})"})
+                flags.append({"type": "OVERPAYMENT", "item": row["number"], "detail": f"paid {paid} vs certified {row['H']} (over by {paid - row['H']})", "excess": str(paid - row["H"])})
             elif paid < row["H"]:
                 flags.append({"type": "UNDERPAYMENT", "item": row["number"], "detail": f"paid {paid} vs certified {row['H']} (short by {row['H'] - paid})"})
-    total_paid = m.q(sum((p["amount"] for p in pay_rows), ZERO))
-
-    # Funding draws (lender / treasury) against certificates.
     draw_rows = []
-    fund = cfg.get("funding") or {}
-    for d in fund.get("draws") or []:
+    for d in (cfg.get("funding") or {}).get("draws") or []:
         did = str(d.get("id"))
-        amt = m.q(dec(d.get("amount"), f"draw {did}.amount", allow_negative=False))
+        amt = stated(fb, d.get("amount"), f"funding.draws[{did}].amount", f"What amount does draw {did} show?", f"ما مبلغ السحب {did}؟", impact="DECISIVE")
         nos = [str(x) for x in d.get("certificate_numbers") or []]
         missing = [n for n in nos if n not in by_no]
         if missing:
-            raise gap(f"funding.draws[{did}].certificate_numbers", f"names certificates {missing} that are not in the ledger",
-                      f"Draw {did} funds certificates {missing}, which are not in the ledger. Where are they?", f"السحب {did} يمول الشهادات {missing} غير الموجودة في السجل. أين هي؟")
+            fb.missing.append(gap(f"funding.draws[{did}].certificate_numbers", f"names certificates {missing} that are not in the ledger",
+                                  f"Draw {did} funds certificates {missing}, which are not in the ledger. Where are they?", f"السحب {did} يمول الشهادات {missing} غير الموجودة في السجل. أين هي؟").missing[0])
+            continue
+        if amt is None or any(by_no[n]["H"] is None for n in nos):
+            continue
         supported = sum((by_no[n]["H"] for n in nos), ZERO)
         if amt != supported:
-            flags.append({"type": "DRAW_NOT_SUPPORTED", "item": did, "detail": f"draw {amt} vs certified {supported} for {nos} (difference {amt - supported})"})
+            flags.append({"type": "DRAW_NOT_SUPPORTED", "item": did, "detail": f"draw {amt} vs certified {supported} for {nos} (difference {amt - supported})", "difference": str(amt - supported)})
         draw_rows.append({"id": did, "amount": amt, "certs": nos, "supported": supported, "source": source_text(d.get("source"))})
+    budget = facts.get("budget")
+    if budget is not None and certs and certs[-1]["C"] is not None and certs[-1]["C"] > budget:
+        flags.append({"type": "CONTRACT_SUM_EXCEEDS_BUDGET", "item": certs[-1]["number"], "detail": f"contract sum to date {certs[-1]['C']} exceeds approved budget {budget}"})
+    return certs, flags, {"pay_rows": pay_rows, "draw_rows": draw_rows}
+
+
+def reconcile(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
+    fb, facts = read_facts(cfg)
+    certs, flags, extra = analyse(cfg, fb, facts)
+    # The rounding rule is PRESENTATION: it is asked, if missing, only together with every flag found above, and the
+    # ledger computed so far is returned as a provisional result (a figure still pending is blank, never filled).
+    def _s(v: Any) -> str | None:
+        return None if v is None else str(v)
+    stop_with(fb, flags, provisional={
+        "status": "PROVISIONAL", "note": "exact printed figures, no rounding applied; blank = pending an answer",
+        "certificates": [{"number": r["number"], "sequence": r["seq"], **{k: _s(r.get(k)) for k in ("C", "D", "E", "F", "X", "G", "H", "H_expected")},
+                          "retention_cap": _s(r.get("retention_cap"))} for r in certs],
+        "total_paid": _s(sum((p["amount"] for p in extra["pay_rows"]), ZERO)) if extra["pay_rows"] else None,
+        "total_drawn": _s(sum((d["amount"] for d in extra["draw_rows"]), ZERO)) if extra["draw_rows"] else None})
+    m = facts["money"]
+    original = facts["original"]
+    lim_type = facts["lim_type"]
+    src_of = {row["field"]: source_text(row["source"]) for row in fb.ledger()}
+    if not certs:
+        raise gap("certificates", "is empty", "Which certified payment applications form this ledger (file and page of each)?",
+                  "ما شهادات الدفع المعتمدة التي يتكون منها هذا السجل (الملف والصفحة لكل منها)؟")
+    for row in certs:
+        for k in ("C", "D", "E", "X", "G", "H"):
+            row[k] = m.q(row[k])
+        row["F"] = row["D"] - row["E"]
+        row["H_expected"] = row["F"] - row["X"] - row["G"]
+        row["balance_to_finish"] = row["C"] - row["F"]
+        if row.get("retention_cap") is not None:
+            row["retention_cap"] = m.q(row["retention_cap"])
+    cum_certified = sum((r["H"] for r in certs), ZERO)
+    latest = certs[-1]
+    pay_rows = [{**p, "amount": m.q(p["amount"])} for p in extra["pay_rows"]]
+    total_paid = m.q(sum((p["amount"] for p in pay_rows), ZERO))
+    draw_rows = [{**d, "amount": m.q(d["amount"])} for d in extra["draw_rows"]]
     total_drawn = m.q(sum((d["amount"] for d in draw_rows), ZERO))
     budget = facts["budget"]
-    if budget is not None and latest["C"] > budget:
-        flags.append({"type": "CONTRACT_SUM_EXCEEDS_BUDGET", "item": latest["number"], "detail": f"contract sum to date {latest['C']} exceeds approved budget {budget}"})
 
     # ---------------- Workbook ----------------
     wb = openpyxl.Workbook()
