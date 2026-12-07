@@ -28,7 +28,7 @@ language) and re-run.
 - **Cross-dimension conversions** (volume to mass, length to mass): asks for a cited product-data factor.
 - **A conversion factor that contradicts the definitional constant** (e.g. 1.31 for cubic metres to cubic yards):
   DOCUMENT_CONFLICT with both values.
-- **Two documents giving different prices for one item** (`stated` list): DOCUMENT_CONFLICT, asked first.
+- **Two documents giving different prices for one item** (`statements` list): DOCUMENT_CONFLICT, asked first.
 - **Printed figures** (line quantity, tax, total): compared at the printed precision; a printed total whose label
   contradicts what it adds up to is flagged `PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE` and asked.
 - **Tax base and tax rounding**: asked unless a clause states them (never reverse-engineered from a printed tax).

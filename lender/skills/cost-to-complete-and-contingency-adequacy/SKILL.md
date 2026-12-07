@@ -22,7 +22,7 @@ table in $1,000) is a Fact. There is no default contingency percentage and no ad
 `currency`, `currency_decimals`, `lines[]` (`code`, `name`, `budget`, `incurred`, optional `committed`, at least one
 of `cost_to_complete` and `forecast_final`, optional `printed.remaining_budget` / `printed.variance`),
 `printed_totals` (`budget`, `incurred`, `cost_to_complete`, `forecast_final`, `remaining_budget`, `variance`),
-`contingency.remaining` (use `stated` for every figure the reports give), `contingency.definition`, optional
+`contingency.remaining` (use `statements` for every figure the reports give), `contingency.definition`, optional
 `contingency.budget_components[]` with `printed_total`, `risk_register[]` (`id`, `basis`, `exposure`),
 `adequacy.exposure_basis`, optional `adequacy.minimum_contingency` and `printed_total_exposure`,
 optional `funding.committed_funding` and `funding.multiplier`.

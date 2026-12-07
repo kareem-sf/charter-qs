@@ -88,7 +88,7 @@ def test_price_adjustment_asks_for_rounding_and_conflict_first(tmp_path: Path) -
     code, out = run(PA, cfg, tmp_path, name="r")
     assert code == 3 and out["ask_now"]["field"] == "rounding.element_term"
     el = cfg["elements"][4]
-    el["base_index"] = {"stated": [el["base_index"], {"value": "328.6", "source": doc("bulletin", "b.pdf")}]}
+    el["base_index"] = {"statements": [el["base_index"], {"value": "328.6", "source": doc("bulletin", "b.pdf")}]}
     code, out = run(PA, cfg, tmp_path, name="c")
     assert code == 3 and out["ask_now"]["field"] == "elements[Steel].base_index"
     assert {o["value"] for o in out["ask_now"]["options"]} == {"328.8", "328.6"}
@@ -238,7 +238,7 @@ def ctc_cfg() -> dict:
     return {"currency": F("USD"), "currency_decimals": F(0),
             "lines": [{"code": c, "budget": F(b), "incurred": F(i), "cost_to_complete": F(t)} for c, b, i, t in rows],
             "printed_totals": {"incurred": F("1525846545"), "forecast_final": F("1610925800")},
-            "contingency": {"remaining": {"stated": [F("-34852324", "table 1"), F("-17239743", "table 3")]},
+            "contingency": {"remaining": {"statements": [F("-34852324", "table 1"), F("-17239743", "table 3")]},
                             "definition": F("approved less changes")},
             "risk_register": [{"id": "R1", "basis": F("possible"), "exposure": F("41570000")},
                               {"id": "R2", "basis": F("possible"), "exposure": F("11830000")}],
@@ -309,7 +309,7 @@ def test_slippage_reported_dates_conflict_asked_first(tmp_path: Path) -> None:
     cfg = {"key_dates": [{"name": "RSD"}],
            "updates": [{"label": "May", "data_date": F("2020-05-31"), "dates": {"RSD": F("2021-12-28")}},
                        {"label": "June", "data_date": F("2020-06-30"),
-                        "dates": {"RSD": {"stated": [F("2021-12-29", "table"), F("2021-12-30", "text")]}}}]}
+                        "dates": {"RSD": {"statements": [F("2021-12-29", "table"), F("2021-12-30", "text")]}}}]}
     code, out = run(PS, cfg, tmp_path)
     assert code == 3 and out["ask_now"]["field"] == "updates[June].dates.RSD"
     cfg["updates"][1]["dates"]["RSD"] = F("2021-12-29")

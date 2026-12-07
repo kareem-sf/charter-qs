@@ -39,10 +39,11 @@ import openpyxl
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from qs_commercial_xlsx import ROUNDING_MODES, Rounding, reconcile_cells  # noqa: E402
-from qs_eitl import FactBook, NeedsEngineer, emit_needs_engineer  # noqa: E402
+from qs_eitl import FactBook, NeedsEngineer  # noqa: E402
 from qs_excel_engine import auto_fit_columns  # noqa: E402
-from qs_party_facts import (GateError, cited, fact_source, gate, is_provisional, mark_input, printed_check,  # noqa: E402
-                            src_text, style_header, write_flags, write_provenance)
+from qs_party_facts import (Ctx, GateError, Question, cited, emit, fact_source, gate, is_provisional,  # noqa: E402
+                            mark_input, printed_check, printed_parts_check, src_text, style_header, write_flags,
+                            write_provenance)
 
 ROLE = "supplier"
 
@@ -75,8 +76,11 @@ def _xl(r: Rounding | str | None, expr: str) -> str:
     return expr if r in (None, "NONE") else r.xl(expr)  # type: ignore[union-attr]
 
 
-def _index(fb: FactBook, el: dict[str, Any], key: str, name: str, when: str) -> dict[str, Any] | None:
-    """An index is a cited Fact, or a composite of cited component weights x cited component indices."""
+def _index(fb: FactBook, el: dict[str, Any], key: str, name: str, when: str, pay_cur: Any,
+           idx_cur: Any) -> dict[str, Any] | None:
+    """An index is a cited Fact, or a composite of cited component weights x cited component indices. When the
+    contract names an index currency other than the currency of payment, the index is converted at the cited exchange
+    rate of its own date (FIDIC 13.8 / ADB Appendix 2 E pattern); rate, direction and date are each Facts."""
     spec = el.get(key)
     if isinstance(spec, dict) and "components" in spec:
         comps = spec.get("components") or []
@@ -100,22 +104,45 @@ def _index(fb: FactBook, el: dict[str, Any], key: str, name: str, when: str) -> 
         if not ok:
             return None
         gate(total > 0, f"element '{name}': composite {key} is not positive.")
-        return {"value": total, "components": parts, "provisional": any(p["provisional"] for p in parts),
-                "source": None}
-    v = cited(fb, el, key, f"elements[{name}].{key}",
-              f"What is the {name} index {when}, and in which published series / table is it stated?",
-              f"ما قيمة مؤشر {name} {when}، وفي أي سلسلة أو جدول منشور وردت؟", impact="MATERIAL",
-              minimum=Decimal("0"))
-    if v is None:
+        out = {"value": total, "components": parts, "provisional": any(p["provisional"] for p in parts),
+               "source": None}
+    else:
+        v = cited(fb, el, key, f"elements[{name}].{key}",
+                  f"What is the {name} index {when}, and in which published series / table is it stated?",
+                  f"ما قيمة مؤشر {name} {when}، وفي أي سلسلة أو جدول منشور وردت؟", impact="MATERIAL",
+                  minimum=Decimal("0"))
+        if v is None:
+            return None
+        gate(v > 0, f"element '{name}': {key} must be positive (division by the base index).")
+        out = {"value": v, "components": None, "provisional": is_provisional(el, key), "source": fact_source(el, key)}
+    out["raw"], out["fx"] = out["value"], None
+    if idx_cur is None or pay_cur is None or str(idx_cur).strip().upper() == str(pay_cur).strip().upper():
+        return out
+    fx = (el.get("fx") or {}).get(key) or {}
+    rate = cited(fb, fx, "rate", f"elements[{name}].fx.{key}.rate",
+                 f"The {name} index is in {idx_cur} but payment is in {pay_cur}. What exchange rate applies {when} "
+                 "(the date the contract fixes for this index), and which published source states it?",
+                 f"مؤشر {name} بعملة {idx_cur} والدفع بعملة {pay_cur}. ما سعر الصرف المطبق {when} ومن أي مصدر منشور؟",
+                 impact="DECISIVE", minimum=Decimal("0"))
+    direction = cited(fb, fx, "direction", f"elements[{name}].fx.{key}.direction",
+                      f"Is that rate quoted as {pay_cur} per 1 {idx_cur} (PAYMENT_PER_INDEX_UNIT) or {idx_cur} per 1 "
+                      f"{pay_cur} (INDEX_PER_PAYMENT_UNIT)?", f"هل سعر الصرف {pay_cur} لكل 1 {idx_cur} أم العكس؟",
+                      kind="enum", choices=["PAYMENT_PER_INDEX_UNIT", "INDEX_PER_PAYMENT_UNIT"], impact="DECISIVE")
+    cited(fb, fx, "rate_date", f"elements[{name}].fx.{key}.rate_date", f"On which date is that {name} rate taken?",
+          f"في أي تاريخ يؤخذ سعر صرف مؤشر {name}؟", kind="text", impact="MATERIAL")
+    if rate is None or direction is None:
         return None
-    gate(v > 0, f"element '{name}': {key} must be positive (division by the base index).")
-    return {"value": v, "components": None, "provisional": is_provisional(el, key), "source": fact_source(el, key)}
+    gate(rate > 0, f"element '{name}': exchange rate for {key} must be positive.")
+    out["fx"] = {"rate": rate, "direction": direction, "source": fact_source(fx, "rate")}
+    out["value"] = out["raw"] * rate if direction == "PAYMENT_PER_INDEX_UNIT" else out["raw"] / rate
+    return out
 
 
-def compute(cfg: dict[str, Any]) -> dict[str, Any]:
+def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
+    """Read every fact, compute every figure and flag the cited facts allow, then stop if anything is missing."""
+    ctx = ctx or Ctx()
     fb = FactBook(cfg)
-    flags: list[dict[str, Any]] = []
-    findings: list[dict[str, Any]] = []
+    flags, findings = ctx.flags, ctx.findings
     currency = cited(fb, cfg, "currency", "currency", "In which currency is this adjustment paid?",
                      "بأي عملة تُدفع هذه التسوية؟", kind="text", impact="MATERIAL")
     cur_dp = cited(fb, cfg, "currency_decimals", "currency_decimals",
@@ -161,6 +188,7 @@ def compute(cfg: dict[str, Any]) -> dict[str, Any]:
     gate(bool(elements), "the table of adjustment data has no adjustable elements.")
     names = [str(e.get("name") or "") for e in elements]
     gate(all(names) and len(set(names)) == len(names), "every element needs a unique 'name'.")
+    any_fx = False
     rows: list[dict[str, Any]] = []
     for el in elements:
         name = str(el["name"])
@@ -170,20 +198,33 @@ def compute(cfg: dict[str, Any]) -> dict[str, Any]:
         cited(fb, el, "index_source", f"elements[{name}].index_source",
               f"Which published index series does the contract name for {name}?",
               f"ما سلسلة المؤشر المنشورة التي يحددها العقد لعنصر {name}؟", kind="text", impact="MATERIAL")
-        base = _index(fb, el, "base_index", name, "at the base date")
-        cur = _index(fb, el, "current_index", name, "at the adjustment date for this period")
+        idx_cur = None
+        if "index_currency" in el:
+            idx_cur = cited(fb, el, "index_currency", f"elements[{name}].index_currency",
+                            f"In which currency is the {name} index published (the table's 'currency of index')?",
+                            f"بأي عملة يُنشر مؤشر {name}؟", kind="text", impact="DECISIVE")
+            any_fx = any_fx or (idx_cur is not None and currency is not None
+                                and str(idx_cur).strip().upper() != str(currency).strip().upper())
+        base = _index(fb, el, "base_index", name, "at the base date", currency, idx_cur)
+        cur = _index(fb, el, "current_index", name, "at the adjustment date for this period", currency, idx_cur)
         tfc = None
         if after_tfc and late_rule == "LOWER_OF_EACH_INDEX":
             tfc = _index(fb, el, "index_at_time_for_completion", name, "on the date the contract fixes for the expiry "
-                         "of the Time for Completion")
+                         "of the Time for Completion", currency, idx_cur)
         rows.append({"name": name, "coef": coef, "base": base, "cur": cur, "tfc": tfc, "el": el})
+    conv_rule = None
+    if any_fx:
+        conv_rule = cited(fb, cfg, "index_conversion_rule", "index_conversion_rule",
+                          "Which clause states how an index in another currency is converted into the currency of "
+                          "payment (e.g. FIDIC 13.8: each index at the selling rate of its own date)?",
+                          "أي بند ينص على تحويل المؤشر من عملته إلى عملة الدفع؟", kind="text", impact="DECISIVE")
 
     period = cfg.get("period") or {}
+    cum = prev = None
     if "value_of_work" in period:
         value = cited(fb, period, "value_of_work", "period.value_of_work",
                       "What value of work (at contract prices, before adjustment) does this certificate adjust?",
                       "ما قيمة الأعمال (بأسعار العقد قبل التعديل) التي تعدّلها هذه الشهادة؟", impact="DECISIVE")
-        cum = prev = None
     else:
         cum = cited(fb, period, "cumulative_value", "period.cumulative_value",
                     "What is the cumulative value of work to date on this certificate (before adjustment)?",
@@ -206,71 +247,106 @@ def compute(cfg: dict[str, Any]) -> dict[str, Any]:
                           "Beyond the threshold, is the full change paid (FULL_IF_EXCEEDED) or only the excess (EXCESS_ONLY)?",
                           "عند تجاوز الحد، هل يُدفع كامل التغير أم الزيادة عن الحد فقط؟", kind="enum",
                           choices=["FULL_IF_EXCEEDED", "EXCESS_ONLY"], impact="DECISIVE")
-    fb.require_complete()
 
-    # coefficients must add up exactly: a table that does not is a document error the engine will not repair
-    total_coef = a + sum((r["coef"] for r in rows), Decimal(0))
-    if total_coef != scale:
-        from qs_eitl import Question
-        q = Question("coefficients_sum", "the table of adjustment data must add up to its basis",
-                     f"The coefficients add up to {total_coef}, not {scale}. Which figure in the table of adjustment "
-                     "data is wrong, and what is the correct cited value?",
-                     f"مجموع المعاملات {total_coef} وليس {scale}. أي رقم في جدول بيانات التعديل خاطئ وما قيمته الصحيحة الموثقة؟")
-        q.impact = "DECISIVE"
-        raise NeedsEngineer([{"field": "coefficients_sum", "reason": f"coefficients sum to {total_coef}, not {scale}",
-                              "question": q.as_dict()}])
-
+    # ---- everything the cited facts already establish, before any pending question stops the run ----
+    printed = cfg.get("printed") or {}
+    pterms = printed.get("terms") or {}
+    if pterms and "factor" in printed:
+        # the fixed part is the printed fixed term if the table prints one, else the cited fixed coefficient itself
+        fixed = printed.get("fixed_term") or cfg.get("fixed_coefficient")
+        parts = [fixed] + [pterms[r["name"]] for r in rows if r["name"] in pterms]
+        if isinstance(fixed, dict) and len(parts) == len(rows) + 1:
+            printed_parts_check(fb, cfg, "factor", "Printed adjustment factor vs its printed terms", parts,
+                                printed["factor"], findings)
+    if value is not None and value < 0:
+        flags.append({"flag": "NEGATIVE_PERIOD_VALUE", "subject": "period", "detail": f"value of work {value} is negative"})
+    if a is not None and basis is not None and all(r["coef"] is not None for r in rows):
+        total_coef = a + sum((r["coef"] for r in rows), Decimal(0))
+        if total_coef != scale:
+            flags.append({"flag": "COEFFICIENTS_DO_NOT_ADD_UP", "subject": "table of adjustment data",
+                          "detail": f"a + coefficients = {total_coef}, not {scale}"})
+            q = Question("coefficients_sum", "the table of adjustment data must add up to its basis",
+                         f"The coefficients add up to {total_coef}, not {scale}. Which figure in the table of adjustment "
+                         "data is wrong, and what is the correct cited value?",
+                         f"مجموع المعاملات {total_coef} وليس {scale}. أي رقم في جدول بيانات التعديل خاطئ وما قيمته الصحيحة الموثقة؟",
+                         # the table and the stated basis contradict each other: both cited, so asked as a conflict
+                         [{"value": str(total_coef), "source": {"type": "document", "file": "table of adjustment data",
+                                                                "locator": "a + every cited coefficient"}},
+                          {"value": str(scale), "source": fact_source(cfg, "coefficient_basis")}],
+                         impact="DECISIVE")
+            fb.missing.append({"field": "coefficients_sum", "reason": f"coefficients sum to {total_coef}, not {scale}",
+                               "question": q.as_dict()})
+    terms_ok = True
     term_sum = Decimal(0)
     for r in rows:
-        cur_v = r["cur"]["value"]
-        used = "current"
-        if r["tfc"] is not None and r["tfc"]["value"] < cur_v:
-            cur_v, used = r["tfc"]["value"], "time_for_completion"
-        r["cur_used"], r["cur_used_from"] = cur_v, used
-        r["term"] = _q(r_term, r["coef"] * cur_v / r["base"]["value"])
-        term_sum += r["term"]
         for which in ("base", "cur", "tfc"):
             if r[which] is not None and r[which]["provisional"]:
                 flags.append({"flag": "PROVISIONAL_INDEX", "subject": r["name"],
                               "detail": f"the {which} index is provisional: recalculate when the final index is published",
                               "source": r[which]["source"]})
-    factor_scaled = _q(r_factor, a + term_sum)
-    pn = factor_scaled / scale
-    delta_pct = (pn - 1) * 100
-    eff = pn
-    if band_applies:
-        if abs(delta_pct) <= band_pct:
-            eff = Decimal(1)
-            flags.append({"flag": "WITHIN_DEAD_BAND", "subject": "Pn",
-                          "detail": f"change {delta_pct}% is within the {band_pct}% threshold: no adjustment"})
-        elif band_mode == "EXCESS_ONLY":
-            sign = Decimal(1) if delta_pct > 0 else Decimal(-1)
-            eff = 1 + sign * (abs(delta_pct) - band_pct) / 100
-    adjusted = value * eff
-    adjustment = _q(r_money, adjusted - value)
-    if value < 0:
-        flags.append({"flag": "NEGATIVE_PERIOD_VALUE", "subject": "period", "detail": f"value of work {value} is negative"})
-
-    printed = cfg.get("printed") or {}
-    pterms = printed.get("terms") or {}
-    for r in rows:
+        if r["coef"] is None or r["base"] is None or r["cur"] is None or after_tfc is None or \
+                (after_tfc and (late_rule is None or (late_rule == "LOWER_OF_EACH_INDEX" and r["tfc"] is None))):
+            terms_ok = False
+            continue
+        cur_v, used = r["cur"]["value"], "current"
+        if r["tfc"] is not None and r["tfc"]["value"] < cur_v:
+            cur_v, used = r["tfc"]["value"], "time_for_completion"
+            flags.append({"flag": "LATE_COMPLETION_INDEX_APPLIED", "subject": r["name"],
+                          "detail": f"index at the expiry of the Time for Completion {cur_v} is lower than the current "
+                                    f"index {r['cur']['value']} and is used (cited late-completion rule)"})
+        r["cur_used"], r["cur_used_from"] = cur_v, used
+        r["term_raw"] = r["coef"] * cur_v / r["base"]["value"]
+        if r_term is None:
+            terms_ok = False
+            ctx.partial[f"term {r['name']} (before the pending rounding answer)"] = r["term_raw"]
+            continue
+        r["term"] = _q(r_term, r["term_raw"])
+        term_sum += r["term"]
         if r["name"] in pterms:
             printed_check(fb, cfg, f"term.{r['name']}", f"{r['name']} term", r["term"], pterms[r["name"]], findings,
-                          inputs_note=f"{r['coef']} x {r['cur_used']} / {r['base']['value']}")
-    if "factor" in printed:
-        printed_check(fb, cfg, "factor", "Adjustment factor", factor_scaled, printed["factor"], findings,
-                      inputs_note=f"a {a} + sum of element terms {term_sum}")
-    if "value_of_work" in printed:
+                          inputs_note=f"{r['coef']} x {cur_v} / {r['base']['value']}", exact=r_term != "NONE")
+    res: dict[str, Any] = {"fb": fb, "currency": currency, "cur_dp": cur_dp, "formula_source": formula_src,
+                           "basis": basis, "scale": scale, "a": a, "rows": rows, "value": value, "cum": cum,
+                           "prev": prev, "r_term": r_term, "r_factor": r_factor, "r_money": r_money,
+                           "band": (band_applies, band_pct, band_mode), "flags": flags, "findings": findings,
+                           "conversion_rule": conv_rule}
+    if terms_ok and a is not None and r_factor is not None and basis is not None:
+        factor_scaled = _q(r_factor, a + term_sum)
+        pn = factor_scaled / scale
+        delta_pct = (pn - 1) * 100
+        eff = pn
+        if band_applies is not None and (not band_applies or (band_pct is not None and band_mode is not None)):
+            if band_applies:
+                if abs(delta_pct) <= band_pct:
+                    eff = Decimal(1)
+                    flags.append({"flag": "WITHIN_DEAD_BAND", "subject": "Pn",
+                                  "detail": f"change {delta_pct}% is within the {band_pct}% threshold: no adjustment"})
+                elif band_mode == "EXCESS_ONLY":
+                    sign = Decimal(1) if delta_pct > 0 else Decimal(-1)
+                    eff = 1 + sign * (abs(delta_pct) - band_pct) / 100
+            res.update({"factor": factor_scaled, "pn": pn, "eff": eff})
+            if "factor" in printed:
+                printed_check(fb, cfg, "factor", "Adjustment factor", factor_scaled, printed["factor"], findings,
+                              inputs_note=f"a {a} + sum of element terms {term_sum}", exact=r_factor != "NONE")
+            if value is not None:
+                adjusted = value * eff
+                if r_money is None:
+                    ctx.partial["adjustment (before the pending rounding answer)"] = adjusted - value
+                else:
+                    res["adjustment"] = _q(r_money, adjusted - value)
+                    if "adjustment" in printed:
+                        printed_check(fb, cfg, "adjustment", "Adjustment amount", res["adjustment"],
+                                      printed["adjustment"], findings, inputs_note=f"{value} x ({eff} - 1)")
+                if "adjusted_value" in printed:
+                    printed_check(fb, cfg, "adjusted_value", "Adjusted value of work", adjusted,
+                                  printed["adjusted_value"], findings, inputs_note=f"{value} x {eff}")
+        else:
+            ctx.partial["Pn (before the pending dead-band answers)"] = pn
+    if value is not None and "value_of_work" in printed:
         printed_check(fb, cfg, "value_of_work", "Value of work this period", value, printed["value_of_work"], findings,
                       inputs_note="cumulative value - previous value")
-    if "adjustment" in printed:
-        printed_check(fb, cfg, "adjustment", "Adjustment amount", adjustment, printed["adjustment"], findings,
-                      inputs_note=f"{value} x ({eff} - 1)")
     fb.require_complete()
-    return {"fb": fb, "currency": currency, "cur_dp": cur_dp, "formula_source": formula_src, "basis": basis,
-            "scale": scale, "a": a, "rows": rows, "value": value, "cum": cum, "prev": prev, "factor": factor_scaled,
-            "pn": pn, "eff": eff, "adjustment": adjustment, "r_term": r_term, "r_factor": r_factor,
-            "r_money": r_money, "band": (band_applies, band_pct, band_mode), "flags": flags, "findings": findings}
+    return res
 
 
 def write_workbook(out: Path, res: dict[str, Any]) -> list[tuple[str, str, Decimal]]:
@@ -278,19 +354,29 @@ def write_workbook(out: Path, res: dict[str, Any]) -> list[tuple[str, str, Decim
     ws = wb.active
     ws.title = "Adjustment"
     ws.append(["Element", "Coefficient", "Base index", "Current index used", "Term (coef x current / base)",
-               "Current index from", "Citation (current index)"])
-    style_header(ws, 7, ROLE)
+               "Current index from", "Citation (current index)", "Base FX rate", "Current FX rate", "FX direction"])
+    style_header(ws, 10, ROLE)
     expected: list[tuple[str, str, Decimal]] = []
     ws.append(["Fixed (non-adjustable) a", float(res["a"]), None, None, "=B2", "", ""])
     mark_input(ws.cell(2, 2))
     expected.append(("Adjustment", "E2", res["a"]))
     for r in res["rows"]:
-        ws.append([r["name"], float(r["coef"]), float(r["base"]["value"]), float(r["cur_used"]), None,
-                   r["cur_used_from"], src_text(r["cur"]["source"]) if r["cur"]["source"] else "composite (see Provenance)"])
+        used = r["cur"] if r["cur_used_from"] == "current" else r["tfc"]
+        ws.append([r["name"], float(r["coef"]), float(r["base"]["raw"]), float(used["raw"]), None,
+                   r["cur_used_from"], src_text(used["source"]) if used["source"] else "composite (see Provenance)"])
         n = ws.max_row
         for c in (2, 3, 4):
             mark_input(ws.cell(n, c))
-        ws.cell(n, 5).value = "=" + _xl(res["r_term"], f"B{n}*D{n}/C{n}")
+        base_x, cur_x = f"C{n}", f"D{n}"
+        if r["base"]["fx"] is not None and used["fx"] is not None:
+            ws.cell(n, 8).value = float(r["base"]["fx"]["rate"])
+            ws.cell(n, 9).value = float(used["fx"]["rate"])
+            ws.cell(n, 10).value = used["fx"]["direction"]
+            mark_input(ws.cell(n, 8))
+            mark_input(ws.cell(n, 9))
+            op = "*" if used["fx"]["direction"] == "PAYMENT_PER_INDEX_UNIT" else "/"
+            base_x, cur_x = f"(C{n}{op}H{n})", f"(D{n}{op}I{n})"
+        ws.cell(n, 5).value = "=" + _xl(res["r_term"], f"B{n}*{cur_x}/{base_x}")
         expected.append(("Adjustment", f"E{n}", r["term"]))
     last = ws.max_row
     ws.append(["Coefficients total", f"=SUM(B2:B{last})", None, None, None, "", ""])
@@ -350,10 +436,11 @@ def main() -> None:
               "--config-json.", file=sys.stderr)
         sys.exit(4)
     cfg = json.loads(Path(args.config_json).read_text(encoding="utf-8-sig"))
+    ctx = Ctx()
     try:
-        res = compute(cfg)
+        res = compute(cfg, ctx)
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=cfg.get("language"))
+        emit(err, cfg, ctx)
         return
     except GateError as exc:
         print(str(exc), file=sys.stderr)
@@ -369,7 +456,9 @@ def main() -> None:
         "coefficient_basis": res["basis"], "workbook": str(out),
         "terms": {r["name"]: {"coefficient": str(r["coef"]), "base": str(r["base"]["value"]),
                               "current_used": str(r["cur_used"]), "current_from": r["cur_used_from"],
+                              "base_fx": str(r["base"]["fx"]["rate"]) if r["base"]["fx"] else None,
                               "term": str(r["term"])} for r in res["rows"]},
+        "index_conversion_rule": res["conversion_rule"],
         "factor_as_tabulated": str(res["factor"]), "pn": str(res["pn"]), "effective_factor": str(res["eff"]),
         "value_of_work": str(res["value"]), "adjustment": str(res["adjustment"]),
         "printed_checks": res["findings"], "flags": res["flags"],

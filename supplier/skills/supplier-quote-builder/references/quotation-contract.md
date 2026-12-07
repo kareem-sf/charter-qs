@@ -1,7 +1,8 @@
 # SupplierQuotationContract (reference)
 
-Every leaf marked *Fact* is `{"value": ..., "source": {...}}`, or `{"stated": [{"value", "source"}, ...]}` when several
-documents state it (agreeing statements corroborate; different statements are a DOCUMENT_CONFLICT the engine asks).
+Every leaf marked *Fact* is `{"value": ..., "source": {...}}`, or `{"statements": [{"value", "source"}, ...], "ruling": {...}}`
+when several documents state it (agreeing statements corroborate; different statements are a DOCUMENT_CONFLICT the
+engine asks; the Engineer's answer is the `ruling`).
 
 ```json
 {

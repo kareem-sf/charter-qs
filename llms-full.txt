@@ -1619,7 +1619,7 @@ table in $1,000) is a Fact. There is no default contingency percentage and no ad
 `currency`, `currency_decimals`, `lines[]` (`code`, `name`, `budget`, `incurred`, optional `committed`, at least one
 of `cost_to_complete` and `forecast_final`, optional `printed.remaining_budget` / `printed.variance`),
 `printed_totals` (`budget`, `incurred`, `cost_to_complete`, `forecast_final`, `remaining_budget`, `variance`),
-`contingency.remaining` (use `stated` for every figure the reports give), `contingency.definition`, optional
+`contingency.remaining` (use `statements` for every figure the reports give), `contingency.definition`, optional
 `contingency.budget_components[]` with `printed_total`, `risk_register[]` (`id`, `basis`, `exposure`),
 `adequacy.exposure_basis`, optional `adequacy.minimum_contingency` and `printed_total_exposure`,
 optional `funding.committed_funding` and `funding.multiplier`.
@@ -1676,7 +1676,7 @@ HARD_COST | RETENTION_RELEASE | ADVANCE_PAYMENT | SOFT_COST | CONTINGENCY | OTHE
   (DOCUMENT_CONFLICT with both values); `CHAIN_BREAK` and `CERTIFICATE_GAP` between certificates.
 - `CERTIFICATE_ALREADY_FUNDED`, `CERTIFICATE_CITED_TWICE`, `LINE_EXCEEDS_SUPPORT` (e.g. gross requested instead of
   net), `LINE_BELOW_SUPPORT`, `LINE_WITHOUT_SUPPORT`, `CONTINGENCY_EXCEEDED`, `FACILITY_EXCEEDED`, `NOT_IN_BALANCE`.
-- Two documents stating different drawn-to-date figures (`stated`): DOCUMENT_CONFLICT, asked first.
+- Two documents stating different drawn-to-date figures (`statements`): DOCUMENT_CONFLICT, asked first.
 
 ## Workflow
 
@@ -1711,7 +1711,7 @@ cycle. Read `references/monitoring-workflow.md` first.
   is no default contingency percentage, minimum contingency, tolerance or in-balance test.
 - Monitoring reports often state the same figure differently (contingency remaining under three definitions, a
   subtotal that is not the sum of its lines, a date in the text that differs from the table). Record every statement
-  under `stated`: the engine shows each and asks which governs (DOCUMENT_CONFLICT).
+  under `statements` (an Engineer decision goes in `ruling`): the engine shows each and asks which governs (DOCUMENT_CONFLICT).
 - Engines exit 3 with a `NEEDS_ENGINEER` envelope: ask its `ask_now` only, record the answer, re-run.
 - The engines compute and flag; the recommendation to fund and the adequacy opinion are the advisor's (`NOT_CHOSEN`).
 
@@ -1748,7 +1748,7 @@ metadata:
    target or baseline dates. When no key dates are given the engine offers the current update's milestones, each
    cited, and asks.
 2. **Reported key dates**: `updates` (exactly two: previous, current), each with `label`, `data_date` and
-   `dates: {key date name: Fact}`. Use `stated` when a report gives a date in both its text and a table.
+   `dates: {key date name: Fact}`. Use `statements` when a report gives a date in both its text and a table.
 
 ## What the engine detects
 
@@ -2045,7 +2045,8 @@ printed worked example is not a rule: the engine asks for it.
 ## What the engine detects and asks by itself
 
 - Coefficients that do not add to 1 (or 100): asks which figure in the table is wrong.
-- A base or current index stated differently by two documents (`stated`): DOCUMENT_CONFLICT, asked first.
+- A base or current index stated differently by two documents (`{"statements": [...]}`): DOCUMENT_CONFLICT, asked
+  first; the Engineer's answer is recorded as `ruling`.
 - A printed term, factor, value of work or adjustment that the cited inputs do not give at its printed precision:
   DOCUMENT_CONFLICT with both values (`printed_resolution` INPUTS or PRINTED after the Engineer answers).
 - The period is after the Time for Completion: asks for the contract's rule; with `LOWER_OF_EACH_INDEX` uses the lower
@@ -2091,7 +2092,7 @@ language) and re-run.
 - **Cross-dimension conversions** (volume to mass, length to mass): asks for a cited product-data factor.
 - **A conversion factor that contradicts the definitional constant** (e.g. 1.31 for cubic metres to cubic yards):
   DOCUMENT_CONFLICT with both values.
-- **Two documents giving different prices for one item** (`stated` list): DOCUMENT_CONFLICT, asked first.
+- **Two documents giving different prices for one item** (`statements` list): DOCUMENT_CONFLICT, asked first.
 - **Printed figures** (line quantity, tax, total): compared at the printed precision; a printed total whose label
   contradicts what it adds up to is flagged `PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE` and asked.
 - **Tax base and tax rounding**: asked unless a clause states them (never reverse-engineered from a printed tax).
@@ -2135,7 +2136,7 @@ adjustment and a delivery plan. Read `references/supplier-workflow.md` first.
 - One A/B/C question per turn, in the Engineer's language. Never ask the Engineer to run commands or edit JSON.
 - Every value that can change a number or a decision is a Fact: `{"value", "source"}` cited `[File - Page/Sheet/Row]`
   or recorded from the Engineer. There is no default lead time, validity, tax base, rounding, delivery term or index.
-- When two documents state different values for the same fact, record both under `stated`: the engine shows both and
+- When two documents state different values for the same fact, record both under `statements` (shared `{"statements": [...], "ruling": {...}}` shape): the engine shows both and
   asks (DOCUMENT_CONFLICT). A printed total that the cited inputs do not give is also asked, never accepted silently.
 - Rounding or a tax base seen in printed figures is not a rule. Ask, or cite the clause that states it.
 - Every engine exits 3 with a `NEEDS_ENGINEER` envelope when a fact is missing: ask its `ask_now` only, record the

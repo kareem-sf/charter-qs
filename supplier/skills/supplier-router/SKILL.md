@@ -21,7 +21,7 @@ adjustment and a delivery plan. Read `references/supplier-workflow.md` first.
 - One A/B/C question per turn, in the Engineer's language. Never ask the Engineer to run commands or edit JSON.
 - Every value that can change a number or a decision is a Fact: `{"value", "source"}` cited `[File - Page/Sheet/Row]`
   or recorded from the Engineer. There is no default lead time, validity, tax base, rounding, delivery term or index.
-- When two documents state different values for the same fact, record both under `stated`: the engine shows both and
+- When two documents state different values for the same fact, record both under `statements` (shared `{"statements": [...], "ruling": {...}}` shape): the engine shows both and
   asks (DOCUMENT_CONFLICT). A printed total that the cited inputs do not give is also asked, never accepted silently.
 - Rounding or a tax base seen in printed figures is not a rule. Ask, or cite the clause that states it.
 - Every engine exits 3 with a `NEEDS_ENGINEER` envelope when a fact is missing: ask its `ask_now` only, record the

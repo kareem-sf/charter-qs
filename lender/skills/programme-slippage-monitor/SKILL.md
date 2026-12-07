@@ -19,7 +19,7 @@ metadata:
    target or baseline dates. When no key dates are given the engine offers the current update's milestones, each
    cited, and asks.
 2. **Reported key dates**: `updates` (exactly two: previous, current), each with `label`, `data_date` and
-   `dates: {key date name: Fact}`. Use `stated` when a report gives a date in both its text and a table.
+   `dates: {key date name: Fact}`. Use `statements` when a report gives a date in both its text and a table.
 
 ## What the engine detects
 

@@ -24,7 +24,8 @@ printed worked example is not a rule: the engine asks for it.
 ## What the engine detects and asks by itself
 
 - Coefficients that do not add to 1 (or 100): asks which figure in the table is wrong.
-- A base or current index stated differently by two documents (`stated`): DOCUMENT_CONFLICT, asked first.
+- A base or current index stated differently by two documents (`{"statements": [...]}`): DOCUMENT_CONFLICT, asked
+  first; the Engineer's answer is recorded as `ruling`.
 - A printed term, factor, value of work or adjustment that the cited inputs do not give at its printed precision:
   DOCUMENT_CONFLICT with both values (`printed_resolution` INPUTS or PRINTED after the Engineer answers).
 - The period is after the Time for Completion: asks for the contract's rule; with `LOWER_OF_EACH_INDEX` uses the lower

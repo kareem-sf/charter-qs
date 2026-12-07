@@ -34,7 +34,7 @@ HARD_COST | RETENTION_RELEASE | ADVANCE_PAYMENT | SOFT_COST | CONTINGENCY | OTHE
   (DOCUMENT_CONFLICT with both values); `CHAIN_BREAK` and `CERTIFICATE_GAP` between certificates.
 - `CERTIFICATE_ALREADY_FUNDED`, `CERTIFICATE_CITED_TWICE`, `LINE_EXCEEDS_SUPPORT` (e.g. gross requested instead of
   net), `LINE_BELOW_SUPPORT`, `LINE_WITHOUT_SUPPORT`, `CONTINGENCY_EXCEEDED`, `FACILITY_EXCEEDED`, `NOT_IN_BALANCE`.
-- Two documents stating different drawn-to-date figures (`stated`): DOCUMENT_CONFLICT, asked first.
+- Two documents stating different drawn-to-date figures (`statements`): DOCUMENT_CONFLICT, asked first.
 
 ## Workflow
 
