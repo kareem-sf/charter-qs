@@ -51,7 +51,9 @@ from qs_graph_db import _DXF_INSUNITS_MAP, GraphEdge, GraphNode, TenderGraphDB  
 from qs_qto_engine import (  # noqa: E402
     dxf_unit_plausibility,
     extract_ifc_qto,
+    _DEFINITIONAL_LENGTH_UNITS,
     ifc_length_unit_check,
+    ifc_unit_evidence,
     ifc_unit_plausibility,
     measure_dxf_layers,
 )
@@ -304,8 +306,10 @@ def _needed_unit_types(q: dict[str, Any], wanted: list[tuple[list[str], str]]) -
 
 
 def _aggregate_ifc(fb: FactBook, ifc_entries: list[Any], envelope: tuple[Decimal, Decimal] | None,
-                   wanted: list[tuple[list[str], str]]) -> dict[str, Any]:
+                   wanted: list[tuple[list[str], str]],
+                   ifc_envelopes: dict[str, tuple[Decimal, Decimal]] | None = None) -> dict[str, Any]:
     agg: dict[str, Any] = {"totals": {}, "qset_totals": {}, "carriers": {}, "counts": {}, "ambiguous": {},
+                           "unit_evidence": {},
                            "units": {}, "unreadable": {}, "unit_questions": {}, "missing_unit_types": {},
                            "unit_check": {}, "type_occurrence_conflicts": {}, "conflict_keys": set()}
     for entry in ifc_entries:
@@ -326,18 +330,22 @@ def _aggregate_ifc(fb: FactBook, ifc_entries: list[Any], envelope: tuple[Decimal
                 if v is not None and v > 0:
                     confirmed[utype] = v
             override: dict[str, Decimal] = {}
-            chk = ifc_length_unit_check(q, documented_units=[d for d in (e.get("documented_length_units") or [])
-                                                             if isinstance(d, dict)])
+            docu = [d for d in (e.get("documented_length_units") or []) if isinstance(d, dict)]
+            agg["unit_evidence"][f.name] = ifc_unit_evidence(q, docu)
+            # No built-in plausibility bound: the unit is asked when the agent, having read the evidence, requests it
+            # (ask_length_unit), when a cited / confirmed envelope is not met, or when an answer is already recorded.
+            chk = ifc_length_unit_check(q, docu, envelopes=ifc_envelopes,
+                                        requested=bool(e.get("ask_length_unit")) or "length_unit_check" in e)
             if chk is not None and wanted:
                 # UNIT_CHECK_REQUIRED: the declared length unit contradicts the model's own magnitudes. The engine
                 # never rescales by itself; the Engineer confirms the declared unit or names the scale.
                 opts = [{"value": "DECLARED", "label": f"keep the declared {chk['declared']['name']} "
-                         f"(scale {chk['declared']['scale_to_si']})", "evidence": chk["evidence_si"],
+                         f"(scale {chk['declared']['scale_to_si']})", "signals_m": chk["evidence_si"],
                          "source": {"type": "document", "file": f.name, "locator": "IfcUnitAssignment LENGTHUNIT"}}]
                 # Only a unit whose scale is a definition (SI prefix of the metre, international inch / foot / yard /
                 # mile) or a unit a document states is offered; never an undocumented power of ten.
                 opts += [{"value": c["value"], "label": f"{c['unit']} (x{c['factor_vs_declared']} the declared unit; "
-                          f"{c['basis'].lower()})", "evidence": chk["evidence_si"],
+                          f"{c['basis'].lower()})", "signals_m": c["signals_m"],
                           **({"source": c["source"]} if c.get("source") else {})} for c in chk["candidates"]]
                 ans = _sub_get(fb, e, "length_unit_check", f"ifc_files[{f.name}].length_unit_check", Question(
                     "length_unit_check", "UNIT_CHECK_REQUIRED: " + "; ".join(chk["reasons"]),
@@ -353,7 +361,8 @@ def _aggregate_ifc(fb: FactBook, ifc_entries: list[Any], envelope: tuple[Decimal
                     except ArithmeticError:
                         _fail(f"ifc_files[{f.name}].length_unit_check must be DECLARED or a scale to metres.")
                     raw_ans = e.get("length_unit_check") or {}
-                    offered = {Decimal(c["value"]) for c in chk["candidates"]}
+                    offered = {Decimal(c["value"]) for c in chk["candidates"]} | {
+                        Decimal(str(sc)) for sc in _DEFINITIONAL_LENGTH_UNITS.values()}
                     if override["LENGTHUNIT"] not in offered and (raw_ans.get("source") or {}).get("type") != "engineer":
                         _fail(f"ifc_files[{f.name}].length_unit_check {ans} is neither a definitional unit nor a "
                               "documented one; only the Engineer can state another scale.")
@@ -514,7 +523,14 @@ def reconcile_qto(cfg: dict[str, Any], out_xlsx: Path, db_path: Path | None = No
                                 if "outline_closing_tolerance" in cfg else {})
     wanted = [([c.upper() for c in _as_list(mp.get("ifc_class"))], str(mp.get("quantity_name") or "").upper())
               for mp in mappings if str(mp.get("source_type") or "").upper() == "IFC_QUANTITY"]
-    bim = _aggregate_ifc(fb, list(cfg.get("ifc_files") or []), _envelope(fb, cfg, "ifc_median_length_m"), wanted)
+    med_env = _envelope(fb, cfg, "ifc_median_length_m")
+    ifc_env = {sig: env for sig, key in (("storey_height", "ifc_storey_height_m"), ("door_width", "ifc_door_width_m"),
+                                         ("door_height", "ifc_door_height_m"),
+                                         ("element_width_or_thickness_quantity", "ifc_wall_thickness_m"))
+               if (env := _envelope(fb, cfg, key)) is not None}
+    if med_env is not None:
+        ifc_env["median_length"] = med_env
+    bim = _aggregate_ifc(fb, list(cfg.get("ifc_files") or []), med_env, wanted, ifc_env)
 
     rows: list[dict[str, Any]] = []
     for mp, mid in zip(mappings, ids):
@@ -570,7 +586,8 @@ def reconcile_qto(cfg: dict[str, Any], out_xlsx: Path, db_path: Path | None = No
             err.provisional = {  # type: ignore[attr-defined]
                 "status": "PROVISIONAL", "line_items": prov,
                 "drawing_checks": {f: c for f, c in cad["checks"].items() if c.get("flags")},
-                "ifc_unit_checks": bim["unit_check"], "type_occurrence_conflicts": bim["type_occurrence_conflicts"],
+                "ifc_unit_checks": bim["unit_check"], "ifc_unit_evidence": bim["unit_evidence"],
+                "type_occurrence_conflicts": bim["type_occurrence_conflicts"],
                 "unreadable_sources": {**cad["unreadable"], **bim["unreadable"]},
                 "drawing_unit_basis": cad["unit_source"]}
             raise
@@ -682,6 +699,7 @@ def reconcile_qto(cfg: dict[str, Any], out_xlsx: Path, db_path: Path | None = No
         "contract_type": contract_type if contract_type is not None else
         "NOT_ASKED: no measured variance exceeds the tolerance, so the contract type changes no action",
         "unit_checks": bim["unit_check"],
+        "ifc_unit_evidence": bim["unit_evidence"],
         "drawing_checks": {f: {"flags": c.get("flags", [])} for f, c in cad["checks"].items()},
         "type_occurrence_conflicts": bim["type_occurrence_conflicts"],
         "tolerance_pct": str(tol_pct),

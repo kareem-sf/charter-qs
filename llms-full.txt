@@ -217,22 +217,26 @@ Every value that changes a number is a Fact: `{"value", "source"}` with a docume
 1. **Pass 1, Probe.** Run `scripts/run_delay_analysis.py --xer <programme.xer> --probe` (repeat `--xer` for several updates).
    - `p6_reproduction`: every early start, early finish, late start, late finish and total float compared with the value P6 stored. `mismatched_values` should be 0. Values that are the same working instant shown at a different clock time (17:00 versus next day 07:00) are counted separately and are not errors.
    - `data_date` (from `last_recalc_date`), `scheduling_options` (each cited to the SCHEDOPTIONS table), `calendars` (with weekly working minutes; watch for Friday and Saturday weekends), `key_date_candidates` and `lowest_float_activities`. No critical-float threshold is applied in the probe.
-   - Calendars: work periods are read whatever order the export writes them in (`s|08:00|f|16:00` or `f|16:00|s|08:00`). A calendar whose text is truncated or has no week is listed with `problems`; if an activity uses it the run stops with one question naming the calendar (`xer_field_values.CALENDAR:<id>:clndr_data`: a fresh export, or the Engineer confirms the native calendar text). Every stop that needs a decision (project selection, data date, blank cells, logic loop, unsupported progress mode, missing key activity) is a `NEEDS_ENGINEER` envelope with an `impact` tag, never a bare message.
+   - Calendars: work periods are read whatever order the export writes them in (`s|08:00|f|16:00` or `f|16:00|s|08:00`). A calendar whose text is truncated or has no week is listed with `problems`; if an activity uses it the run stops with one question naming the calendar (`xer_field_values.CALENDAR:<id>:clndr_data`: a fresh export, or the Engineer confirms the native calendar text). Every stop that needs a decision (project selection, data date, blank cells, logic loop, unsupported progress mode, missing key activity) is a `NEEDS_ENGINEER` envelope with an `impact` tag, never a bare message. A calendar date the exceptions state twice (working and non-working) or a field stated twice (a duplicated column or PROJECT row) is a `DOCUMENT_CONFLICT` with every cited statement; the ruling goes in `xer_field_values` (`"CALENDAR:<id>:exception:<YYYY-MM-DD>": "non-working"` or `"08:00-16:00"`, `"PROJECT:<proj_id>:plan_start_date"`).
    - Two or more updates of one project: `--compare-updates --xer <earlier> --xer <later>` lists activities added / deleted / edited, recorded actual dates re-written, removed or back-dated into a period already reported, completions reversed, calendar and logic changes, and whether each file still reproduces its own stored P6 dates. A windows analysis carries the same `programme_changes` per window.
    - Exit 3 when the XER lacks an option the progressed schedule needs (for example `sched_retained_logic`): cite it from the scheduling specification, or ask, and pass it with `--options-json` as `{"sched_retained_logic": {"value": "Y", "source": {...}}}`. A file with several projects needs `--proj-id`.
 2. **Agent Brain, contract.** All under `facts` unless noted:
    - `analysis_method`: `TIA_PROSPECTIVE` or `WINDOWS_CONTEMPORANEOUS`, from the contract or the Engineer. The script never chooses.
-   - `key_activity_code` (the probe offers `key_date_candidates` as options), `critical_float_threshold_hours`, `delay_reporting.decimals` and `delay_reporting.rounding_mode`.
+   - `key_activity_code` (the probe offers `key_date_candidates` as options), `delay_reporting.decimals` and `delay_reporting.rounding_mode`.
+   - `critical_float_threshold_hours` only when the programme does not state one: `PROJECT.critical_drtn_hr_cnt` is read and cited from each XER. A contract value that differs is a `DOCUMENT_CONFLICT`; an Engineer value is a ruling, ledgered with the file's own statement.
    - `working_day_hours` only when the key activity's calendar states no hours per day.
-   - `unreproduced_programme_acceptance` only when `mismatched_values` is not 0: `ACCEPT_UNREPRODUCED_PROGRAMME` or `REJECT`, an engineer Fact only.
+   - `unreproduced_programme_acceptance` only when `mismatched_values` is not 0: `ACCEPT_UNREPRODUCED_PROGRAMME` or `REJECT`, an engineer Fact only. It is DECISIVE and asked before anything else (even before the method): the two readings of the file (its stored dates, its logic recomputed) are the cited options.
    - `updates_are_same_project` for windows.
-   - TIA only, `fragnets[]` (top level): `event_id`, `description`, a structured `source` (instruction, letter, diary), `activities[]` (`code`, `name`, `calendar_id` and `duration_hours` as Facts), `links[]` (`pred`, `succ`, `type` and `lag_hours` as Facts).
+   - TIA only, `fragnets[]` (top level): `event_id`, `description`, a structured `source` (instruction, letter, diary), `event_date` (a Fact), `activities[]` (`code`, `name`, `calendar_id` and `duration_hours` as Facts), `links[]` (`pred`, `succ`, `type` and `lag_hours` as Facts).
+   - Each event date is compared with the update's data date: an event dated before it is flagged `EVENT_BEFORE_DATA_DATE` and `update_selection` is asked (`USE_EARLIER_UPDATE`, `PROCEED_ON_THIS_UPDATE`, `STOP`). A fragnet without a logic tie into or out of the programme is flagged (`FRAGNET_HAS_NO_LOGIC`, `FRAGNET_NOT_TIED_OUT`, `FRAGNET_NOT_TIED_IN`) and `logic_ties_confirmed` is asked. Without `event_date` the flag `EVENT_DATE_NOT_STATED` is returned and the run continues.
    - Optional `scheduling_options` Facts when the XER lacks them.
    - Optional `xer_field_values` Facts (`"TASKPRED:<task_pred_id>:lag_hr_cnt"`, `"TASK:<task_code>:status_code"`, ...) only when the probe stops with `XER_FIELD_MISSING`: the engine never fills a blank status, type, duration, relationship type or lag with a P6 default. Ask the Engineer for a complete export first; otherwise record each confirmed cell as an Engineer fact.
 3. **Pass 2.** Run `scripts/run_delay_analysis.py --xer <update.xer> [--xer <next update.xer> ...] --contract-json <contract.json> --out-xlsx Delay_Analysis.xlsx`.
    - TIA: each fragnet is run alone (when there are several) and all together. The delay is the move of the key activity's early finish, in calendar days (live Excel formula) and working days of its own calendar, rounded by the reporting Facts.
    - Windows: the updates are ordered by data date. Each window reports the key finish at the opening and closing update, its movement, and the opening critical-path activities that slipped. Causation is `NOT_ASSIGNED`.
-   - Exit 5 with `REJECT`, or when the workbook does not reconcile in LibreOffice. Exit 4: no contract.
+   - Non-blocking: a pending question comes with `findings_so_far` (reproduction, the threshold the file states, progress integrity, event and fragnet flags) and, once the key activity and fragnets are known, a `PROVISIONAL_RESULT` in exact working hours and unrounded days. Rounding is PRESENTATION and never hides a delay figure.
+   - Without `--contract-json` the run asks the first decisive question (programme acceptance, a calendar date or field the file states twice, then the method) with every flag the programmes establish.
+   - Exit 5 with `REJECT`, or when the workbook does not reconcile in LibreOffice.
 
 ## Reporting
 
@@ -266,6 +270,7 @@ Every value that changes a number is a Fact: `{"value", "source"}` with a docume
    - `currency` and `currency_decimals`.
    - `methods[]`: `method` (a label), `basis` (text), `formula_source` (where the method is defined), `inputs` (`{"name": {"value", "source", "label"}}`), `steps` (`name`, `op`, `args`, `round`, `label`) and `result_step`.
    - Each step's `round` is a Fact: `{"decimals", "mode"}` (`ROUND_HALF_UP`, `ROUND_DOWN` or `ROUND_UP`) or `"NONE"`, cited to the printed figures of the source or confirmed by the Engineer. Percentages are entered as fractions (7.0% as 0.07).
+   - Rounding is PRESENTATION: while it is pending, every step is still computed unrounded and returned as a `PROVISIONAL_RESULT` with the question. Without a contract the first question is which method(s) the contract or the Engineer prescribes.
 4. Run `scripts/compute_delay_quantum.py --config-json <quantum.json> --out Delay_Quantum.xlsx`.
    - Exit 3 without an envelope: an unknown reference, a step used before it is computed, or a division by zero.
    - Exit 5 means the LibreOffice recalculation of the workbook disagreed with the Decimal engine.
@@ -299,11 +304,12 @@ Every value that changes a number is a Fact: `{"value", "source"}` with a docume
    - `rollover`: `NO_ROLLOVER`, `NEXT_WORKING_DAY` or `PREVIOUS_WORKING_DAY` for a calendar-day deadline that falls on a non-working day (needs a calendar).
    - `calendar` for working days, naming a `calendars` entry whose `weekend_isoweekdays` (Monday = 1) and `holidays` are Facts.
    - Cite the clause's own words in the period Fact's source as `quote`. When the documents state the period more than once (general and particular conditions, an addendum, a form), list every other statement in `period_statements[]` (each `{value, source}`). A period written in words and figures that disagree ("five (10) days") or two statements with different periods stop the run with a `DOCUMENT_CONFLICT` question showing both cited values; only the Engineer's decision (an engineer-sourced `period`) resolves it.
-   - Pass 1 aid: `scripts/track_notice_time_bars.py --scan-text <contract.pdf|.txt> [--clause-pattern <regex>]` lists every period written in words and figures, each disagreement (page, clause, excerpt), and clauses that state several periods.
+   - A quote that states one period in figures different from the Fact's value ("within 30 days" cited for 28) is also a `DOCUMENT_CONFLICT`.
+   - Pass 1 aid: `scripts/track_notice_time_bars.py --scan-text <contract.pdf|.txt> [--clause-pattern <regex>] [--period-unit-pattern <regex>]` lists every period written in words and figures, each disagreement (page, clause, excerpt), clauses that state several periods, every period stated in figures (`period_statements`) and the candidates in `periods_stated_differently`: `RESTATED_SENTENCE` (the same sentence elsewhere with another period) and `CROSS_REFERENCE` (a sentence citing clause C with a period C's own text never states). Each candidate is evidence for your reading, not a verdict.
 2. Record each event's trigger dates as Facts (site diary, instruction, letter), or `NOT_YET_OCCURRED` when the trigger has not happened. Record every event and rule pair in `submissions[]` with its date Fact, or `NOT_SUBMITTED` confirmed by the Engineer. An absent record is never read as "not sent".
 3. Set `as_of_date` as a Fact.
 4. Run `scripts/track_notice_time_bars.py --config-json <notices.json> --out Notice_Register.xlsx`.
-   - Exit 3 always prints a `NEEDS_ENGINEER` envelope, including for an unknown rule, calendar or event, or a date that cannot be read.
+   - Exit 3 always prints a `NEEDS_ENGINEER` envelope, including for an unknown rule, calendar or event, a date that cannot be read, or no contract at all (it asks for the clause list). Every pair whose facts are complete is evaluated anyway and returned as a `PROVISIONAL_RESULT` in `findings_so_far`.
    - Exit 5 means the LibreOffice recalculation of the deadline formulas disagreed with the engine.
 
 ## Reading the Register
@@ -1084,7 +1090,7 @@ Check `.tender/tender_graph.db` if present in a local workspace, or inspect uplo
 
 ## Gotchas
 
-- A script that exits with code 3 (`status: NEEDS_ENGINEER`) is waiting for one Engineer answer: ask its `ask_now` question, store the answer as an engineer-sourced Fact (see `references/eitl-protocol.md`), and re-run. Never fill the gap with a typical value.
+- A script that exits with code 3 (`status: NEEDS_ENGINEER`) is waiting for one Engineer answer: ask its `ask_now` question, store the answer as an engineer-sourced Fact (see `references/eitl-protocol.md`), and re-run. Never fill the gap with a typical value. Read `findings_so_far` first: the schedule, QTO and claims engines are non-blocking and return every flag they established and a `PROVISIONAL_RESULT` (pending values left blank) with the question; report those findings to the Engineer with the question, and leave PRESENTATION items (rounding, display) for last.
 - Never chain all 5 tendering stages autonomously in a single turn without Engineer checkpoints. Construction tendering decisions carry real commercial liability and require EITL sign-off at each gate.
 
 === contractor/skills/docx/SKILL.md ===
@@ -1316,11 +1322,18 @@ Read `references/qto-reconciliation-rules.md` for the full config contract.
    candidate sets with their totals.
 5. `ifc_files[].length_unit_check`: when the declared length unit contradicts the model's own magnitudes (storey
    heights, extrusion depths, length quantities) the run stops with `UNIT_CHECK_REQUIRED` and the evidence; answer
-   `DECLARED` or the true scale to metres (never applied silently). `ifc_files[].type_occurrence_resolution.<CLASS>.<SET.NAME>`
-   (`OCCURRENCE` | `TYPE`): a quantity whose element value and type value differ is a `DOCUMENT_CONFLICT`, not summed
-   until decided. `mappings[].drawing_check`: when a mapped layer / block has duplicated closed outlines, unclosed
-   outlines, hatches with an open boundary or exploded block copies, the envelope offers each cited reading with its
-   quantity (for example `INSERTS_ONLY` vs `INSERTS_AND_EXPLODED_COPIES`).
+   `DECLARED` or the true scale to metres (never applied silently). The options are only definitional units (SI prefixes
+   of the metre, international inch / foot / yard / mile) or a unit a document states (a length unit defined in the
+   IFC, or `ifc_files[].documented_length_units` you cite); any other scale needs the Engineer as source.
+   `ifc_files[].type_occurrence_resolution.<CLASS>.<SET.NAME>` (`OCCURRENCE` | `TYPE`): a quantity whose element value
+   and type value differ is a `DOCUMENT_CONFLICT`, not summed until decided; the options carry the total under each
+   reading and the probe inventory keeps it (`conflicted_quantities`). `mappings[].drawing_check`: when a mapped layer /
+   block has duplicated closed outlines, unclosed outlines, hatches with an open boundary or crossing loops, or exploded
+   block copies, the envelope offers each cited reading with its quantity (for example `INSERTS_ONLY` vs
+   `INSERTS_AND_EXPLODED_COPIES`). Open outlines are listed with their actual end gap: each distinct gap is a reading
+   (`CLOSE_OUTLINES_WITH_GAP_UP_TO:<gap>`), or cite / confirm `outline_closing_tolerance` (drawing units). A hatch
+   boundary that stores several loops is measured loop by loop; holes follow the hatch style the file states.
+   Pending questions come with a `PROVISIONAL_RESULT` (every line the files already measure) in `findings_so_far`.
 6. Optional `plausibility_envelopes` (`dxf_extent_m`, `ifc_median_length_m`, each `[min, max]` in metres) are Facts
    too. Without them no plausibility judgement is made. With them, a file outside the envelope only gets a unit
    question in the output; its quantities are never changed or blocked.
@@ -1397,7 +1410,7 @@ Every value that changes a number or a decision is a Fact: cited from the docume
    uv run --no-project scripts/audit_schedule_health.py --schedule "<file.xer>" --config-json ".tender/schedule_facts.json" --language ar
    ```
 
-   `overall` is `PASS`, `FAIL` or `NOT_ASSESSABLE` (loops, dangling links, truncated file, stored dates contradicting logic, or a check the file cannot measure). Report `NOT_ASSESSABLE` causes as findings; never fill them in.
+   `overall` is `PASS`, `FAIL` or `NOT_ASSESSABLE` (loops, dangling links, truncated file, stored dates contradicting logic, or a check the file cannot measure). Report `NOT_ASSESSABLE` causes as findings; never fill them in. The audit is non-blocking: every check is measured with the facts known (a check whose limit is pending keeps `pass: null`), integrity issues no longer hide the counts, and a run without `--config-json` returns the questions with `findings_so_far` (integrity, `progress_integrity` flags) and a `PROVISIONAL_RESULT`. `progress_integrity` lists out-of-sequence progress (also against completed predecessors), actuals after the data date, remaining = original on started work, status / percent / remaining contradictions, a field or the project start stated twice, and calendar dates both working and non-working; a duplicated field the audit reads is asked as `file_conflicts.<TABLE|row|field>` with every cited value.
 
 5. **EITL Gate 2 - Go/No-Go Interview:**
    Read `references/go-nogo-rubric.md`. The scorecard (criteria, options, points, hard blockers, conditions) and the verdict thresholds come from the company's bid policy document (cite it) or are confirmed once by the Engineer. Then ask the criteria **one question per turn**, using the options of the confirmed scorecard only.
@@ -1445,6 +1458,7 @@ Transforms any construction tender (regardless of language, country, Excel/PDF B
    ```bash
    uv run --no-project scripts/probe_tender_structure.py --input "<tender_path>" --out ".tender/probe.json"
    ```
+   For schedules the probe adds `progress_integrity` (out-of-sequence progress incl. completed predecessors, actuals after the data date, remaining = original on started work, percent / remaining contradictions, a field or project start stated twice, calendar dates both working and non-working); for DXF, `hatches_with_several_loops` and open outlines with their actual end gap; for IFC, `conflicted_quantities` (both readings kept) and a `unit_check` that offers only definitional or documented units.
 
 2. **Agent Brain - Synthesize Project Schema Contract:**
    Consult `references/schema-contract-spec.md` and inspect `.tender/probe.json`:

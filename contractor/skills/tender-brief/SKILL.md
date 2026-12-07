@@ -48,7 +48,7 @@ Every value that changes a number or a decision is a Fact: cited from the docume
    uv run --no-project scripts/audit_schedule_health.py --schedule "<file.xer>" --config-json ".tender/schedule_facts.json" --language ar
    ```
 
-   `overall` is `PASS`, `FAIL` or `NOT_ASSESSABLE` (loops, dangling links, truncated file, stored dates contradicting logic, or a check the file cannot measure). Report `NOT_ASSESSABLE` causes as findings; never fill them in.
+   `overall` is `PASS`, `FAIL` or `NOT_ASSESSABLE` (loops, dangling links, truncated file, stored dates contradicting logic, or a check the file cannot measure). Report `NOT_ASSESSABLE` causes as findings; never fill them in. The audit is non-blocking: every check is measured with the facts known (a check whose limit is pending keeps `pass: null`), integrity issues no longer hide the counts, and a run without `--config-json` returns the questions with `findings_so_far` (integrity, `progress_integrity` flags) and a `PROVISIONAL_RESULT`. `progress_integrity` lists out-of-sequence progress (also against completed predecessors), actuals after the data date, remaining = original on started work, status / percent / remaining contradictions, a field or the project start stated twice, and calendar dates both working and non-working; a duplicated field the audit reads is asked as `file_conflicts.<TABLE|row|field>` with every cited value.
 
 5. **EITL Gate 2 - Go/No-Go Interview:**
    Read `references/go-nogo-rubric.md`. The scorecard (criteria, options, points, hard blockers, conditions) and the verdict thresholds come from the company's bid policy document (cite it) or are confirmed once by the Engineer. Then ask the criteria **one question per turn**, using the options of the confirmed scorecard only.

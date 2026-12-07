@@ -72,10 +72,14 @@ def _ifc(path: Path, prefix: str = "$", type_width: str | None = None) -> Path:
 
 
 def test_declared_millimetre_model_with_metre_values_needs_a_unit_check(tmp_path: Path) -> None:
+    # Round 4: no built-in plausibility bound. The evidence is always reported for the agent to judge; the check is
+    # raised when the agent requests it (or a cited envelope is not met), with definitional readings only.
     assert ifc_length_unit_check(extract_ifc_qto(_ifc(tmp_path / "ok.ifc"))) is None
-    chk = ifc_length_unit_check(extract_ifc_qto(_ifc(tmp_path / "mm.ifc", ".MILLI.")))
+    q = extract_ifc_qto(_ifc(tmp_path / "mm.ifc", ".MILLI."))
+    assert ifc_length_unit_check(q) is None
+    chk = ifc_length_unit_check(q, requested=True)
     assert chk["declared"]["name"] == "MILLI METRE"
-    assert chk["evidence_si"]["storey_gap_median_m"] == "0.0027"
+    assert chk["evidence_si"]["storey_height"] == "0.0027"
     assert "1" in {c["value"] for c in chk["candidates"]}
 
 
@@ -87,11 +91,12 @@ def _ifc_cfg(ifc: Path, qname: str, boq: str) -> dict:
 
 def test_unit_check_is_asked_first_and_never_rescales_silently(tmp_path: Path) -> None:
     cfg = _ifc_cfg(_ifc(tmp_path / "mm.ifc", ".MILLI."), "BaseQuantities.Length", "10")
+    cfg["ifc_files"] = [{"path": cfg["ifc_files"][0], "ask_length_unit": True}]  # the agent read a 2.7 mm storey
     env = _run(tmp_path, cfg, 3)  # tolerance and contract type are missing too: the unit decides every number
     assert env["ask_now"]["field"] == "ifc_files[mm.ifc].length_unit_check"
     assert "UNIT_CHECK_REQUIRED" in env["ask_now"]["question_en"]
     cfg["tolerance_pct"] = _f("0")
-    cfg["ifc_files"] = [{"path": cfg["ifc_files"][0], "length_unit_check": _f("1")}]
+    cfg["ifc_files"] = [{"path": cfg["ifc_files"][0]["path"], "length_unit_check": _f("1")}]
     res = _run(tmp_path, cfg, 0, "c2.json")
     assert Decimal(res["line_items"][0]["qto_qty"]) == Decimal("10")  # 2 x 5 m once the Engineer named the scale
     assert res["contract_type"].startswith("NOT_ASKED")
