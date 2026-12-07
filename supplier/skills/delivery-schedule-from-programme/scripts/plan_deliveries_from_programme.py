@@ -41,7 +41,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from qs_commercial_xlsx import excel_serial, reconcile_cells  # noqa: E402
 from qs_eitl import FactBook, NeedsEngineer  # noqa: E402
 from qs_excel_engine import auto_fit_columns  # noqa: E402
-from qs_party_facts import (CalendarGap, Ctx, GateError, ask_calendar_gap, cited, emit, gate,  # noqa: E402
+from qs_party_facts import (CalendarGap, Ctx, GateError, ask_calendar_gap, cited, emit, forecast_statements,  # noqa: E402
+                            gate, xer_task_dates,
                             mark_input, parse_date, read_calendar, style_header, wd_latest_start, write_flags,
                             write_holidays, write_provenance, xl_wd_latest)
 from qs_schedule_engine import parse_schedule_file  # noqa: E402
@@ -154,14 +155,23 @@ def compute(cfg: dict[str, Any], sched: dict[str, Any], ctx: Ctx | None = None) 
                           "source": {"type": "document", "file": fname, "locator": f"TASK {a['activity_code']}"}})
             continue
         fld = "forecast_start" if need == "START" else "forecast_finish"
-        v = a[fld] or cited(fb, m, "need_date", f"materials[{item}].need_date",
+        stm = forecast_statements((sched.get("_raw_dates") or {}).get(a["activity_code"]) or {}, need, fname,
+                                  a["activity_code"])
+        if not stm and a[fld]:
+            stm = [{"value": a[fld][:10], "source": {"type": "document", "file": fname,
+                                                    "locator": f"TASK {a['activity_code']} {fld}"}}]
+        given = m.get("need_date") if isinstance(m.get("need_date"), dict) else {}
+        v = cited(fb, {"d": {"statements": stm, **({"ruling": given["ruling"]} if "ruling" in given else {})}}, "d",
+                  f"materials[{item}].need_date", f"{fname} states different forecast {need.lower()} dates for "
+                  f"{a['activity_code']}. Which governs?", f"يذكر الملف تواريخ متوقعة مختلفة للنشاط {a['activity_code']}.",
+                  kind="text", impact="DECISIVE") if stm else cited(fb, m, "need_date", f"materials[{item}].need_date",
                             f"{fname} states no forecast {need.lower()} for {a['activity_code']} (P6 remaining date / "
                             "MSP date of an unstarted task). Supply a re-scheduled export, or the date the Engineer "
                             "confirms.", f"لا يذكر الملف تاريخ {need} المتوقع للنشاط {a['activity_code']}.",
                             kind="text", impact="DECISIVE")
         if not v:
             continue
-        r["need_date"] = parse_date(v, f"{a['activity_code']} {fld}")
+        r["need_date"] = parse_date(v, f"{a['activity_code']} forecast {need.lower()}")
         d = r["need_date"]
         try:
             for key, label in STEPS:  # work back one step at a time; a pending period leaves the rest blank
@@ -271,6 +281,7 @@ def main() -> None:
     ctx = Ctx()
     out = Path(args.out)
     try:
+        sched["_raw_dates"] = xer_task_dates(args.schedule)
         res = compute(cfg, sched, ctx)
     except NeedsEngineer as err:
         prov = None

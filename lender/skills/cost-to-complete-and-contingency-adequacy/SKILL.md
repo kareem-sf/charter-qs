@@ -31,6 +31,8 @@ optional `funding.committed_funding` and `funding.multiplier`.
 
 - A line whose printed forecast is not incurred + cost to complete; a printed subtotal that is not the sum of its
   lines; a printed contingency total that is not the sum of its components: each asked as a DOCUMENT_CONFLICT.
+- Every printed total is re-added, committed and uncommitted included (`printed_totals`), and every printed subtotal
+  (`printed_subtotals: [{label, lines: [codes], <column>: Fact}]`); an unknown printed column is refused, not skipped.
 - Month-on-month movement (`previous_report`: label, lines by code, contingency_remaining): `Movement` sheet and flags
   `SPENT_MORE_THAN_PREVIOUS_COST_TO_COMPLETE`, `FORECAST_INCREASED`, `INCURRED_DECREASED`, `BUDGET_CHANGED`,
   `LINE_NEW_SINCE_PREVIOUS`, `LINE_REMOVED_SINCE_PREVIOUS`, `LINE_RENAMED_SINCE_PREVIOUS`, `CONTINGENCY_DRAWN_THIS_PERIOD`.

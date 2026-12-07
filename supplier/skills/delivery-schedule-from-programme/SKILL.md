@@ -21,6 +21,8 @@ metadata:
   the specification's submittal clause, or the Engineer. Weeks convert by 7; a period in working days names a cited
   working calendar (`calendars.<name>`: working weekdays, holidays with the period the list covers, counting rule) and
   is worked back step by step with live `WORKDAY.INTL` formulas; a count past the holiday list is asked.
+- The need date is read from every forecast field the file states (P6 remaining and early dates), cited; differing
+  fields are asked as a conflict.
 - Non-blocking: a pending period leaves the later dates blank in `<out>_PROVISIONAL.xlsx`; the steps already known
   (required on site, leave supplier by ...) are returned with the question.
 - The need date is the programme's own forecast date (P6 remaining dates, MS Project dates of unstarted tasks). When

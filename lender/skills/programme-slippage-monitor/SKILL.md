@@ -31,6 +31,8 @@ metadata:
 - The same date stated differently (report text vs table): DOCUMENT_CONFLICT, asked first.
 - Reported mode also takes `updates[].float_days` and the current report's own sentence about the movement
   (`stated_change`, signed calendar days): a sentence that contradicts the two cited dates is asked.
+- Dates: every forecast field the file states is read and cited (P6 remaining AND early dates; MSP dates of
+  unstarted tasks); agreeing fields are used, differing ones asked as a conflict, only absent ones asked as missing.
 - Key activities are matched by code AND by name / WBS path: a missing code matched by exactly one activity with the
   same name and WBS is used and flagged `KEY_ACTIVITY_RECODED`; when the code and the name point to different
   activities, or several share the name, the engine asks with each candidate cited.

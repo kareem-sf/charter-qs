@@ -135,6 +135,24 @@ def _norm(v: Any) -> str:
     return f"#{d.normalize()}" if d is not None else str(v).strip()
 
 
+def _same(a: Any, b: Any) -> bool:
+    return _norm(a) == _norm(b)
+
+
+def _stale_ruling(raw: Any) -> str | None:
+    """A ruling decides between the statements it saw. It must record them (`ruling.decided`: the list of values) and
+    it does not apply once the statements change: a new or edited statement is a new conflict, asked again."""
+    if not (isinstance(raw, dict) and isinstance(raw.get("ruling"), dict) and isinstance(raw.get("statements"), list)):
+        return None
+    now = sorted(_norm(s.get("value")) for s in raw["statements"] if isinstance(s, dict))
+    seen = raw["ruling"].get("decided")
+    if not isinstance(seen, list):
+        return "the ruling does not record the statements it decided (ruling.decided)"
+    if sorted(_norm(v) for v in seen) != now:
+        return f"the ruling decided {seen}, but the documents now state {[s.get('value') for s in raw['statements']]}"
+    return None
+
+
 def cited(fb: FactBook, obj: Any, key: str, field: str, en: str, ar: str, *, why: str = "the result depends on it",
           kind: str = "decimal", impact: str | None = None, choices: Iterable[str] | None = None,
           minimum: Decimal | None = None, maximum: Decimal | None = None,
@@ -145,6 +163,10 @@ def cited(fb: FactBook, obj: Any, key: str, field: str, en: str, ar: str, *, why
          f"'{field}': give every document statement as {{\"statements\": [{{\"value\", \"source\"}}, ...]}} and an "
          "Engineer decision as \"ruling\" (shared qs_eitl shape); the old 'stated' form is not read.")
     q = Question(field, why, en, ar)
+    stale = _stale_ruling(raw)
+    if stale:
+        raw = {k: v for k, v in raw.items() if k != "ruling"}
+        en = f"[{stale}: asked again] {en}"
     sub = FactBook({"fact": raw} if raw is not None else {})  # keys may contain dots: never path-split them
     v = sub.get("fact", q, kind=kind, choices=choices, minimum=minimum, maximum=maximum, candidates=candidates,
                 impact=impact)
@@ -157,6 +179,8 @@ def cited(fb: FactBook, obj: Any, key: str, field: str, en: str, ar: str, *, why
                                                f"Which one governs? {en}"
                 m["question"]["question_ar"] = f"تذكر المستندات قيمًا مختلفة للبند '{field}': {listed}. أيها المعتمد؟ {ar}"
                 m["document_conflict"] = True
+                m["record_ruling_as"] = {"ruling": {"value": "<the Engineer's choice>", "source": "<engineer source>",
+                                                    "decided": [s["value"] for s in stm]}}
     fb.used.extend(sub.used)
     fb.missing.extend(sub.missing)
     return v
@@ -212,10 +236,23 @@ def _printed_value(fb: FactBook, printed: Any, key: str, label: str) -> tuple[De
 
 
 def _resolution(fb: FactBook, cfg: dict[str, Any], key: str, en: str, ar: str, impact: str,
-                options: list[dict[str, Any]], choices: list[str]) -> Any:
-    return cited(fb, cfg.get("printed_resolution") or {}, key, f"printed_resolution.{key}", en, ar, kind="enum",
-                 choices=choices, impact=impact, why="a printed figure contradicts the figure its own cited inputs give",
-                 candidates=options)
+                options: list[dict[str, Any]], choices: list[str], decided: dict[str, str]) -> Any:
+    """A printed-figure ruling applies only to the exact mismatch it decided (`decided`: printed and computed values).
+    A leftover ruling whose figures differ from today's mismatch is not applied: the new mismatch is asked."""
+    res = dict(cfg.get("printed_resolution") or {})
+    raw = res.get(key)
+    if isinstance(raw, dict) and "value" in raw:
+        seen = raw.get("decided") if isinstance(raw.get("decided"), dict) else {}
+        if not all(_same(seen.get(k), v) for k, v in decided.items()):
+            res.pop(key)
+            en = (f"[a previous ruling ({raw.get('value')}) decided {seen or 'figures it did not record'}; today's mismatch "
+                  f"is {decided}: asked again] {en}")
+    n0 = len(fb.missing)
+    v = cited(fb, res, key, f"printed_resolution.{key}", en, ar, kind="enum", choices=choices, impact=impact,
+              why="a printed figure contradicts the figure its own cited inputs give", candidates=options)
+    for m in fb.missing[n0:]:
+        m["record_ruling_as"] = {"value": "<INPUTS / PRINTED>", "source": "<engineer source>", "decided": decided}
+    return v
 
 
 def printed_check(fb: FactBook, cfg: dict[str, Any], key: str, label: str, computed: Decimal,
@@ -259,7 +296,8 @@ def printed_check(fb: FactBook, cfg: dict[str, Any], key: str, label: str, compu
                       f"{label}: يطبع المستند {pv} بينما تعطي مدخلاته الموثقة {computed}. أيهما المعتمد؟ INPUTS أم PRINTED؟",
                       impact, [{"value": "PRINTED", "source": psrc},
                                {"value": "INPUTS", "source": {"type": "document", "file": "cited inputs",
-                                                              "locator": inputs_note}}], ["INPUTS", "PRINTED"])
+                                                              "locator": inputs_note}}], ["INPUTS", "PRINTED"],
+                      {"printed": str(pv), "computed": str(computed)})
     findings.append({"check": key, "label": label, "status": "PRINTED_FIGURE_MISMATCH", "printed": str(pv),
                      "computed": str(computed), "difference": str(computed - pv), "source": psrc,
                      "inside_display_rounding": within_display, "resolution": res})
@@ -307,7 +345,8 @@ def printed_parts_check(fb: FactBook, cfg: dict[str, Any], key: str, label: str,
                       impact_if_rounding if rounding_possible else "DECISIVE",
                       [{"value": "TOTAL", "source": tsrc},
                        {"value": "PARTS", "source": {"type": "document", "file": "printed parts",
-                                                     "locator": " + ".join(t for _, t in vals)}}], ["PARTS", "TOTAL"])
+                                                     "locator": " + ".join(t for _, t in vals)}}], ["PARTS", "TOTAL"],
+                      {"printed": str(tv), "computed": str(s)})
     findings.append({"check": f"{key}.parts", "label": label, "status": "PRINTED_PARTS_DO_NOT_ADD", "printed": str(tv),
                      "computed": str(s), "difference": str(s - tv), "source": tsrc,
                      "within_rounding_of_parts": rounding_possible, "resolution": res})
@@ -430,6 +469,32 @@ def write_holidays(wb: Any, cals: dict[str, dict[str, Any]], role: str) -> dict[
     style_header(ws, len(cals), role)
     auto_fit_columns(ws)
     return refs
+
+
+# ------------------------------------------------------------------------------------------ programme date fields
+def xer_task_dates(path: Any) -> dict[str, dict[str, str]]:
+    """Every date field a P6 TASK row states, read raw from the file (remaining, early, late, target, actual), so an
+    engine can cite whichever the file provides and ask only when they conflict or are all absent. Read-only."""
+    from pathlib import Path as _P
+    p = _P(path)
+    if p.suffix.lower() != ".xer":
+        return {}
+    from qs_schedule_engine import _decode_xer, _read_xer_tables  # vendored only where programmes are read
+    tables = _read_xer_tables(_decode_xer(p.read_bytes(), None)[0])[0]
+    keys = ("restart_date", "reend_date", "early_start_date", "early_end_date", "late_start_date", "late_end_date",
+            "target_start_date", "target_end_date", "act_start_date", "act_end_date")
+    return {t.get("task_code", ""): {k: (t.get(k) or "")[:10] for k in keys if (t.get(k) or "").strip()}
+            for t in tables.get("TASK", [])}
+
+
+FORECAST_FIELDS = {"START": ("restart_date", "early_start_date"), "FINISH": ("reend_date", "early_end_date")}
+
+
+def forecast_statements(dates: dict[str, str], which: str, fname: str, code: str) -> list[dict[str, Any]]:
+    """The forecast dates the file itself states for an unstarted activity (P6 remaining and early dates), each cited
+    to its TASK field. Target (planned) dates are a different fact and are not offered as a forecast."""
+    return [{"value": dates[k], "source": {"type": "document", "file": fname, "locator": f"TASK {code} {k}"}}
+            for k in FORECAST_FIELDS[which] if dates.get(k)]
 
 
 # ------------------------------------------------------------------------------------------ workbook helpers

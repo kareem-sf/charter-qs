@@ -254,14 +254,36 @@ def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
     all_ready = all(L["ready"] for L in lines)
     tot = {k: sum((L[k] for L in lines), Decimal(0)) for k in ("budget", "incurred", "ctc", "forecast", "remaining",
                                                                 "variance")} if all_ready else {}
+    if all_ready and all(L["committed"] is not None for L in lines):
+        tot["committed"] = sum((L["committed"] for L in lines), Decimal(0))
+        tot["uncommitted"] = sum((L["uncommitted"] for L in lines), Decimal(0))
     pt = cfg.get("printed_totals") or {}
     names = {"budget": "budget", "incurred": "incurred", "ctc": "cost_to_complete", "forecast": "forecast_final",
-             "remaining": "remaining_budget", "variance": "variance"}
+             "remaining": "remaining_budget", "variance": "variance", "committed": "committed",
+             "uncommitted": "uncommitted"}
+    unknown = sorted(set(pt) - set(names.values()))
+    gate(not unknown, f"printed_totals {unknown} are not columns the engine re-adds ({sorted(names.values())}).")
     for k, pk in names.items():
-        if pk in pt and all_ready:
+        if pk in pt and not (all_ready and k in tot):
+            gate(all_ready, f"printed_totals.{pk}: every line must carry that column to re-add it.")
+        if pk in pt and all_ready and k in tot:
             printed_check(fb, cfg, f"total.{pk}", f"Printed subtotal of {pk.replace('_', ' ')}", tot[k], pt[pk], findings,
                           tolerance=tol(len(lines) + 1),
                           inputs_note=f"sum of the {len(lines)} cited lines")
+    # every printed subtotal is re-added too (e.g. "Construction Subtotal (10 - 50)"), column by column
+    cols = {"budget": "budget", "committed": "committed", "incurred": "incurred", "forecast_final": "forecast",
+            "cost_to_complete": "ctc", "variance": "variance"}
+    by_code = {L["code"]: L for L in lines}
+    for st in cfg.get("printed_subtotals") or []:
+        label = str(st.get("label") or "")
+        codes = [str(c) for c in st.get("lines") or []]
+        gate(bool(label) and codes and all(c in by_code for c in codes),
+             f"printed_subtotals '{label}': every listed line code must be a cost line.")
+        for pk, k in cols.items():
+            if pk in st and all(by_code[c].get("ready") and by_code[c].get(k) is not None for c in codes):
+                printed_check(fb, cfg, f"subtotal.{label}.{pk}", f"Printed subtotal '{label}' {pk.replace('_', ' ')}",
+                              sum((by_code[c][k] for c in codes), Decimal(0)), st[pk], findings,
+                              inputs_note=f"sum of lines {', '.join(codes)}", tolerance=tol(len(codes) + 1))
     movement = _movement(prev, lines, remaining, flags) if prev is not None else None
     pm = (cfg.get("previous_report") or {}).get("printed_movement") or {}
     for k, src_key in MOVE:

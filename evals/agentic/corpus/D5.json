@@ -307,7 +307,8 @@
    "files": "p6xer-mcp-server examples/series update-1 / update-2 (public samples); downtown_bank.xml (MSP sample with 26 Task/Baseline entries)",
    "observed": {
     "series": "update-1 has no remaining dates: 4 dates asked in ONE ask_table",
-    "msp_baseline": "Baseline0 read for A-36 / A-34, 0 days variance; oracle = raw XML grep of Task/Baseline"
+    "msp_baseline": "Baseline0 read for A-36 / A-34, 0 days variance; oracle = raw XML grep of Task/Baseline",
+    "series_after_audit_fix": "dates read from TASK early_end_date (cited); Handover 2027-04-26 -> 2027-05-06 (+10), 0 questions; LibreOffice ok"
    },
    "verdict": "PARTIAL (sample files, not real project updates; files-mode name/WBS matching shown only synthetically)"
   },

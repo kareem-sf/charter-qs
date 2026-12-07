@@ -106,7 +106,9 @@ def test_price_adjustment_printed_mismatch_and_late_rule(tmp_path: Path) -> None
     cfg["printed"]["adjustment"] = F("480000")
     code, out = run(PA, cfg, tmp_path, name="p")
     assert code == 3 and out["ask_now"]["field"] == "printed_resolution.adjustment"
-    cfg["printed_resolution"] = {"adjustment": {"value": "INPUTS", "source": eng("inputs")}}
+    # the ruling records the exact mismatch it decided (the envelope says what to record)
+    cfg["printed_resolution"] = {"adjustment": {"value": "INPUTS", "source": eng("inputs"),
+                                                **{"decided": out["missing"][0]["record_ruling_as"]["decided"]}}}
     code, out = run(PA, cfg, tmp_path, name="p2")
     assert code == 0 and out["adjustment"] == "408000.00"
     cfg = pa_cfg()
@@ -148,7 +150,8 @@ def test_quote_printed_total_label_contradiction_is_asked(tmp_path: Path, recalc
     assert code == 3 and out["ask_now"]["field"] == "printed_resolution.total"
     assert "LINES + CHARGES + TAXES" in out["ask_now"]["question_en"]
     cfg = sq_cfg()
-    cfg["printed_resolution"] = {"total": {"value": "INPUTS", "source": eng("label wrong")}}
+    cfg["printed_resolution"] = {"total": {"value": "INPUTS", "source": eng("label wrong"),
+                                           "decided": {"printed": "7556.60", "computed": "6560.00"}}}
     code, out = run(SQ, cfg, tmp_path, name="ok")
     assert code == 0 and out["quotation_total"] == "7556.60" and out["taxes"][0]["amount"] == "702.71"
     assert {f["flag"] for f in out["flags"]} >= {"PRICE_NOT_FIRM", "PRINTED_TOTAL_LABEL_CONTRADICTS_FIGURE"}
@@ -158,7 +161,8 @@ def test_quote_printed_total_label_contradiction_is_asked(tmp_path: Path, recalc
 def test_quote_tax_base_is_asked_not_reverse_engineered(tmp_path: Path) -> None:
     cfg = sq_cfg()
     del cfg["taxes"][0]["base"]
-    cfg["printed_resolution"] = {"total": {"value": "INPUTS", "source": eng("x")}}
+    cfg["printed_resolution"] = {"total": {"value": "INPUTS", "source": eng("x"),
+                                           "decided": {"printed": "7556.60", "computed": "6560.00"}}}
     code, out = run(SQ, cfg, tmp_path)
     assert code == 3 and out["ask_now"]["field"] == "taxes[tax].base"
 
@@ -253,7 +257,8 @@ def test_ctc_conflict_first_then_subtotal_then_flags(tmp_path: Path, recalc_stat
     cfg["contingency"]["remaining"] = {"value": "-34852324", "source": eng("table 1")}
     code, out = run(CTC, cfg, tmp_path, name="s")
     assert code == 3 and out["ask_now"]["field"] == "printed_resolution.total.incurred"
-    cfg["printed_resolution"] = {"total.incurred": {"value": "INPUTS", "source": eng("lines govern")}}
+    cfg["printed_resolution"] = {"total.incurred": {"value": "INPUTS", "source": eng("lines govern"),
+                                                    "decided": {"printed": "1525846545", "computed": "1518234826"}}}
     code, out = run(CTC, cfg, tmp_path, name="ok")
     assert code == 0 and out["funding_gap"] == "-32625800" and out["headroom"] == "-88252324"
     assert {"CONTINGENCY_BELOW_REQUIRED_MINIMUM", "FUNDING_GAP", "CONTINGENCY_BELOW_RISK_EXPOSURE"} <= {

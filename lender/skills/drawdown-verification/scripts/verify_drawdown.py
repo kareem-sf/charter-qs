@@ -295,9 +295,14 @@ def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
                 continue
             gate(ref in by_id, f"request line {ln['id']} cites certificate '{ref}' that was not supplied.")
             c = by_id[ref]
+            funded_amt = None
             if funded is not None and ref in funded_ids:
+                e = next(x for x in funded if x["id"] == ref)
+                funded_amt = e["amount"]  # None = the register records it as funded, with no partial amount
                 flags.append({"flag": "CERTIFICATE_ALREADY_FUNDED", "subject": ref,
-                              "detail": f"line {ln['id']} cites {ref}, which the draw register shows as funded already"})
+                              "detail": f"line {ln['id']} cites {ref}, which the draw register shows as funded already"
+                                        + (f" ({funded_amt})" if funded_amt is not None else "")
+                                        + ": excluded from the support"})
             if twice:
                 continue
             if ln["category"] == "HARD_COST":
@@ -310,6 +315,10 @@ def compute(cfg: dict[str, Any], ctx: Ctx | None = None) -> dict[str, Any]:
                 val = c["advance_certified"]
             else:
                 val = Decimal(0)
+            if val is not None and funded is not None and ref in funded_ids:
+                # the flag decides: what an earlier draw funded no longer supports this one
+                val = max(val - funded_amt, Decimal(0)) if funded_amt is not None else Decimal(0)
+                ln.setdefault("excluded", []).append(ref)
             sup_amt = None if (val is None or sup_amt is None) else sup_amt + val
         if ln["category"] == "CONTINGENCY":
             sup_amt = (c_appr - c_drawn) if c_appr is not None and c_drawn is not None else None
@@ -384,7 +393,7 @@ def write_workbook(out: Path, r: dict[str, Any]) -> list[tuple[str, str, Decimal
     style_header(rq, len(hdr), ROLE)
     for ln in r["lines"]:
         n = rq.max_row + 1
-        if ln["category"] == "HARD_COST" and ln["supported_by"]:
+        if ln["category"] == "HARD_COST" and ln["supported_by"] and not ln.get("excluded"):
             cby = {c["id"]: c for c in r["certs"]}
             sup_f = "=" + "+".join(f"Certificates!{'I' if cby[x]['support_net'] == cby[x]['net_due'] else 'H'}{row_of[x]}"
                                    for x in ln["supported_by"])

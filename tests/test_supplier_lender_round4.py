@@ -301,3 +301,78 @@ def test_report_sentence_about_its_own_slip_is_checked(tmp_path: Path) -> None:
                         "float_days": {"RSD": F("59")}}]}
     code, out = run(PS, cfg, tmp_path)
     assert code == 3 and out["ask_now"]["field"] == "printed_resolution.stated_change.RSD"
+
+
+# ------------------------------------------------------------------ independent audit findings (round 4)
+def _xer_early(path: Path, data_date: str, reend: str, early_end: str) -> Path:
+    lines = ["ERMHDR\t8.0", "%T\tPROJECT", "%F\tproj_id\tproj_short_name\tclndr_id\tlast_recalc_date",
+             f"%R\t1\tFIX\t9\t{data_date}", "%T\tCALENDAR", "%F\tclndr_id\tclndr_name\tday_hr_cnt", "%R\t9\tStd\t8",
+             "%T\tTASK", "%F\ttask_id\tproj_id\tclndr_id\ttask_code\ttask_name\ttask_type\tstatus_code\ttarget_drtn_hr_cnt"
+             "\tremain_drtn_hr_cnt\ttotal_float_hr_cnt\tact_start_date\tact_end_date\trestart_date\treend_date"
+             "\tearly_start_date\tearly_end_date",
+             f"%R\t2\t1\t9\tM900\tCompletion\tTT_FinMile\tTK_NotStart\t0\t0\t8\t\t\t{reend}\t{reend}\t{early_end}\t{early_end}",
+             "%E"]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_every_date_field_the_file_states_is_read(tmp_path: Path) -> None:
+    prev = _xer_early(tmp_path / "p.xer", "2026-01-01 00:00", "", "2026-03-02 17:00")  # remaining dates blank
+    cur = _xer_early(tmp_path / "c.xer", "2026-02-01 00:00", "2026-03-09 17:00", "2026-03-09 17:00")
+    cfg = {"key_dates": [{"name": "Completion", "activity_code": F("M900"), "field": F("FINISH")}]}
+    code, out = run(PS, cfg, tmp_path, ["--previous", str(prev), "--current", str(cur)])
+    assert code == 0 and out["key_dates"][0]["slip_calendar_days"] == 7  # early finish cited, nothing asked
+    loc = [e["source"]["locator"] for e in out["provenance"] if e["field"] == "key_dates[Completion].previous_date"]
+    assert loc == ["TASK M900 early_end_date"]
+    cur2 = _xer_early(tmp_path / "c2.xer", "2026-02-01 00:00", "2026-03-09 17:00", "2026-03-11 17:00")
+    code, out = run(PS, cfg, tmp_path, ["--previous", str(prev), "--current", str(cur2)], name="x")
+    assert code == 3 and out["ask_now"]["field"] == "key_dates[Completion].current_date"
+    assert {o["value"] for o in out["ask_now"]["options"]} == {"2026-03-09", "2026-03-11"}
+
+
+def test_certificate_flagged_as_funded_no_longer_supports_the_line(tmp_path: Path) -> None:
+    cfg = dv_cfg()
+    cfg["request"]["lines"][0]["supported_by"] = ["C3", "C5", "C6"]
+    cfg["request"]["lines"][0]["amount"] = F("808546.83")
+    code, out = run(DV, cfg, tmp_path)
+    line = out["lines"][0]
+    # C3 (331,195.39) was funded by an earlier draw: support is C5 + C6 only = 477,351.44
+    assert code == 0 and line["support"] == "477351.44" and line["unsupported"] == "331195.39"
+    assert {"CERTIFICATE_ALREADY_FUNDED", "LINE_EXCEEDS_SUPPORT"} <= {f["flag"] for f in out["flags"]}
+
+
+def test_every_printed_total_is_re_added_committed_and_subtotals(tmp_path: Path) -> None:
+    cfg = {"currency": F("USD"), "currency_decimals": F(0),
+           "lines": [{"code": c, "budget": F(b), "committed": F(m), "incurred": F(i), "cost_to_complete": F(t)}
+                     for c, b, m, i, t in (("10", "500", "400", "300", "200"), ("20", "300", "250", "100", "200"),
+                                           ("80", "100", "90", "60", "40"))],
+           "printed_totals": {"committed": F("750")},  # lines add to 740
+           "printed_subtotals": [{"label": "Construction (10-20)", "lines": ["10", "20"], "committed": F("650")}],
+           "contingency": {"remaining": F("10"), "definition": F("x")}}
+    code, out = run(CTC, cfg, tmp_path)
+    fields = {m["field"] for m in out["missing"]}
+    assert code == 3 and fields == {"printed_resolution.total.committed"}  # subtotal 650 = 400 + 250 matches
+
+
+def test_a_leftover_ruling_does_not_decide_a_new_mismatch(tmp_path: Path) -> None:
+    cfg = pa_cfg()
+    cfg["printed"]["adjustment"] = F("480000")
+    code, out = run(PA, cfg, tmp_path, name="a")
+    cfg["printed_resolution"] = {"adjustment": {"value": "INPUTS", "source": eng("typo"),
+                                                "decided": out["missing"][0]["record_ruling_as"]["decided"]}}
+    code, out = run(PA, cfg, tmp_path, name="b")
+    assert code == 0
+    cfg["printed"]["adjustment"] = F("418000")  # a different printed figure: the old ruling must not apply
+    code, out = run(PA, cfg, tmp_path, name="c")
+    assert code == 3 and out["ask_now"]["field"] == "printed_resolution.adjustment"
+    assert "asked again" in out["ask_now"]["question_en"]
+    # the same for a statements ruling: it applies only to the statements it decided
+    cfg = pa_cfg()
+    el = cfg["elements"][4]
+    el["base_index"] = {"statements": [el["base_index"], F("328.6", "bulletin")],
+                        "ruling": {"value": "328.8", "source": eng("table governs"), "decided": ["328.8", "328.6"]}}
+    code, out = run(PA, cfg, tmp_path, name="d")
+    assert code == 0
+    el["base_index"]["statements"].append(F("329.0", "addendum"))
+    code, out = run(PA, cfg, tmp_path, name="e")
+    assert code == 3 and out["ask_now"]["field"] == "elements[Steel].base_index"

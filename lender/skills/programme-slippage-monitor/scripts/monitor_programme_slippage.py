@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from qs_commercial_xlsx import excel_serial, reconcile_cells  # noqa: E402
 from qs_eitl import FactBook, NeedsEngineer  # noqa: E402
 from qs_excel_engine import auto_fit_columns  # noqa: E402
-from qs_party_facts import (Ctx, GateError, cited, emit, printed_check, dec, fact_source, gate, mark_input, parse_date, src_text,  # noqa: E402
+from qs_party_facts import (Ctx, GateError, cited, emit, forecast_statements, printed_check, xer_task_dates, dec, fact_source, gate, mark_input, parse_date, src_text,  # noqa: E402
                             style_header, write_flags, write_provenance)
 from qs_schedule_engine import parse_schedule_file  # noqa: E402
 
@@ -131,8 +131,18 @@ def _file_date(fb: FactBook, kd: dict[str, Any], sched: dict[str, Any], code: st
     fc = a["forecast_finish"] if which == "FINISH" else a["forecast_start"]
     if act:
         return parse_date(act, f"{code} actual"), a, _loc(sched["file_name"], code, f"actual {which.lower()}")
-    if fc:
-        return parse_date(fc, f"{code} forecast"), a, _loc(sched["file_name"], code, f"forecast {which.lower()}")
+    # every forecast field the file states (P6 remaining and early dates): agreeing -> used, all cited; differing ->
+    # asked as a conflict; only when the file states none is the date asked as missing
+    stm = forecast_statements((sched.get("_raw_dates") or {}).get(code) or {}, which, sched["file_name"], code)
+    if not stm and fc:
+        stm = [{"value": fc[:10], "source": _loc(sched["file_name"], code, f"forecast {which.lower()}")}]
+    if stm:
+        given = kd.get(f"{tag}_date") if isinstance(kd.get(f"{tag}_date"), dict) else {}
+        fact = {"statements": stm, **({"ruling": given["ruling"]} if "ruling" in given else {})}
+        v = cited(fb, {"d": fact}, "d", f"key_dates[{name}].{tag}_date",
+                  f"{sched['file_name']} states different forecast {which.lower()} dates for {code}. Which governs?",
+                  f"يذكر الملف تواريخ متوقعة مختلفة للنشاط {code}. أيها المعتمد؟", kind="text", impact="DECISIVE")
+        return (parse_date(v, f"{code} forecast") if v else None), a, (stm[0]["source"] if v else None)
     v = cited(fb, kd, f"{tag}_date", f"key_dates[{name}].{tag}_date",
               f"{sched['file_name']} states neither an actual nor a forecast {which.lower()} for {code} (remaining dates "
               "blank). Supply a re-scheduled export or the date the report states.",
@@ -212,7 +222,8 @@ def from_files(cfg: dict[str, Any], prev: dict[str, Any], cur: dict[str, Any], c
             if ac[fld] and parse_date(ac[fld], fld) > dd_cur:
                 flags.append({"flag": "ACTUAL_AFTER_DATA_DATE", "subject": r["name"],
                               "detail": f"{r['code']} {fld} {ac[fld][:10]} is after the data date {dd_cur}"})
-        if r["s_cur"] and "forecast" in str(r["s_cur"].get("locator", "")) and r["cur"] and r["cur"] < dd_cur:
+        if r["s_cur"] and "actual" not in str(r["s_cur"].get("locator", "")) and r["s_cur"].get("type") == "document" \
+                and r["cur"] and r["cur"] < dd_cur:
             flags.append({"flag": "FORECAST_BEFORE_DATA_DATE", "subject": r["name"],
                           "detail": f"{r['cur_code']} forecast {r['which'].lower()} {r['cur']} is before the data date "
                                     f"{dd_cur} with no actual date: the update was not progressed / rescheduled"})
@@ -377,6 +388,7 @@ def main() -> None:
             except (OSError, ValueError, UnicodeDecodeError) as exc:
                 print(f"[UNREADABLE_PROGRAMME] {exc}", file=sys.stderr)
                 sys.exit(2)
+            prev["_raw_dates"], cur["_raw_dates"] = xer_task_dates(args.previous), xer_task_dates(args.current)
             res = from_files(cfg, prev, cur, ctx, msp_baselines(Path(args.current)))
         else:
             res = from_reports(cfg, ctx)

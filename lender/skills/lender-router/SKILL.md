@@ -23,7 +23,8 @@ cycle. Read `references/monitoring-workflow.md` first.
   is no default contingency percentage, minimum contingency, tolerance or in-balance test.
 - Monitoring reports often state the same figure differently (contingency remaining under three definitions, a
   subtotal that is not the sum of its lines, a date in the text that differs from the table). Record every statement
-  under `statements` (an Engineer decision goes in `ruling`): the engine shows each and asks which governs (DOCUMENT_CONFLICT).
+  under `statements` (an Engineer decision goes in `ruling`, with `decided` = the values it decided; a
+  printed-figure ruling records `decided: {printed, computed}`; a ruling whose values changed is asked again): the engine shows each and asks which governs (DOCUMENT_CONFLICT).
 - Engines exit 3 with a `NEEDS_ENGINEER` envelope: ask its `ask_now` only, record the answer, re-run.
 - The engines compute and flag; the recommendation to fund and the adequacy opinion are the advisor's (`NOT_CHOSEN`).
 
