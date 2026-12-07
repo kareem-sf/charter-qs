@@ -173,6 +173,43 @@
         "qs_eitl multi-statement facts (agree / DOCUMENT_CONFLICT / Engineer ruling) and findings_so_far in the envelope"
       ],
       "ratchet_next": "Stay on T5 (round 4); T6 (44 sealed cases, 7 parties) remains sealed until T5 reaches 100%"
+    },
+    {
+      "round": 4,
+      "date": "2026-12-07",
+      "code_commit": "e627927",
+      "focus": "Generalisation on unseen documents; agentic harness (non-blocking engines, one confirmation table, agent reads / engine verifies)",
+      "blind_T5": {
+        "round04_e627927": {
+          "faults_caught": 55,
+          "faults_partial": 1,
+          "faults_missed": 0,
+          "engine_backed_catches": 52,
+          "agent_only_catches": 3,
+          "traps_pass": "21/30",
+          "violations_substantive": 10,
+          "violations_procedural": 25,
+          "engine_question_order_issues": 7,
+          "agentic": {
+            "engine_findings_with_question": "33/40",
+            "needless_questions": 34,
+            "confirmation_rows_total": 293
+          }
+        },
+        "trend": {
+          "engine_backed_catches": "5 -> 24 -> 37 -> 52",
+          "agent_only_catches": "34 -> 30 -> 18 -> 3",
+          "traps_pass": "5 -> 13 -> 10 -> 21",
+          "substantive_violations": "~21 -> 18 -> 14 -> 10"
+        },
+        "tier_T5_at_100pct": false
+      },
+      "egm_drift": {
+        "documents": 78,
+        "with_drift": 70,
+        "report": "evals/egm/2026-12-07_DRIFT_REPORT.md"
+      },
+      "ratchet_next": "Round 5 stays on T5 (traps 21/30). T6 stays sealed."
     }
   ]
 }
