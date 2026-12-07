@@ -27,8 +27,10 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_contract_ledger import (  # noqa: E402
-    FactBook, Money, add_provenance_sheet, ask, check_source, gap, load_config, money_from_facts, run_engine, source_text,
+    FactBook, Money, add_provenance_sheet, ask, begin, check_source, gap, load_config, money_from_facts, parts_vs_total, run_engine,
+    source_text, stop_with,
 )
+from qs_rule_facts import AREA_TO_M2, unit_statements  # noqa: E402
 from qs_excel_engine import FILL_NAVY, FONT_FORMULA, FONT_FORMULA_BOLD, FONT_HEADER, auto_fit_columns, recalculate_and_verify_xlsx, to_decimal  # noqa: E402
 
 NRM1_GROUPS = {
@@ -40,11 +42,15 @@ ZERO = Decimal("0")
 
 
 def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
+    begin(cfg)
     fb = FactBook(cfg)
     f: dict[str, Any] = {"money": money_from_facts(fb)}
-    f["gifa"] = fb.get("gifa_m2", ask(
+    # The GIFA may be stated twice, in m2 and in ft2 (each statement with its `unit`): converted by the definitional
+    # constant (1 ft = 0.3048 m), they must describe one area at their printed precision, else it is a DOCUMENT_CONFLICT.
+    f["gifa"] = unit_statements(fb, "gifa_m2", ask(
         "gifa_m2", "What is the Gross Internal Floor Area in m2 (record any ft2 conversion: 1 ft2 = 0.09290304 m2)?",
-        "ما المساحة الداخلية الإجمالية بالمتر المربع (سجل أي تحويل من القدم المربع: 1 قدم2 = 0.09290304 م2)؟", "cost per m2 GIFA"), minimum=Decimal("0.000001"))
+        "ما المساحة الداخلية الإجمالية بالمتر المربع (سجل أي تحويل من القدم المربع: 1 قدم2 = 0.09290304 م2)؟", "cost per m2 GIFA", impact="DECISIVE"),
+        AREA_TO_M2, "m2", minimum=Decimal("0.000001"))
     f["mk_dec"] = fb.get("markup_rounding_decimals", ask(
         "markup_rounding_decimals", "To how many decimals does the cost plan round each add-on (0 for whole currency units)?",
         "إلى كم خانة عشرية تقرب خطة التكاليف كل إضافة (0 للوحدات الصحيحة)؟", "add-on rounding"), kind="int", minimum=ZERO, maximum=Decimal("4"))
@@ -72,7 +78,17 @@ def read_facts(cfg: dict[str, Any]) -> tuple[FactBook, dict[str, Any]]:
 
 def build_cost_plan(cfg: dict[str, Any], out_xlsx: Path) -> dict[str, Any]:
     fb, f = read_facts(cfg)
-    fb.require_complete()
+    findings: list[dict[str, Any]] = []
+    # A printed subtotal of the elements is the same fact stated twice: it must equal the sum of the elements it lists.
+    if cfg.get("stated_elements_total") is not None:
+        parts = [(el.get("amount"), el.get("source")) for el in cfg.get("elements") or []]
+        if all(p is not None for p, _ in parts):
+            st = cfg["stated_elements_total"]
+            fnd = parts_vs_total(fb, "stated_elements_total", "elements subtotal printed on the cost plan vs the sum of its elements",
+                                 st if isinstance(st, dict) else {"value": st, "source": None}, parts, impact="MATERIAL")
+            if fnd:
+                findings.append(fnd)
+    stop_with(fb, findings)
     m: Money = f["money"]
     gifa: Decimal = f["gifa"]
     elements: list[dict[str, Any]] = cfg.get("elements") or []

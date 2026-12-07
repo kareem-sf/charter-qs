@@ -36,7 +36,10 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable
 
-from qs_eitl import FactBook, NeedsEngineer, Question
+import json
+import sys
+
+from qs_eitl import EXIT_NEEDS_ENGINEER, FactBook, NeedsEngineer, Question, _ask_order, _write_utf8
 
 ROUND = "round"
 CARRY = "carry_unrounded"
@@ -612,3 +615,30 @@ def parts_vs_total(fb: FactBook, field: str, what: str, total: Any, parts: list[
     if f["open"]:
         fb.missing[-1]["question"]["options"] = opts  # each reading keeps its own citation
     return f
+
+
+def emit_provisional(err: NeedsEngineer, *, language: str | None = None, findings: list[dict[str, Any]] | None = None,
+                     provisional: dict[str, Any] | None = None) -> None:
+    """The shared NEEDS_ENGINEER envelope (same keys and exit code 3 as qs_eitl.emit_needs_engineer) plus what a
+    non-blocking engine already computed: `provisional` (the result with every pending item left blank, never filled)
+    and `confirmation_table` (every pending item with its cited options, so one turn can confirm several facts;
+    PRESENTATION items are deferred until the rest is settled)."""
+    ordered = _ask_order(order_by_stake(list(err.missing)))
+    envelope = {
+        "status": "NEEDS_ENGINEER",
+        "exit_code": EXIT_NEEDS_ENGINEER,
+        "rule": "No default, no guess, no probability: every fact is cited from the documents or confirmed by the Engineer.",
+        "instruction_to_agent": (
+            "First search the tender documents for each missing fact and cite it. Only if it is not written there, ask the Engineer "
+            "ask_now (or the confirm_now rows of confirmation_table in one cited table), record the answers as engineer-sourced facts, "
+            "and re-run. The provisional result is not a certificate: its pending items are blank."),
+        "language": language,
+        "missing_count": len(err.missing),
+        "ask_now": ordered[0]["question"] if ordered else None,
+        "missing": ordered,
+        "findings_so_far": list(findings or []),
+        "confirmation_table": confirmation_table(ordered),
+        "provisional": provisional,
+    }
+    _write_utf8(json.dumps(envelope, ensure_ascii=False, indent=2, default=str))
+    sys.exit(EXIT_NEEDS_ENGINEER)

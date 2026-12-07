@@ -44,7 +44,9 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_commercial_xlsx import ROUNDING_MODES, Rounding, reconcile_cells  # noqa: E402
 from qs_eitl import FactBook, NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
-from qs_rule_facts import CARRY, ROUND, get_rule, read_stage  # noqa: E402
+from qs_rule_facts import (  # noqa: E402
+    CARRY, ROUND, emit_provisional, get_rule, line_arithmetic, read_stage, screen_engineer_sources, statement_values, stop_with,
+)
 from qs_excel_engine import FILL_INPUT, FILL_NAVY, FILL_SECTION, FONT_FORMULA_BOLD, FONT_HEADER, FONT_INPUT, auto_fit_columns  # noqa: E402
 
 HUNDRED = Decimal("100")
@@ -116,7 +118,7 @@ class Facts:
     def item(self, obj: Any, key: str, field: str, en: str, ar: str, line_src: Any = None,
              why: str = "the payment depends on it", **kw: Any) -> Any:
         raw = obj.get(key) if isinstance(obj, dict) else None
-        if raw is not None and not (isinstance(raw, dict) and "value" in raw) and _src_ok(line_src):
+        if raw is not None and not (isinstance(raw, dict) and ("value" in raw or "statements" in raw)) and _src_ok(line_src):
             raw = {"value": raw, "source": line_src}
         sub = FactBook({key: raw} if raw is not None else {})
         v = sub.get(key, Question(field, why, en, ar), **kw)
@@ -128,12 +130,38 @@ class Facts:
         return isinstance(obj, dict) and obj.get(key) is not None
 
 
+def precheck(cfg: dict[str, Any], fb: FactBook) -> list[dict[str, Any]]:
+    """Each measured line's own printed arithmetic (rate x quantity = amount; previous + this period = to date), at the
+    line's printed precision: a transposed figure is a DOCUMENT_CONFLICT, never a rounding question."""
+    findings: list[dict[str, Any]] = []
+    if cfg.get("_prechecked"):
+        return findings
+    cfg["_prechecked"] = True
+    for i, ln in enumerate(cfg.get("measured_work") or [], start=1):
+        key = str(ln.get("line_key") or i)
+        rec = {"rate": ln.get("rate"), "arithmetic_rulings": ln.get("arithmetic_rulings")}
+        for st, qk, ak in (("contract", "contract_qty", "contract_amount"), ("previous", "prev_qty", "prev_amount"),
+                           ("current", "this_qty", "this_amount"), ("cumulative", "cum_qty", "cum_amount")):
+            for k, dst in ((qk, f"{st}_qty"), (ak, f"{st}_amount")):
+                v = ln.get(k)
+                vals = statement_values(v)
+                rec[dst] = v if not isinstance(v, dict) else (str(vals[0][0]) if len(vals) == 1 else None)
+        if isinstance(ln.get("rate"), dict):
+            vals = statement_values(ln.get("rate"))
+            rec["rate"] = str(vals[0][0]) if len(vals) == 1 else None
+        findings += line_arithmetic(fb, f"measured_work[{key}]", rec, ln.get("source"), impact="DECISIVE")
+    return findings
+
+
 def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
     """Pure Decimal engine over Facts. Every missing Fact is collected; the first one is asked (exit 3)."""
+    if "_engineer_source_refusals" not in cfg:
+        cfg["_engineer_source_refusals"] = screen_engineer_sources(cfg)
     F = Facts(cfg)
+    # Money rounding is PRESENTATION: it never blocks or precedes a question that changes what is due.
     dec = F.top("rounding.decimals", "To how many decimal places are amounts stated in the subcontract currency?",
                 "إلى كم منزلة عشرية تُذكر المبالغ بعملة العقد من الباطن؟", kind="int",
-                minimum=Decimal(0), maximum=Decimal(4))
+                minimum=Decimal(0), maximum=Decimal(4), impact="PRESENTATION")
     mode = get_rule(F.fb, "rounding.mode", Question("rounding.mode", "the payment depends on it",
                     "How does the subcontract (or the Main Contractor's stated practice) round money amounts? Cite the words.",
                     "كيف تُقرَّب المبالغ وفق العقد من الباطن؟ اذكر النص."), kind="enum", choices=sorted(ROUNDING_MODES), impact="PRESENTATION")
@@ -349,6 +377,16 @@ def compute(cfg: dict[str, Any]) -> tuple[dict[str, Any], FactBook]:
         up_status = F.top("conditional_payment.upstream_certificate_status", "What is the status of the Main Contractor's "
                           "upstream certificate for this period?", "ما حالة شهادة المقاول الرئيسي لهذه الفترة؟",
                           kind="enum", choices=UPSTREAM_STATUSES)
+    if F.fb.missing:
+        findings = precheck(cfg, F.fb) + list(cfg.get("_engineer_source_refusals") or [])
+        findings += [{"flag": "OVER_MEASURED_VS_CONTRACT_QTY", "line": m["line_key"], "cum_qty": str(m["cum_qty"]),
+                      "contract_qty": str(m["contract_qty"])} for m in measured if m["over_measured_vs_contract_qty"]]
+        stop_with(F.fb, findings, provisional={
+            "status": "PROVISIONAL", "note": "unrounded where the rounding rule is pending; blank = pending an answer; not an application",
+            "measured_lines": [{"line_key": m["line_key"], "value_to_date": str(m["value_to_date"])} for m in measured],
+            "measured_total_valued_lines": str(measured_total), "variations_included": str(var_total), "dayworks": str(dw_total),
+            "materials_on_site": str(mos_total)})
+    precheck(cfg, F.fb)
     F.fb.require_complete()
 
     # ---- arithmetic (every input above is a Fact) ----
@@ -592,7 +630,8 @@ def main() -> None:
     try:
         res = build(Path(args.config_json), Path(args.out))
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=json.loads(Path(args.config_json).read_text(encoding="utf-8-sig")).get("language"))
+        emit_provisional(err, language=json.loads(Path(args.config_json).read_text(encoding="utf-8-sig")).get("language"),
+                         findings=getattr(err, "findings", None), provisional=getattr(err, "provisional", None))
         return
     except ValueError as exc:  # GateError and req_dec's [ZERO_ASSUMPTION_GATE] ValueError: a human decision, so an envelope
         if "[ZERO_ASSUMPTION_GATE]" not in str(exc) and not isinstance(exc, GateError):

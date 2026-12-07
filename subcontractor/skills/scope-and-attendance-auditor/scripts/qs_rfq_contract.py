@@ -344,3 +344,121 @@ def read_pricing_rows(wb_f: Any, wb_v: Any, contract: dict[str, Any]) -> tuple[l
         "hidden_sheets_read": hidden_sheets_used,
     }
     return rows, diagnostics
+
+
+# ----------------------------------------------------------------------------------------------
+# Item-numbering continuity (pricing rows as well as attendance rows) and RFQ vs its source BOQ
+# ----------------------------------------------------------------------------------------------
+_TOKEN = re.compile(r"\d+|[A-Za-z]+")
+
+
+def _split_code(code: str) -> tuple[tuple[str, ...], str] | None:
+    """('1.2', '3') for '1.2.3'; ('', 'C') for 'C'; the last token is the counter, the rest its prefix."""
+    toks = _TOKEN.findall(str(code or ""))
+    if not toks:
+        return None
+    return tuple(t.upper() for t in toks[:-1]), toks[-1].upper()
+
+
+def _ordinal(tok: str) -> int | None:
+    if tok.isdigit():
+        return int(tok)
+    if len(tok) == 1 and tok.isalpha():
+        return ord(tok) - ord("A") + 1
+    return None
+
+
+def numbering_anomalies(codes: list[tuple[str, str]]) -> list[dict[str, Any]]:
+    """Structural check over item codes in document order [(code, citation)]: within one prefix (all tokens but the
+    last), the counter should step by one. Reports skips (2.3 -> 2.6), repeats and steps backwards. Only FLAGS: a gap may
+    be deliberate (deleted items); the agent asks the Main Contractor."""
+    out: list[dict[str, Any]] = []
+    last: dict[tuple[str, ...], tuple[int, str, str]] = {}
+    seen: dict[str, str] = {}
+    for code, cite in codes:
+        sp = _split_code(code)
+        if sp is None:
+            continue
+        prefix, tok = sp
+        n = _ordinal(tok)
+        key = str(code).strip().upper()
+        if not prefix and n == 1 and prefix in last and last[prefix][0] > 1:
+            # A top-level counter back at 1 starts a new block (a new bill or section): codes may repeat across blocks.
+            out.append({"type": "NUMBERING_RESTART", "after_item": last[prefix][1], "next_item": code, "citation": cite})
+            seen, last = {}, {}
+        if key in seen:
+            out.append({"type": "REPEATED_ITEM_NUMBER", "item": code, "first": seen[key], "again": cite})
+        seen.setdefault(key, cite)
+        if n is None:
+            continue
+        if prefix in last:
+            pn, pcode, pcite = last[prefix]
+            if n > pn + 1:
+                out.append({"type": "NUMBERING_GAP", "after_item": pcode, "next_item": code, "missing_count": n - pn - 1, "citation": cite})
+            elif n < pn and n != 1:
+                out.append({"type": "NUMBERING_STEPS_BACK", "after_item": pcode, "next_item": code, "citation": cite})
+        last[prefix] = (n, code, cite)
+    return out
+
+
+def _norm_desc(s: str) -> str:
+    return re.sub(r"\s+", " ", str(s or "")).strip().casefold()
+
+
+def compare_rfq_to_source(rfq_rows: list[Any], boq_rows: list[Any], rfq_name: str, boq_name: str) -> dict[str, Any]:
+    """An RFQ copied from a client BOQ, line by line by item code: lines dropped or added, quantities / units /
+    descriptions changed, prefilled fixed amounts (provisional sums, fixed allowances) or rates changed. Every
+    difference is a cited pair of readings for the agent to raise with the Main Contractor; nothing is corrected."""
+    def key(r: Any) -> str:
+        return str(r.item_code or r.line_key).strip().upper()
+    rfq = {key(r): r for r in rfq_rows}
+    boq = {key(r): r for r in boq_rows}
+    diffs: list[dict[str, Any]] = []
+    for k, b in boq.items():
+        r = rfq.get(k)
+        if r is None:
+            diffs.append({"type": "LINE_DROPPED_FROM_RFQ", "item": k, "source_boq": b.citation(boq_name), "description": b.description[:120],
+                          "boq_quantity": b.quantity})
+            continue
+        if (to_decimal(r.quantity) if r.quantity is not None else None) != (to_decimal(b.quantity) if b.quantity is not None else None):
+            diffs.append({"type": "QUANTITY_CHANGED", "item": k, "rfq": r.quantity, "boq": b.quantity, "rfq_cite": r.citation(rfq_name), "boq_cite": b.citation(boq_name)})
+        if norm_text(r.unit) != norm_text(b.unit):
+            diffs.append({"type": "UNIT_CHANGED", "item": k, "rfq": r.unit, "boq": b.unit, "rfq_cite": r.citation(rfq_name), "boq_cite": b.citation(boq_name)})
+        if _norm_desc(r.description) != _norm_desc(b.description):
+            diffs.append({"type": "DESCRIPTION_CHANGED", "item": k, "rfq": r.description[:160], "boq": b.description[:160],
+                          "rfq_cite": r.citation(rfq_name), "boq_cite": b.citation(boq_name)})
+        for what in ("prefilled_amount", "prefilled_rate"):
+            rv, bv = getattr(r, what), getattr(b, what)
+            if bv is not None and (rv is None or to_decimal(rv) != to_decimal(bv)):
+                diffs.append({"type": "FIXED_AMOUNT_CHANGED" if what == "prefilled_amount" else "PREFILLED_RATE_CHANGED", "item": k,
+                              "rfq": rv, "boq": bv, "rfq_cite": r.citation(rfq_name), "boq_cite": b.citation(boq_name)})
+    for k, r in rfq.items():
+        if k not in boq:
+            diffs.append({"type": "LINE_NOT_IN_SOURCE_BOQ", "item": k, "rfq_cite": r.citation(rfq_name), "description": r.description[:120]})
+    order = {"LINE_DROPPED_FROM_RFQ": 0, "QUANTITY_CHANGED": 1, "FIXED_AMOUNT_CHANGED": 2, "UNIT_CHANGED": 3, "PREFILLED_RATE_CHANGED": 4,
+             "LINE_NOT_IN_SOURCE_BOQ": 5, "DESCRIPTION_CHANGED": 6}
+    diffs.sort(key=lambda d: order.get(d["type"], 9))
+    counts: dict[str, int] = {}
+    for d in diffs:
+        counts[d["type"]] = counts.get(d["type"], 0) + 1
+    return {"rfq_lines": len(rfq), "source_boq_lines": len(boq), "counts": counts, "differences": diffs}
+
+
+def tax_basis_statements(wbs: dict[str, Any], declared: list[dict[str, Any]]) -> dict[str, Any]:
+    """The agent reads each workbook and declares which cells state the tax (VAT) basis of the rates and what they say
+    (`{"workbook": "rfq" | "source_boq", "cell": "Sheet!B3", "basis": "INCLUSIVE" | "EXCLUSIVE"}`). The engine shows each
+    cell's text as written (so the declaration can be checked) and reports a DOCUMENT_CONFLICT when the declared bases
+    differ. It holds no tax vocabulary of its own."""
+    rows, bases = [], set()
+    for d in declared or []:
+        wb = wbs.get(str(d.get("workbook")))
+        sheet, _, cell = str(d.get("cell") or "").partition("!")
+        text = None
+        if wb is not None and sheet in wb.sheetnames and cell:
+            text = wb[sheet][cell].value
+        basis = str(d.get("basis") or "").upper()
+        rows.append({"workbook": d.get("workbook"), "cell": d.get("cell"), "text_as_written": text, "declared_basis": basis,
+                     "cell_found": text is not None})
+        if basis:
+            bases.add(basis)
+    return {"statements": rows, "conflict": len(bases) > 1}
