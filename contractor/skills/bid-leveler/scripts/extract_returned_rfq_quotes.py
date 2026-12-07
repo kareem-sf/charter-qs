@@ -9,7 +9,9 @@ Layout is read, never guessed:
 - An RFQ issued by `generate_rfq_packages.py` is recognised by its own definition (sheet `RFQ_BOQ_Pricing` whose
   first header cell is `Master_BOQ_ID`, columns in the order the packager writes them).
 - Any other layout (a bidder's own template, a re-saved file, a client RFQ form) is read only through a declared
-  `--layout-json` entry for that file: sheet, first data row and the column of each field. A file whose layout is
+  `--layout-json` entry for that file: sheet, first data row and the column of each field; a workbook priced on several
+  sheets declares them all under `sheets: [...]` (each with an optional `bill` label that pairs it with the issued
+  sheet) and every one is read in the same run. A visible sheet holding numbers that no entry reads is flagged. A file whose layout is
   neither declared nor the issued one stops with exit 3 and one question (which sheet / columns hold the pricing),
   listing the workbook's sheets as options.
 
@@ -40,6 +42,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_eitl import NeedsEngineer, Question, emit_needs_engineer  # noqa: E402
+from qs_excel_engine import _same_sheet_number  # noqa: E402
 from qs_excel_engine import to_decimal as _to_decimal_config  # noqa: E402
 
 ISSUED_SHEET = "RFQ_BOQ_Pricing"
@@ -79,8 +82,9 @@ def _layout_question(path: Path, role: str, wb: Any) -> Question:
         f"rfq_layout[{path.name}]",
         f"The {role} '{path.name}' is not in the issued RFQ layout, so its pricing columns cannot be read without a "
         "declaration (reading the wrong column would level the wrong prices).",
-        f"Which sheet of '{path.name}' holds the {role} pricing, and which columns hold the line key (Master BOQ ID or "
-        "item code), description, unit, quantity and rate(s)? (The Agent records it in --layout-json.)",
+        f"Which sheet(s) of '{path.name}' hold the {role} pricing (every priced sheet is read in one run), and which "
+        "columns hold the line key (Master BOQ ID or item code), description, unit, quantity and rate(s)? (The Agent "
+        "records it in --layout-json, one entry per sheet under `sheets`.)",
         f"أي ورقة في '{path.name}' تحتوي التسعير، وما الأعمدة التي تحمل مفتاح البند (رقم البند) والوصف والوحدة والكمية "
         "والسعر؟ (يسجلها الوكيل في --layout-json.)",
         opts,
@@ -88,29 +92,73 @@ def _layout_question(path: Path, role: str, wb: Any) -> Question:
     )
 
 
-def _resolve_layout(path: Path, role: str, declared: dict[str, Any] | None, wb_f: Any) -> dict[str, Any]:
-    """The declared layout of this file, or the issued layout when the file is the issued format; else exit 3."""
+def _one_sheet_layout(path: Path, role: str, declared: dict[str, Any], wb_f: Any) -> dict[str, Any]:
+    cols = {k: _col(v) for k, v in (declared.get("columns") or {}).items() if k in FIELDS and v}
+    sheet = declared.get("sheet")
+    missing = [k for k in ("description", "unit", "quantity") if not cols.get(k)]
+    if not cols.get("master_boq_id") and not cols.get("item_code"):
+        missing.append("master_boq_id or item_code")
+    if not any(cols.get(k) for k in ("supply_rate", "install_rate", "combined_rate")) and role != "issued RFQ":
+        missing.append("a rate column")
+    if sheet not in wb_f.sheetnames or not declared.get("first_data_row") or missing:
+        q = _layout_question(path, role, wb_f)
+        raise NeedsEngineer([{"field": q.field, "question": q.as_dict(),
+                              "reason": f"'{q.field}' declaration is incomplete (sheet {sheet!r}, first_data_row "
+                                        f"{declared.get('first_data_row')!r}, missing {missing})"}])
+    return {"sheet": sheet, "bill": str(declared.get("bill") or sheet), "first_data_row": int(declared["first_data_row"]),
+            "last_data_row": int(declared["last_data_row"]) if declared.get("last_data_row") else None,
+            "columns": cols, "declared": True}
+
+
+def _resolve_layout(path: Path, role: str, declared: dict[str, Any] | None, wb_f: Any) -> list[dict[str, Any]]:
+    """Every priced sheet of this file: the declared layout (one sheet, or `sheets: [...]` for a workbook priced on
+    several sheets), or the issued layout when the file is the issued format; else exit 3 with the sheets as options."""
     if declared:
-        cols = {k: _col(v) for k, v in (declared.get("columns") or {}).items() if k in FIELDS and v}
-        sheet = declared.get("sheet")
-        missing = [k for k in ("description", "unit", "quantity") if not cols.get(k)]
-        if not cols.get("master_boq_id") and not cols.get("item_code"):
-            missing.append("master_boq_id or item_code")
-        if not any(cols.get(k) for k in ("supply_rate", "install_rate", "combined_rate")) and role != "issued RFQ":
-            missing.append("a rate column")
-        if sheet not in wb_f.sheetnames or not declared.get("first_data_row") or missing:
+        entries = declared.get("sheets") if isinstance(declared.get("sheets"), list) else [declared]
+        out = [_one_sheet_layout(path, role, e, wb_f) for e in entries]
+        bills = Counter(o["bill"] for o in out)
+        if any(n > 1 for n in bills.values()):
             q = _layout_question(path, role, wb_f)
             raise NeedsEngineer([{"field": q.field, "question": q.as_dict(),
-                                  "reason": f"'{q.field}' declaration is incomplete (sheet {sheet!r}, first_data_row "
-                                            f"{declared.get('first_data_row')!r}, missing {missing})"}])
-        return {"sheet": sheet, "first_data_row": int(declared["first_data_row"]),
-                "last_data_row": int(declared["last_data_row"]) if declared.get("last_data_row") else None,
-                "columns": cols, "declared": True}
+                                  "reason": f"'{q.field}' declares the same bill label twice ({dict(bills)})"}])
+        return out
     if ISSUED_SHEET in wb_f.sheetnames and str(wb_f[ISSUED_SHEET].cell(1, 1).value or "").strip() == ISSUED_FIRST_HEADER:
-        return {**ISSUED_LAYOUT, "last_data_row": None, "declared": False}
+        return [{**ISSUED_LAYOUT, "bill": ISSUED_SHEET, "last_data_row": None, "declared": False}]
     q = _layout_question(path, role, wb_f)
     raise NeedsEngineer([{"field": q.field, "question": q.as_dict(),
                           "reason": f"'{q.field}' is not declared and the file is not in the issued RFQ layout"}])
+
+
+def _read_all(layouts: list[dict[str, Any]], wb_v: Any, wb_f: Any) -> dict[str, Any]:
+    """Lines of every declared sheet in one pass. With more than one sheet the line key is `bill::key`, so item numbers
+    that restart per bill never collide; a sheet's layout is kept on each line for its cell citations."""
+    multi = len(layouts) > 1
+    lines: list[dict[str, Any]] = []
+    hidden_cols: list[str] = []
+    keyless: list[str] = []
+    got: dict[str, Any] = {}
+    for lay in layouts:
+        got = _read_lines(lay, wb_v, wb_f)
+        keyless.extend(got["keyless_lines"])
+        for ln in got["lines"]:
+            if multi and not ln["master_boq_id"]:
+                ln["key"] = f"{lay['bill']}::{ln['key']}"
+            ln["layout"] = lay
+            lines.append(ln)
+        hidden_cols.extend(got["hidden_column_numbers"])
+    read = {lay["sheet"] for lay in layouts}
+    # Every other visible sheet that holds numbers beside text is reported: a second priced sheet is never skipped
+    # silently (the Agent declares it under `sheets`, or the Engineer confirms it is not pricing).
+    unread = []
+    for ws in wb_v.worksheets:
+        if ws.title in read or ws.sheet_state != "visible":
+            continue
+        nums = sum(1 for row in ws.iter_rows(values_only=True) for x in row
+                   if isinstance(x, (int, float)) and not isinstance(x, bool) and x != 0)
+        if nums:
+            unread.append({"sheet": ws.title, "non_zero_numbers": nums})
+    return {"lines": lines, "hidden_column_numbers": hidden_cols, "hidden_sheets": got.get("hidden_sheets", []),
+            "unread_sheets_with_numbers": unread, "keyless_lines": keyless}
 
 
 def _read_lines(layout: dict[str, Any], wb_v: Any, wb_f: Any) -> dict[str, Any]:
@@ -119,6 +167,7 @@ def _read_lines(layout: dict[str, Any], wb_v: Any, wb_f: Any) -> dict[str, Any]:
     cols = layout["columns"]
     last = layout.get("last_data_row") or ws_v.max_row
     lines: list[dict[str, Any]] = []
+    keyless: list[str] = []
     for r in range(int(layout["first_data_row"]), last + 1):
         def v(fld: str, _r: int = r) -> Any:
             c = cols.get(fld)
@@ -132,6 +181,11 @@ def _read_lines(layout: dict[str, Any], wb_v: Any, wb_f: Any) -> dict[str, Any]:
         code = str(v("item_code") or "").strip()
         key = mid or (code if not cols.get("master_boq_id") else "")
         if not key:
+            # A line with a quantity or a rate but no key cannot be paired; it is reported, never dropped silently.
+            nums = [fld for fld in ("quantity", "supply_rate", "install_rate", "combined_rate", "amount")
+                    if isinstance(v(fld), (int, float)) and not isinstance(v(fld), bool) and v(fld) != 0]
+            if nums and str(v("description") or "").strip():
+                keyless.append(f"{layout['sheet']}!R{r} ({', '.join(nums)}): {str(v('description'))[:60]!r}")
             continue
         rd = ws_f.row_dimensions.get(r)
         lines.append({
@@ -159,7 +213,8 @@ def _read_lines(layout: dict[str, Any], wb_v: Any, wb_f: Any) -> dict[str, Any]:
             nums = sum(1 for row in ws.iter_rows(values_only=True) for x in row
                        if isinstance(x, (int, float)) and not isinstance(x, bool) and x != 0)
             hidden_sheets.append({"sheet": ws.title, "state": ws.sheet_state, "non_zero_numbers": nums})
-    return {"lines": lines, "hidden_column_numbers": hidden_col_numbers, "hidden_sheets": hidden_sheets}
+    return {"lines": lines, "hidden_column_numbers": hidden_col_numbers, "hidden_sheets": hidden_sheets,
+            "keyless_lines": keyless}
 
 
 def extract_quotes(
@@ -172,23 +227,39 @@ def extract_quotes(
     wb_m = openpyxl.load_workbook(str(master_rfq_xlsx), data_only=True)
     wb_mf = openpyxl.load_workbook(str(master_rfq_xlsx), data_only=False)
     try:
-        base_layout = _resolve_layout(master_rfq_xlsx, "issued RFQ", layouts.get(master_rfq_xlsx.name), wb_mf)
-        base = _read_lines(base_layout, wb_m, wb_mf)
+        base_layouts = _resolve_layout(master_rfq_xlsx, "issued RFQ", layouts.get(master_rfq_xlsx.name), wb_mf)
+        base = _read_all(base_layouts, wb_m, wb_mf)
     finally:
         wb_m.close()
         wb_mf.close()
 
+    # Lines are paired by their key. A key that repeats (item numbers restarting per bill, a page header row) is
+    # completed by the line's own content (description + unit); a line still ambiguous is NOT paired by order: it is
+    # left out of the levelling and returned as a pending item with its cells (the run continues for every other line).
+    def _content_key(ln: dict[str, Any]) -> str:
+        return f"{ln['key']}#{' '.join(ln['description'].split()).casefold()}|{ln['unit'].strip().casefold()}"
+
     key_count = Counter(ln["key"] for ln in base["lines"])
-    dup_keys = sorted(k for k, n in key_count.items() if n > 1)
-    if dup_keys:
-        # Lines are paired by their key; a key that repeats (item numbers restarting per bill) cannot pair them.
+    dup_keys = {k for k, n in key_count.items() if n > 1}
+    for ln in base["lines"]:
+        if ln["key"] in dup_keys:
+            ln["key"] = _content_key(ln)
+    c2 = Counter(ln["key"] for ln in base["lines"])
+    ambiguous = [ln for ln in base["lines"] if c2[ln["key"]] > 1]
+    base["lines"] = [ln for ln in base["lines"] if c2[ln["key"]] == 1]
+    pending: list[dict[str, Any]] = []
+    if ambiguous:
         q = _layout_question(master_rfq_xlsx, "issued RFQ", openpyxl.load_workbook(str(master_rfq_xlsx), read_only=False))
         q.field = f"rfq_layout[{master_rfq_xlsx.name}].key"
-        q.en = (f"The line key of '{master_rfq_xlsx.name}' repeats ({', '.join(dup_keys[:8])}), so returned lines cannot be "
-                "paired one-to-one. Which column holds a key that is unique per line (e.g. Master_BOQ_ID)?")
-        q.ar = f"مفتاح البنود في '{master_rfq_xlsx.name}' مكرر ({', '.join(dup_keys[:8])}). أي عمود يحمل مفتاحاً فريداً لكل بند؟"
-        raise NeedsEngineer([{"field": q.field, "question": q.as_dict(),
-                              "reason": f"'{q.field}' repeats for {len(dup_keys)} keys"}])
+        cells_txt = ", ".join(f"{ln['layout']['sheet']}!R{ln['row']}" for ln in ambiguous[:10])
+        q.en = (f"{len(ambiguous)} lines of '{master_rfq_xlsx.name}' repeat both their key and their content ({cells_txt}"
+                f"{' ...' if len(ambiguous) > 10 else ''}), so they are not levelled. Which column holds a key that is "
+                "unique per line (e.g. Master_BOQ_ID), or are these rows not priceable lines (a page header)?")
+        q.ar = (f"{len(ambiguous)} بنداً في '{master_rfq_xlsx.name}' تكرر مفتاحها ومحتواها ({cells_txt})، فلم تُقارن. أي عمود "
+                "يحمل مفتاحاً فريداً لكل بند، أم أن هذه الصفوف ليست بنوداً (ترويسة صفحة)؟")
+        q.impact = "MATERIAL"
+        pending.append({"field": q.field, "question": q.as_dict(),
+                        "reason": f"'{q.field}' repeats for {len(ambiguous)} lines"})
     boq_items: list[dict[str, Any]] = []
     baseline_by_key: dict[str, dict[str, Any]] = {}
     lines_without_quantity: list[str] = []
@@ -202,73 +273,80 @@ def extract_quotes(
 
     bidders: list[dict[str, Any]] = []
     log: list[dict[str, Any]] = []
-    b_sheet = base_layout["sheet"]
-    b_cols = base_layout["columns"]
 
-    def bcell(fld: str, row: int) -> str:
-        c = b_cols.get(fld)
-        return f"{master_rfq_xlsx.name} {b_sheet}!{get_column_letter(c)}{row}" if c else f"{master_rfq_xlsx.name} {b_sheet}!R{row}"
+    def _cell(p: Path, ln: dict[str, Any], fld: str) -> str:
+        lay = ln["layout"]
+        c = lay["columns"].get(fld)
+        return f"{p.name} {lay['sheet']}!{get_column_letter(c)}{ln['row']}" if c else f"{p.name} {lay['sheet']}!R{ln['row']}"
+
+    def bcell(fld: str, ln: dict[str, Any]) -> str:
+        return _cell(master_rfq_xlsx, ln, fld)
 
     for v_name, v_path in vendor_files:
         wb_vf = openpyxl.load_workbook(str(v_path), data_only=False)
         wb_v = openpyxl.load_workbook(str(v_path), data_only=True)
         try:
-            v_layout = _resolve_layout(v_path, f"returned quote of {v_name}",
-                                       layouts.get(v_path.name) or layouts.get(v_name), wb_vf)
-            got = _read_lines(v_layout, wb_v, wb_vf)
+            v_layouts = _resolve_layout(v_path, f"returned quote of {v_name}",
+                                        layouts.get(v_path.name) or layouts.get(v_name), wb_vf)
+            got = _read_all(v_layouts, wb_v, wb_vf)
         finally:
             wb_v.close()
             wb_vf.close()
-        v_sheet, v_cols = v_layout["sheet"], v_layout["columns"]
 
-        def vcell(fld: str, row: int, _s: str = v_sheet, _c: dict[str, int] = v_cols, _p: Path = v_path) -> str:
-            c = _c.get(fld)
-            return f"{_p.name} {_s}!{get_column_letter(c)}{row}" if c else f"{_p.name} {_s}!R{row}"
+        def vcell(fld: str, ln: dict[str, Any], _p: Path = v_path) -> str:
+            return _cell(_p, ln, fld)
 
         def alert(kind: str, key: str, _v: str = v_name, **kw: Any) -> None:
             log.append({"bidder": _v, "master_boq_id": key, "type": kind, **kw})
 
+        for ln in got["lines"]:
+            if ln["key"] in dup_keys:
+                ln["key"] = _content_key(ln)
+        amb_keys = {ln["key"] for ln in ambiguous}
+        got["lines"] = [ln for ln in got["lines"] if ln["key"] not in amb_keys]
         by_key: dict[str, dict[str, Any]] = {}
         for ln in got["lines"]:
             if ln["key"] in by_key:
-                alert("ROW_DUPLICATED", ln["key"], vendor_cells=[vcell("description", by_key[ln["key"]]["row"]),
-                                                                  vcell("description", ln["row"])])
+                alert("ROW_DUPLICATED", ln["key"], vendor_cells=[vcell("description", by_key[ln["key"]]),
+                                                                  vcell("description", ln)])
                 continue
             by_key[ln["key"]] = ln
         for key, b in baseline_by_key.items():
             if key not in by_key:
-                alert("ROW_DELETED", key, baseline_cell=bcell("description", b["row"]),
+                alert("ROW_DELETED", key, baseline_cell=bcell("description", b),
                       detail="The issued line is missing from the returned quote.")
         quoted_items: list[dict[str, Any]] = []
         for key, ln in by_key.items():
             b = baseline_by_key.get(key)
             if b is None:
-                alert("ROW_ADDED", key, vendor_cell=vcell("description", ln["row"]),
+                alert("ROW_ADDED", key, vendor_cell=vcell("description", ln),
                       detail=f"Line not in the issued RFQ: {ln['description'][:80]!r}")
                 continue
             # Exact comparisons; they only flag (the Engineer decides what a difference means).
             if ln["unit"] != b["unit"]:
                 alert("UNIT_TAMPERED", key, baseline=b["unit"], vendor=ln["unit"],
-                      baseline_cell=bcell("unit", b["row"]), vendor_cell=vcell("unit", ln["row"]))
+                      baseline_cell=bcell("unit", b), vendor_cell=vcell("unit", ln))
             if ln["description"] != b["description"]:
                 alert("DESCRIPTION_TAMPERED", key, baseline=b["description"], vendor=ln["description"],
-                      baseline_cell=bcell("description", b["row"]), vendor_cell=vcell("description", ln["row"]),
+                      baseline_cell=bcell("description", b), vendor_cell=vcell("description", ln),
                       whitespace_only=" ".join(ln["description"].split()) == " ".join(b["description"].split()))
-            if ln["quantity"] != b["quantity"]:  # includes a quantity written on a line issued without one
+            q_l, q_b = ln["quantity"], b["quantity"]
+            same_q = (q_l is None and q_b is None) or (q_l is not None and q_b is not None and _same_sheet_number(q_l, q_b))
+            if not same_q:  # includes a quantity written on a line issued without one (stored doubles at 15 digits)
                 alert("QTY_TAMPERED", key, baseline=str(b["quantity"]),
                       vendor=None if ln["quantity"] is None else str(ln["quantity"]),
-                      baseline_cell=bcell("quantity", b["row"]), vendor_cell=vcell("quantity", ln["row"]))
-            if b["item_code"] and v_cols.get("item_code") and ln["item_code"] != b["item_code"]:
+                      baseline_cell=bcell("quantity", b), vendor_cell=vcell("quantity", ln))
+            if b["item_code"] and ln["layout"]["columns"].get("item_code") and ln["item_code"] != b["item_code"]:
                 alert("ITEM_CODE_CHANGED", key, baseline=b["item_code"], vendor=ln["item_code"],
-                      baseline_cell=bcell("item_code", b["row"]), vendor_cell=vcell("item_code", ln["row"]))
+                      baseline_cell=bcell("item_code", b), vendor_cell=vcell("item_code", ln))
             if ln["hidden"] != b["hidden"]:
                 alert("ROW_HIDDEN_IN_QUOTE" if ln["hidden"] else "ROW_UNHIDDEN_IN_QUOTE", key,
-                      vendor_cell=vcell("description", ln["row"]), baseline_cell=bcell("description", b["row"]))
+                      vendor_cell=vcell("description", ln), baseline_cell=bcell("description", b))
             if isinstance(b["amount_formula"], str) and b["amount_formula"].startswith("=") and not (
                     isinstance(ln["amount_formula"], str) and ln["amount_formula"].startswith("=")) \
                     and ln["amount"] is not None:
                 alert("ISSUED_FORMULA_OVERTYPED", key, baseline=b["amount_formula"], vendor=ln["amount"],
-                      vendor_cell=vcell("amount", ln["row"]))
+                      vendor_cell=vcell("amount", ln))
 
             sup_r, ins_r = to_decimal(ln["supply"]), to_decimal(ln["install"])
             comb_r = to_decimal(ln["combined"])
@@ -279,7 +357,7 @@ def extract_quotes(
             if sup_r is not None and ins_r is not None:
                 raw_rate = sup_r + ins_r
             elif sup_r is not None or ins_r is not None:
-                if v_cols.get("supply_rate") and v_cols.get("install_rate"):
+                if ln["layout"]["columns"].get("supply_rate") and ln["layout"]["columns"].get("install_rate"):
                     flags.append("SUPPLY_RATE_BLANK" if sup_r is None else "INSTALL_RATE_BLANK")
                 else:
                     raw_rate = sup_r if sup_r is not None else ins_r  # the declared layout has one rate column
@@ -308,7 +386,7 @@ def extract_quotes(
                 "printed_amount": None if prt_amt is None else str(prt_amt),
                 "printed_amount_is_formula": isinstance(ln["amount_formula"], str) and ln["amount_formula"].startswith("="),
                 "proposed_brand": ln["brand"],
-                "source_cell": vcell("description", ln["row"]),
+                "source_cell": vcell("description", ln),
                 "hidden_row": ln["hidden"],
             }
             if flags:
@@ -316,6 +394,13 @@ def extract_quotes(
             quoted_items.append(item)
         for cell in got["hidden_column_numbers"]:
             alert("HIDDEN_COLUMN_WITH_NUMBERS", "", vendor_cell=f"{v_path.name} {cell}")
+        for kl in got["keyless_lines"]:
+            alert("LINE_WITHOUT_KEY_NOT_PAIRED", "", vendor_cell=f"{v_path.name} {kl}",
+                  detail="A priced line with no item key cannot be paired with the issued RFQ; confirm what it is.")
+        for us in got["unread_sheets_with_numbers"]:
+            alert("SHEET_WITH_NUMBERS_NOT_READ", "", vendor_cell=f"{v_path.name} sheet '{us['sheet']}'",
+                  detail=(f"{us['non_zero_numbers']} non-zero numbers on a sheet the declared layout does not read; "
+                          "declare it under `sheets` if it holds pricing, or confirm it does not."))
         for hs in got["hidden_sheets"]:
             if hs["non_zero_numbers"]:
                 alert("HIDDEN_SHEET_WITH_NUMBERS", "", vendor_cell=f"{v_path.name} sheet '{hs['sheet']}' ({hs['state']})",
@@ -325,7 +410,9 @@ def extract_quotes(
         bidders.append({
             "name": v_name,
             "source_file": v_path.name,
-            "layout": {"sheet": v_sheet, "declared": v_layout["declared"]},
+            "layout": {"sheets": [lay["sheet"] for lay in v_layouts], "declared": all(lay["declared"] for lay in v_layouts)},
+            "sheets_read": [{"sheet": lay["sheet"], "bill": lay["bill"],
+                             "lines": sum(1 for x in got["lines"] if x["layout"] is lay)} for lay in v_layouts],
             "quoted_items": quoted_items,
         })
 
@@ -335,6 +422,12 @@ def extract_quotes(
         "bidders": bidders,
         "stealth_rfq_tampering_alerts": log,
         "lines_without_quantity_not_levelled": lines_without_quantity,
+        "issued_lines_without_key_not_levelled": base.get("keyless_lines", []),
+        "issued_lines_with_ambiguous_key_not_levelled": [f"{ln['layout']['sheet']}!R{ln['row']} {ln['key'][:60]!r}"
+                                                         for ln in ambiguous],
+        "result_status": "PROVISIONAL" if pending else "COMPLETE",
+        "pending_confirmations": pending,
+        "issued_sheets_read": [{"sheet": lay["sheet"], "bill": lay["bill"]} for lay in base_layouts],
     }
 
 

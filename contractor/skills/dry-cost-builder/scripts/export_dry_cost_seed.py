@@ -59,6 +59,20 @@ def _trace_quote(meta: dict[str, Any], unit_rate: Any, db_path: Path) -> tuple[d
             "locator": f"{src['locator']} (selected leveled net rate of {src.get('bidder')})"}, ""
 
 
+# Bill findings that make a line SUSPECT for pricing (set by the bill parse and carried in the graph). A suspect line is
+# exported with its evidence and an alert, never silently: its quantity, unit or scope is awaiting the Engineer.
+_SUSPECT_PREFIXES = (
+    "MATCHED_IN_HIDDEN_SHEET", "UNIT_INCONSISTENT_WITH_FAMILY", "UNIT_INCONSISTENT_WITH_SIBLINGS",
+    "UNIT_CONTRADICTS_DESCRIPTION", "QUANTITY_ORDER_OF_MAGNITUDE_OUTLIER", "DUPLICATE_MEASURED_ITEM",
+    "DUPLICATE_PROVISIONAL_SUM", "HIDDEN_ROW", "MATH_MISMATCH", "STATED_VALUE_CONFLICT", "WORDS_VS_FIGURES_CONFLICT",
+    "NON_NUMERIC_QTY_TEXT",
+)
+
+
+def _suspect_flags(anomalies: list[Any]) -> list[str]:
+    return [str(a) for a in anomalies or [] if str(a).startswith(_SUSPECT_PREFIXES)]
+
+
 def export_seed(db_path: Path, out_json: Path) -> dict[str, object]:
     db = TenderGraphDB(db_path)
     rows = [
@@ -73,6 +87,7 @@ def export_seed(db_path: Path, out_json: Path) -> dict[str, object]:
     ready_cnt = 0
     needs_eitl_cnt = 0
     untraced: list[dict[str, Any]] = []
+    suspect: list[dict[str, Any]] = []
     for r in rows:
         meta = json.loads(r["metadata_json"] or "{}")
         cells = meta.get("cells") or {}
@@ -121,12 +136,18 @@ def export_seed(db_path: Path, out_json: Path) -> dict[str, object]:
             cite, reason = _trace_quote(meta, r["unit_rate"], db_path)
             if cite is not None:
                 item.update(cost_route="SUBCONTRACT", unit_rate=r["unit_rate"], rate_card_source=cite)
+        flags = _suspect_flags(meta.get("anomalies") or [])
+        if flags:
+            item["suspect_flags"] = flags
+            item["rfi_flag"] = ("SUSPECT (" + "; ".join(flags) + ")" + (f" | {item['rfi_flag']}" if item.get("rfi_flag") else ""))
+            suspect.append({"master_boq_id": r["node_id"], "locator": loc, "flags": flags,
+                            "carried_route": item["cost_route"]})
         if item["cost_route"]:
             ready_cnt += 1
         else:
             needs_eitl_cnt += 1
             if reason:
-                item["rfi_flag"] = f"NOT_CARRIED: {reason}"
+                item["rfi_flag"] = f"NOT_CARRIED: {reason}" + (f" | {item['rfi_flag']}" if item.get("rfi_flag") else "")
                 untraced.append({"master_boq_id": r["node_id"], "reason": reason})
         seed_items.append(item)
 
@@ -140,6 +161,10 @@ def export_seed(db_path: Path, out_json: Path) -> dict[str, object]:
         "auto_populated_quoted_or_ps": ready_cnt,
         "awaiting_engineer_rate_cards": needs_eitl_cnt,
         "values_not_carried_untraceable": untraced,
+        # Lines the bill parse flagged (hidden-sheet copy, unit conflict, quantity outlier, duplicate, hidden row...):
+        # exported with an alert and their evidence tags, for the Engineer to confirm before the dry cost is closed.
+        "suspect_lines_count": len(suspect),
+        "suspect_lines": suspect,
     }
 
 

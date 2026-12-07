@@ -42,6 +42,7 @@ from qs_excel_engine import (  # noqa: E402
     FONT_SECTION,
     GRID_BORDER,
     auto_fit_columns,
+    confirmation_table,
     parse_boq_with_schema,
     write_provenance_sheet,
     recalculate_and_verify_xlsx,
@@ -61,8 +62,21 @@ def generate_packages(
     wb_schema = raw_schema.get("excel_schemas", {}).get(boq_xlsx.name, raw_schema)
     plan = json.loads(plan_json.read_text(encoding="utf-8-sig"))
     report = parse_boq_with_schema(boq_xlsx, wb_schema, include_hidden_rows=True)
+    # Every bill finding travels with any question this run raises (findings_so_far), and the bill's pending
+    # confirmations (hidden scope rows first, then document conflicts, units, quantities) as one consolidated table.
+    findings = [{"type": a.get("type"), "detail": a.get("detail"), **({"rows": a["rows"]} if a.get("rows") else {})}
+                for a in report.formula_anomalies]
+    table = confirmation_table(report.pending_confirmations)
+    findings.append({"type": "PENDING_CONFIRMATIONS", "confirmation_table": table})
+
+    def _require(book: Any) -> None:
+        try:
+            book.require_complete()
+        except NeedsEngineer as err:
+            err.findings = findings  # type: ignore[attr-defined]
+            raise
     # Numbers in the bill that rest on an undeclared convention (currency token, decimal mark) stop the run first.
-    report.require_complete()
+    _require(report)
     hidden_actionable = {
         r.master_boq_id: r
         for r in report.rows
@@ -70,7 +84,9 @@ def generate_packages(
     }
     # Hidden client rows are ambiguous (a consultant's internal reserve line OR real contract scope someone hid).
     # There is no default either way: when the bill has hidden priceable rows, whether they are scope is a Fact.
-    fb = FactBook(plan)
+    # One answer serves the chain: the hidden-rows ruling recorded for the bill parse is read here too.
+    ruled_hidden = (wb_schema.get("engineer_rulings") or {}).get("include_hidden_rows")
+    fb = FactBook({**({"include_hidden_rows": ruled_hidden} if ruled_hidden is not None else {}), **plan})
     include_hidden = False
     if hidden_actionable:
         cited = [
@@ -118,13 +134,13 @@ def generate_packages(
                 f"How is package {pkg.get('package_code')!r} procured ({pkg.get('procurement_mode')!r} is not a mode)?",
                 f"كيف تُشترى الحزمة {pkg.get('package_code')!r}؟",
                 [{"value": m} for m in PROCUREMENT_MODES], "DECISIVE"), "is not a procurement mode", None)
-    fb.require_complete()
+    _require(fb)
     attendance: dict[str, str] = {}
     if any(pkg["procurement_mode"] != "SELF_PERFORM" for pkg in packages_cfg):
         # Who provides scaffolding, hoisting, temporary power/water, testing ... is a commercial Fact printed on
         # every RFQ: the Engineer confirms it (or cites the tender clause). There is no default matrix.
         attendance = _attendance_fact(fb, plan)
-    fb.require_complete()
+    _require(fb)
 
     ui_labels: dict[str, str] = plan.get("rfq_labels") or {}
 
@@ -193,7 +209,7 @@ def generate_packages(
             f"{len(unassigned_measured)} بنداً مقاساً غير مُسند لأي حزمة ({', '.join(unassigned_measured[:12])}). "
             "أي حزمة (أو تنفيذ ذاتي) تحملها؟",
             [{"value": p_[0]} for p_ in validated_packages], "DECISIVE"), "lists measured rows in no package", None)
-    fb.require_complete()
+    _require(fb)
 
     # Pass 2: Build all workbooks in an isolated staging directory, verify, then commit atomically to out_dir.
     generated_files: list[dict[str, Any]] = []
@@ -275,8 +291,12 @@ def generate_packages(
         db.upsert_edges(p_edges)
         db.close()
 
+    flagged_lines = {r.master_boq_id: [a for a in r.anomalies] for r in actionable_rows if r.anomalies}
     return {
         "status": "ok",
+        "result_status": "PROVISIONAL" if table["rows"] else "COMPLETE",
+        "pending_confirmations": table,
+        "lines_with_bill_findings": flagged_lines,
         "conservation_check": "100%_MEASURED_ITEMS_ACCOUNTED",
         "include_hidden_rows": include_hidden,
         "excluded_hidden_items_count": len(excluded_hidden_items),
@@ -459,7 +479,7 @@ def main() -> None:
             Path(args.db) if args.db else None,
         )
     except NeedsEngineer as err:
-        emit_needs_engineer(err, language=args.language)
+        emit_needs_engineer(err, language=args.language, findings=getattr(err, "findings", None))
     print(json.dumps(res, ensure_ascii=False, indent=2))
 
 

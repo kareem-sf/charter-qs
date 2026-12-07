@@ -27,7 +27,12 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from qs_eitl import NeedsEngineer  # noqa: E402
-from qs_excel_engine import emit_needs_engineer_with, parse_boq_with_schema, recalculate_and_verify_xlsx  # noqa: E402
+from qs_excel_engine import (  # noqa: E402
+    confirmation_table,
+    emit_needs_engineer_with,
+    parse_boq_with_schema,
+    recalculate_and_verify_xlsx,
+)
 
 
 def main() -> None:
@@ -63,12 +68,15 @@ def main() -> None:
             "formula_anomalies": rep.formula_anomalies,
             "reconciliation_diagnostics": rep.reconciliation_diagnostics,
             "fact_ledger": rep.fact_ledger,
+            # The bill's own contradictions and plausibility findings (hidden scope rows, stated amount vs amount
+            # column, units, quantities, duplicate sums) do not stop the audit: one consolidated confirmation table.
+            "status": "PROVISIONAL" if rep.pending_confirmations else "COMPLETE",
+            "confirmation_table": confirmation_table(rep.pending_confirmations),
         }
         try:
             rep.require_complete()
         except NeedsEngineer as err:
-            # Numbers resting on an undeclared convention, or a bill that contradicts itself (stated amount vs
-            # amount column, unit families): asked first; the audit so far is attached for the agent.
+            # Numbers resting on an undeclared convention: asked first; the audit so far is attached for the agent.
             emit_needs_engineer_with(err, language=args.language, formula_check=out["formula_check"], boq_audit=audit)
         out["boq_audit"] = audit
     print(json.dumps(out, ensure_ascii=False, indent=2))

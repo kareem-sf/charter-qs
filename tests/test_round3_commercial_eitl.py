@@ -194,12 +194,19 @@ def test_closer_asks_markup_first_with_the_bills_percentage_lines(tmp_path: Path
     proc = _run(CLOSER, "--config-json", str(cfg), "--out-settlement", str(tmp_path / "s.xlsx"),
                 "--client-boq", str(boq), "--schema-json", str(sc), "--out-priced-boq", str(tmp_path / "p.xlsx"))
     env = json.loads(proc.stdout)
-    assert proc.returncode == 3 and env["ask_now"]["field"] == "risk_contingency_pct"
-    assert env["ask_now"]["impact"] == "DECISIVE"
-    locs = {(o.get("source") or {}).get("locator") for o in env["ask_now"]["options"]}
-    assert {"Bill!R3", "Bill!R4"} <= locs
+    # Round 4: markup is asked first; the client's own percentage / contingency lines are shown for information
+    # only (never an option for the contractor's figure), and each line's base is a pending confirmation.
+    assert proc.returncode == 3 and env["ask_now"]["field"] == "ohp_markup_pct"
+    assert env["ask_now"]["impact"] == "DECISIVE" and env["ask_now"]["options"] == []
+    info = {(o.get("source") or {}).get("locator") for o in env["ask_now"]["for_information_not_an_option"]}
+    assert {"Bill!R3", "Bill!R4"} <= info
+    risk = next(m["question"] for m in env["missing"] if m["field"] == "risk_contingency_pct")
+    assert risk["options"] == [] and risk["for_information_not_an_option"]
+    table = next(f for f in env["findings_so_far"] if f["type"] == "PENDING_CONFIRMATIONS")["confirmation_table"]
+    assert {r["field"] for r in table["rows"]} >= {"percentage_line_base[BOQ-BILL-R0003]", "percentage_line_base[BOQ-BILL-R0004]"}
     order = [m["field"] for m in env["missing"]]
-    assert order.index("ohp_markup_pct") < order.index("duration_months") < order.index("rate_rounding_mode")
+    assert order.index("ohp_markup_pct") < order.index("risk_contingency_pct") < order.index("duration_months") \
+        < order.index("rate_rounding_mode")
     impacts = {m["field"]: m["question"]["impact"] for m in env["missing"]}
     assert impacts["rate_rounding_mode"] == "PRESENTATION" and impacts["dry_cost_items"] == "DECISIVE"
 
@@ -224,8 +231,26 @@ def test_extractor_refuses_a_repeating_line_key_and_flags_a_quantity_written_on_
     wb["RFQ_BOQ_Pricing"]["B3"] = "02.01"
     wb.save(base)
     layout = tmp_path / "l.json"
-    layout.write_text(json.dumps({"RFQ.xlsx": {"sheet": "RFQ_BOQ_Pricing", "first_data_row": 2,
-                                               "columns": {"item_code": "B", "description": "C", "unit": "D", "quantity": "E"}}}))
-    env = json.loads(_run(EXTRACT, "--baseline-rfq", str(base), "--vendor", f"A={tmp_path / 'A.xlsx'}", "--package-code",
-                          "WP", "--out-json", str(out), "--layout-json", str(layout)).stdout)
-    assert env["ask_now"]["field"] == "rfq_layout[RFQ.xlsx].key" and "02.01" in env["ask_now"]["question_en"]
+    lay = {"sheet": "RFQ_BOQ_Pricing", "first_data_row": 2,
+           "columns": {"item_code": "B", "description": "C", "unit": "D", "quantity": "E", "combined_rate": "H"}}
+    layout.write_text(json.dumps({"RFQ.xlsx": lay, "A.xlsx": lay}))
+    ret = openpyxl.load_workbook(tmp_path / "A.xlsx")
+    ret["RFQ_BOQ_Pricing"]["B3"] = "02.01"  # the bidder's copy of the issued file carries the same repeated code
+    ret.save(tmp_path / "A.xlsx")
+    # Round 4 (non-blocking): a repeated key is completed by the line's own content (description + unit), so the
+    # lines still pair; only lines repeating key AND content are left out, as a pending item - never paired by order.
+    proc = _run(EXTRACT, "--baseline-rfq", str(base), "--vendor", f"A={tmp_path / 'A.xlsx'}", "--package-code",
+                "WP", "--out-json", str(out), "--layout-json", str(layout))
+    res = json.loads(out.read_text())
+    assert proc.returncode == 0 and res["issued_lines_with_ambiguous_key_not_levelled"] == []
+    assert len(res["bidders"][0]["quoted_items"]) == 3
+    wb = openpyxl.load_workbook(base)
+    wb["RFQ_BOQ_Pricing"]["C3"], wb["RFQ_BOQ_Pricing"]["D3"] = "FCU 3.5 TR", "Nr"  # same key and same content as row 2
+    wb.save(base)
+    wb.save(tmp_path / "A.xlsx")
+    proc = _run(EXTRACT, "--baseline-rfq", str(base), "--vendor", f"A={tmp_path / 'A.xlsx'}", "--package-code",
+                "WP", "--out-json", str(out), "--layout-json", str(layout))
+    res = json.loads(out.read_text())
+    assert proc.returncode == 0 and len(res["issued_lines_with_ambiguous_key_not_levelled"]) == 2
+    assert res["result_status"] == "PROVISIONAL"
+    assert res["pending_confirmations"][0]["field"] == "rfq_layout[RFQ.xlsx].key"

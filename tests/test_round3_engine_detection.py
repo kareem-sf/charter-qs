@@ -90,18 +90,34 @@ def test_provisional_sum_stated_amount_conflicts_are_document_conflicts(tmp_path
     ])
     sem = {"provisional_phrases": ["provide an amount", "مبلغ احتياطي"]}
     rep = parse_boq_with_schema(p, {"sheets": [{**SHEET, "row_semantics": sem}]})
-    qs = {q["field"]: q["question"] for q in rep.open_questions}
+    # Non-blocking (round 4): the parse completes and the conflicts are pending confirmations, asked together.
+    assert rep.open_questions == [] and rep.to_dict()["status"] == "PROVISIONAL"
+    # A figure vs the amount column is compared by the engine and asked (DECISIVE). Amounts in WORDS are read by the
+    # Agent (round 4): the engine's own word reading only produces an agent-review item, not an Engineer question.
+    qs = {q["field"]: q for q in rep.pending_confirmations}
     assert set(qs) == {"stated_amount[BOQ-BILL-R0002]", "stated_amount[BOQ-BILL-R0003]", "stated_amount[BOQ-BILL-R0004]"}
-    opts = {(o["value"], o["source"]["locator"]) for o in qs["stated_amount[BOQ-BILL-R0002]"]["options"]}
+    opts = {(o["value"], o["source"]["locator"]) for o in qs["stated_amount[BOQ-BILL-R0002]"]["question"]["options"]}
     assert opts == {("250000", "Bill!F2"), ("520000.00", "Bill!B2 (520 000.00)")}
-    assert {o["value"] for o in qs["stated_amount[BOQ-BILL-R0003]"]["options"]} == {"200000.00", "20000"}  # words vs figures
-    assert {o["value"] for o in qs["stated_amount[BOQ-BILL-R0004]"]["options"]} == {"5000", "50000"}  # Arabic words
-    assert all(q["impact"] == "DECISIVE" for q in qs.values())
+    assert qs["stated_amount[BOQ-BILL-R0002]"]["question"]["impact"] == "DECISIVE"
+    assert qs["stated_amount[BOQ-BILL-R0003]"]["agent_review"] and qs["stated_amount[BOQ-BILL-R0004]"]["agent_review"]
+    assert qs["stated_amount[BOQ-BILL-R0003]"]["evidence"]["engine_reading"] == "20000"
+    table = rep.to_dict()["confirmation_table"]
+    assert [r["field"] for r in table["rows"]] == ["stated_amount[BOQ-BILL-R0002]"]
+    assert {x["field"] for x in table["for_agent_review"]} == {"stated_amount[BOQ-BILL-R0003]", "stated_amount[BOQ-BILL-R0004]"}
+    # The Agent records its reading of the words (quoted): the engine compares it exactly and asks only on a difference.
+    readings = {"BOQ-BILL-R0003": doc("20000", "Bill!B3 'Twenty Thousand Rand'"),
+                "BOQ-BILL-R0004": doc("50000", "Bill!B4 'خمسون ألف ريال'")}
+    rep2 = parse_boq_with_schema(p, {"sheets": [{**SHEET, "row_semantics": sem}], "stated_readings": readings})
+    qs2 = {q["field"]: q for q in rep2.pending_confirmations}
+    assert {o["value"] for o in qs2["stated_amount[BOQ-BILL-R0003]"]["question"]["options"]} == {"20000", "200000.00"}
+    assert {o["value"] for o in qs2["stated_amount[BOQ-BILL-R0004]"]["question"]["options"]} == {"50000", "5000"}
+    assert not qs2["stated_amount[BOQ-BILL-R0003]"].get("agent_review")
+    assert all(q["question"]["impact"] == "DECISIVE" for q in qs2.values())
     # A recorded ruling (sourced) closes the question; the flag stays with the ruling.
     rulings = {"stated_amount[BOQ-BILL-R0002]": eng("520000"), "stated_amount[BOQ-BILL-R0003]": eng("200000"),
                "stated_amount[BOQ-BILL-R0004]": doc("50000", "Addendum 2 item 4")}
     rep = parse_boq_with_schema(p, {"sheets": [{**SHEET, "row_semantics": sem}], "engineer_rulings": rulings})
-    assert rep.open_questions == []
+    assert rep.open_questions == [] and rep.pending_confirmations == []
     assert any(a["type"] == "STATED_VALUE_CONFLICT" and a["ruling"] == "520000" for a in rep.formula_anomalies)
 
 
@@ -118,7 +134,7 @@ def test_unit_family_is_asked_never_converted_and_duplicates_are_flagged(tmp_pat
         [5, "Testing cold water supplies system", "Item", 1, None, None],
     ])
     rep = parse_boq_with_schema(p, {"sheets": [SHEET]})
-    q = rep.open_questions[0]
+    q = rep.pending_confirmations[0]  # a cited conflict (two units) leads the MATERIAL rows
     assert q["field"].startswith("unit_family[") and q["question"]["impact"] == "MATERIAL"
     assert {o["value"] for o in q["question"]["options"]} == {"m2", "m3", "each_unit_as_printed"}
     assert next(r for r in rep.rows if r.row_number == 4).unit == "m3"  # never converted
@@ -190,8 +206,12 @@ def test_recalc_audit_asks_the_bill_conflict_with_the_audit_attached(tmp_path: P
     sc.write_text(json.dumps({"sheets": [{**SHEET, "row_semantics": {"provisional_phrases": ["provisional sum"]}}]}))
     proc = _run(RECALC, "--xlsx", str(p), "--schema-json", str(sc))
     env = json.loads(proc.stdout)
-    assert proc.returncode == 3 and env["ask_now"]["field"] == "stated_amount[BOQ-BILL-R0002]"
-    assert env["boq_audit"]["formula_anomalies"] and "formula_check" in env
+    # Non-blocking: the audit completes; the bill's own contradiction is the first row of the confirmation table.
+    audit = env["boq_audit"]
+    assert proc.returncode == 0 and audit["status"] == "PROVISIONAL"
+    # Words vs the amount column: the Agent reads the words first (agent review), nothing is asked on a reader's guess.
+    assert audit["confirmation_table"]["for_agent_review"][0]["field"] == "stated_amount[BOQ-BILL-R0002]"
+    assert audit["formula_anomalies"] and "formula_check" in env
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -253,14 +273,17 @@ def test_ingest_surfaces_flags_and_cross_document_conflicts(tmp_path: Path) -> N
     assert proc.returncode == 0, proc.stderr
     res = json.loads(proc.stdout)
     flags = {f["flag"] for f in res["eitl_action_flags"]}
-    assert {"DUPLICATE_MEASURED_ITEM", "CONTRACT_FORM_CONFLICT", "WORDS_VS_FIGURES_CONFLICT", "BOQ_DOCUMENTS_DIFFER"} <= flags
+    assert {"DUPLICATE_MEASURED_ITEM", "CONTRACT_FORM_CONFLICT", "WORDS_VS_FIGURES_CANDIDATE", "BOQ_DOCUMENTS_DIFFER"} <= flags
     fields = [q["field"] for q in res["eitl_questions"]]
     assert "conditions_of_contract" in fields and "governing_boq[BOQ_PDF_TWIN.xlsx|BOQ_REV00.xlsx]" in fields
-    assert any(f.startswith("stated_amount_text[Form_of_Tender.docx:Paragraph 3") for f in fields)
+    # The words of the bid form are the Agent's to read: an agent-review item, never the Engineer's ask_now.
+    review = {x["field"] for x in res["confirmation_table"]["for_agent_review"]}
+    assert any(f.startswith("stated_amount_text[Form_of_Tender.docx:Paragraph 3") for f in review)
     assert res["needs_engineer"]["ask_now"]["impact"] == "DECISIVE"
     diff = next(f for f in res["eitl_action_flags"] if f["flag"] == "BOQ_DOCUMENTS_DIFFER")["instances"][0]["differences"]
     assert diff == [{"item_code": "1", "description": "Excavation", "field": "quantity", "BOQ_PDF_TWIN.xlsx": "12",
-                     "BOQ_REV00.xlsx": "10", "locator_a": "Bill!D3", "locator_b": "Bill!D3"}]
+                     "BOQ_REV00.xlsx": "10", "paired_by": "item code + description",
+                     "locator_a": "Bill!D3", "locator_b": "Bill!D3"}]
 
 
 def test_contract_form_mentions_and_supersession_turn_conflicts_into_revisions() -> None:

@@ -43,6 +43,7 @@ from openpyxl.utils import get_column_letter  # noqa: E402
 from qs_eitl import _ask_order  # noqa: E402
 from qs_excel_engine import (  # noqa: E402
     compare_boq_documents,
+    confirmation_table,
     contract_form_conflicts,
     fact_probe_conflicts,
     find_contract_form_mentions,
@@ -310,6 +311,8 @@ def ingest_path(
             reconciliation_reports[fpath.name] = report.reconciliation_diagnostics
             manual_action_flags.extend(_anomaly_flags(fpath.name, report.formula_anomalies))
             eitl_questions.extend(report.open_questions)
+            # Non-blocking bill findings (hidden scope rows, leaks, units, quantities ...) join the same ordered list.
+            eitl_questions.extend(report.pending_confirmations)
             bound = {str(sp.get("sheet_name")) for sp in wb_schema.get("sheets") or []
                      if str(sp.get("sheet_role", "")).upper() == "BOQ_BILL"}
             wb_texts = _workbook_texts(fpath)
@@ -317,7 +320,7 @@ def ingest_path(
             for f_n, loc, txt in wb_texts:
                 if loc.split("!")[0] in bound:
                     continue
-                wa, wq = text_words_figures_conflicts(f_n, loc, txt, rulings)
+                wa, wq = text_words_figures_conflicts(f_n, loc, txt, rulings, readings=contract.get("stated_readings") or {})
                 manual_action_flags.extend(_anomaly_flags(f_n, wa))
                 eitl_questions.extend(wq)
             boq_docs.append((fpath.name, report.rows, _excel_cells(wb_schema)))
@@ -605,7 +608,8 @@ def ingest_path(
                 if p_pg.mode != "VECTOR_TEXT" or not p_pg.extracted_text:
                     continue
                 doc_texts.append((fpath.name, f"Page {p_pg.page_number}", p_pg.extracted_text))
-                wa, wq = text_words_figures_conflicts(fpath.name, f"Page {p_pg.page_number}", p_pg.extracted_text, rulings)
+                wa, wq = text_words_figures_conflicts(fpath.name, f"Page {p_pg.page_number}", p_pg.extracted_text, rulings,
+                                              readings=contract.get("stated_readings") or {})
                 manual_action_flags.extend(_anomaly_flags(fpath.name, wa))
                 eitl_questions.extend(wq)
             p_nodes: list[GraphNode] = []
@@ -851,6 +855,7 @@ def ingest_path(
                              if a.split(":")[0] not in ("UNVERIFIED_PDF_QTY", "UNREADABLE_PDF_QTY", "MULTILINE_CELL_UNVERIFIED")]
                 manual_action_flags.extend(_anomaly_flags(fpath.name, row_anoms))
                 eitl_questions.extend(pdf_rows.open_questions)
+                eitl_questions.extend(getattr(pdf_rows, "pending_confirmations", []))
                 boq_docs.append((fpath.name, list(pdf_rows), {z: {"pdf": True} for z in {r.sheet_name for r in pdf_rows}}))
                 pdf_boq_nodes: list[GraphNode] = []
                 seen_p_secs: set[str] = set()
@@ -1119,7 +1124,7 @@ def ingest_path(
                         d_texts.append((fpath.name, f"Table {t_i} row {r_i}", cells_txt))
             doc_texts.extend(d_texts)
             for f_n, loc, txt in d_texts:
-                wa, wq = text_words_figures_conflicts(f_n, loc, txt, rulings)
+                wa, wq = text_words_figures_conflicts(f_n, loc, txt, rulings, readings=contract.get("stated_readings") or {})
                 manual_action_flags.extend(_anomaly_flags(f_n, wa))
                 eitl_questions.extend(wq)
             cid = f"CLAUSE:{fpath.stem}"
@@ -1171,22 +1176,17 @@ def ingest_path(
             fa, ra, ca = boq_docs[i_a]
             fb_name, rb, cb = boq_docs[i_b]
             rel = "supersedes" if supersedes_map.get(fa) == fb_name or supersedes_map.get(fb_name) == fa else "same_tender"
-            ba, bq = compare_boq_documents(fa, ra, ca, fb_name, rb, cb, relation=rel, rulings=rulings)
+            ba, bq = compare_boq_documents(fa, ra, ca, fb_name, rb, cb, relation=rel, rulings=rulings,
+                                           confirmed_pairs=(contract.get("confirmed_boq_pairs") or {}).get(f"{fa}|{fb_name}"))
             manual_action_flags.extend(_anomaly_flags(f"{fa} | {fb_name}", ba))
             eitl_questions.extend(bq)
     seen_q: set[str] = set()
-    conflict_rank = {id(q): i for i, q in enumerate(_ask_order(eitl_questions))}
-    first_non_conflict = _ask_order(eitl_questions)
-    is_conflict = {id(q) for q in first_non_conflict
-                   if len({str(o.get("value")) for o in (q["question"].get("options") or [])
-                           if isinstance(o, dict) and (o.get("source") or {}).get("type") == "document"}) >= 2}
-    impact_rank = {"DECISIVE": 0, "MATERIAL": 1, "PRESENTATION": 2}
-    # Document conflicts first (qs_eitl rule); within each group the decisive questions before material ones.
-    eitl_questions = sorted(eitl_questions, key=lambda q: (0 if id(q) in is_conflict else 1,
-                                                          impact_rank.get(q["question"].get("impact"), 1),
-                                                          conflict_rank[id(q)]))
-    eitl_questions = [q for q in eitl_questions if not (q["field"] in seen_q or seen_q.add(q["field"]))]
+    # The shared order (qs_eitl): impact first (DECISIVE, MATERIAL, PRESENTATION), document conflicts first within an
+    # impact. A DECISIVE scope question (hidden priced rows) is therefore asked before a MATERIAL unit conflict.
+    eitl_questions = [q for q in _ask_order(eitl_questions) if not (q["field"] in seen_q or seen_q.add(q["field"]))]
 
+    # Agent-review items (a reading of words, a candidate pairing) are the Agent's own work, never the ask_now.
+    eng_q = [q for q in eitl_questions if not q.get("agent_review")]
     linker_report = _apply_cross_document_intelligence(db, cross_ref_rules, explicit_edges_cfg,
                                                        contract.get("candidate_linker"))
     stats = db.summary_stats()
@@ -1203,9 +1203,10 @@ def ingest_path(
         "reconciliation_reports": reconciliation_reports,
         "eitl_action_flags": manual_action_flags,
         "eitl_questions": eitl_questions,
+        # Everything above as ONE consolidated confirmation (PRESENTATION rows held back until the rest is settled).
+        "confirmation_table": confirmation_table(eitl_questions),
         # The one question to ask first (document conflicts, then decisive facts); the graph is built either way.
-        "needs_engineer": {"ask_now": eitl_questions[0]["question"], "missing_count": len(eitl_questions)}
-        if eitl_questions else None,
+        "needs_engineer": {"ask_now": eng_q[0]["question"], "missing_count": len(eng_q)} if eng_q else None,
         "excluded_paths": excluded_paths,
         "candidate_linker": linker_report,
         "graph_summary": stats,

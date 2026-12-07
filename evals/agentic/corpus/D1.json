@@ -1,0 +1,357 @@
+[
+ {
+  "case_id": "D1-01-leak-abbreviated-copies",
+  "role": "Main Contractor",
+  "skills": [
+   "boq-packager",
+   "tender-graph"
+  ],
+  "tier": "T5",
+  "retrieved": "2026-12-06",
+  "documents": [
+   {
+    "file": "Phase-2-BOQ-MKLM-Mabeskraal-Bulk-Water-Pipeline-007-MKLM-2024-2025.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/Phase-2-BOQ-MKLM-Mabeskraal-Bulk-Water-Pipeline-007-MKLM-2024-2025.xlsx",
+    "sha256": "06cc92774d65431ec23dd75386cdb79fcf27fd0a5ce18f65e798cb069edb8503"
+   },
+   {
+    "file": "BOQ-004-MKLM-26-27-Kraalhoek-internal-roads-Phase-2-4km-Unpriced-rev.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/BOQ-004-MKLM-26-27-Kraalhoek-internal-roads-Phase-2-4km-Unpriced-rev.xlsx",
+    "sha256": "b6163f44f403806fc8c521fbb1e10250978b9f3901a1b3872dd9705e49d741a6"
+   },
+   {
+    "file": "David-Katnagel-Tender-BOQ-Bid-008-MKLM-2024-2025.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/David-Katnagel-Tender-BOQ-Bid-008-MKLM-2024-2025.xlsx",
+    "sha256": "a75dac7a528ddb1d8663cdc5e53c7dfa274f39b4cab1f767a330f4551ba5716d"
+   },
+   {
+    "file": "Electronic-BOQ-PM968_Tweelagte-BoQ-Bid-009_MKLM_2024_2025.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/Electronic-BOQ-PM968_Tweelagte-BoQ-Bid-009_MKLM_2024_2025.xlsx",
+    "sha256": "c40306cbfb4b85ce295d9041a36b6b99d16febd8fd2fdc9cbd3bbcbe5f0dd996"
+   }
+  ],
+  "local_path": "/home/user/qs-corpus/D1/",
+  "licence_note": "Public South African municipal tender document (Moses Kotane Local Municipality electronic BOQs page); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "oracle": "injection list written by an independent script (25 copies per bill: truncated, abbreviated, re-wrapped, exact, abbreviated with another quantity; 10 decoys)",
+   "files": "cases/leak/*_truth.json"
+  },
+  "result": {
+   "verdict": "PASS",
+   "development_docs": {
+    "Mabeskraal": "24/25 + 1 false decoy before two rule fixes, then 25/25, 0/10",
+    "Kraalhoek2": "25/25, 0/10"
+   },
+   "validation_docs_unseen": {
+    "Katnagel": "25/25, 0/10 decoys",
+    "Tweelagte": "25/25, 0/10 decoys"
+   },
+   "round3_engine_on_same": "exact / startswith rules only (abbreviated and re-wrapped copies not matched)"
+  }
+ },
+ {
+  "case_id": "D1-02-units-and-outliers",
+  "role": "Main Contractor",
+  "skills": [
+   "boq-packager",
+   "tender-graph"
+  ],
+  "tier": "T5",
+  "retrieved": "2026-12-06",
+  "documents": [
+   {
+    "file": "UPGRADING-OF-STORMWATER-GOEDEHOOP-unpriced-BOQ-01.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/UPGRADING-OF-STORMWATER-GOEDEHOOP-unpriced-BOQ-01.xlsx",
+    "sha256": "1028ee5a081e149b9d21b73226ca2dcdc3331f4ea14cde1f952b8e7f7b94e5f2"
+   },
+   {
+    "file": "010MKLM20252026-Unprized-BOQ-UPGRADING-OF-4.23KM-STORMWATER-IN-LOSMYTJERRIE.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/010MKLM20252026-Unprized-BOQ-UPGRADING-OF-4.23KM-STORMWATER-IN-LOSMYTJERRIE.xlsx",
+    "sha256": "baa47e614cd14db604a702b8a6f4f9d5af1a4d5ed6c5c25b577b95b39d941628"
+   }
+  ],
+  "local_path": "/home/user/qs-corpus/D1/",
+  "licence_note": "Public South African municipal tender document (Moses Kotane Local Municipality electronic BOQs page); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "oracle": "injection list (cases/plaus/truth.json): 5 unit changes (3 sibling, 2 family), 4 quantity x10 / /10 (2 family, 2 related items declared by the Agent)",
+   "thresholds": "quantity_outlier_ratio 10, sibling_word_differences 2 as simulated Engineer facts"
+  },
+  "result": {
+   "verdict": "PARTIAL",
+   "detected": "8/9",
+   "miss": "Goedehoop EARTHWORKS!E24: descriptions differ by 5 words > the stated 2",
+   "false_flags_on_originals": 0
+  }
+ },
+ {
+  "case_id": "D1-03-hidden-scope-first",
+  "role": "Main Contractor",
+  "skills": [
+   "boq-packager",
+   "tender-graph"
+  ],
+  "tier": "T2",
+  "retrieved": "2026-12-06",
+  "documents": [
+   {
+    "file": "TLOKWENG-PHASE-1-BOQ-UNPRICED.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/TLOKWENG-PHASE-1-BOQ-UNPRICED.xlsx",
+    "sha256": "2cde9874a01bdcdf52c10bc6c9baadea44abb5cf07219dc249e1ffca4b512702"
+   },
+   {
+    "file": "TLOKWENG-ROAD-PHASE-2-BOQ-.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/TLOKWENG-ROAD-PHASE-2-BOQ-.xlsx",
+    "sha256": "b0d87618ce8bdc40017d002a70b4541435d3c6597eb36cf02e1252b1561af52f"
+   },
+   {
+    "file": "Phase-2-BOQ-MKLM-Mabeskraal-Bulk-Water-Pipeline-007-MKLM-2024-2025.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/Phase-2-BOQ-MKLM-Mabeskraal-Bulk-Water-Pipeline-007-MKLM-2024-2025.xlsx",
+    "sha256": "06cc92774d65431ec23dd75386cdb79fcf27fd0a5ce18f65e798cb069edb8503"
+   },
+   {
+    "file": "BOQ-004-MKLM-26-27-Kraalhoek-internal-roads-Phase-2-4km-Unpriced-rev.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/BOQ-004-MKLM-26-27-Kraalhoek-internal-roads-Phase-2-4km-Unpriced-rev.xlsx",
+    "sha256": "b6163f44f403806fc8c521fbb1e10250978b9f3901a1b3872dd9705e49d741a6"
+   }
+  ],
+  "local_path": "/home/user/qs-corpus/D1/",
+  "licence_note": "Public South African municipal tender document (Moses Kotane Local Municipality electronic BOQs page); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "oracle": "rows read by eye: Tlokweng Phase 1 and Phase 2 sheet 1300 rows 30, 34, 36 hidden with quantities; injected hidden rows and a duplicate provisional sum in Mabeskraal / Kraalhoek2 (cases/scope/truth.json); hidden columns E:AL hold rates of 34 earlier tenders (headers T972..T1181)"
+  },
+  "result": {
+   "verdict": "PASS",
+   "ask_order": "include_hidden_rows (DECISIVE) is row 1 of the confirmation table on all four bills, before unit questions",
+   "duplicate_ps": "asked on both injected bills",
+   "hidden_columns": "one question per file (1710 / 1712 numbers on Tlokweng 1 / 2)"
+  }
+ },
+ {
+  "case_id": "D1-04-bill-pairing",
+  "role": "Main Contractor",
+  "skills": [
+   "tender-graph"
+  ],
+  "tier": "T3",
+  "retrieved": "2026-12-06",
+  "documents": [
+   {
+    "file": "Rehabilitation-of-Mogwase-Unit-5-Internal-Roads-Electronic-BOQ.xls",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/Rehabilitation-of-Mogwase-Unit-5-Internal-Roads-Electronic-BOQ.xls",
+    "sha256": "363d6de9e15f8f31d1927505786c9f6425f4e2eb93a0aba81014b24fc21b0a05"
+   },
+   {
+    "file": "Rehabilitation-of-Mogwase-Unit-5-Internal-Roads-Electronic-BOQ-1.xls",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/Rehabilitation-of-Mogwase-Unit-5-Internal-Roads-Electronic-BOQ-1.xls",
+    "sha256": "60115ad927d13cd443ca4d08f3a7207bb9540ff840efc59ee0cba1613e48a39f"
+   },
+   {
+    "file": "BOQ-004-MKLM-26-27-Kraalhoek-internal-roads-Phase-2-4km-Unpriced-rev.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/BOQ-004-MKLM-26-27-Kraalhoek-internal-roads-Phase-2-4km-Unpriced-rev.xlsx",
+    "sha256": "b6163f44f403806fc8c521fbb1e10250978b9f3901a1b3872dd9705e49d741a6"
+   },
+   {
+    "file": "Phase-2-BOQ-MKLM-Mabeskraal-Bulk-Water-Pipeline-007-MKLM-2024-2025.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/Phase-2-BOQ-MKLM-Mabeskraal-Bulk-Water-Pipeline-007-MKLM-2024-2025.xlsx",
+    "sha256": "06cc92774d65431ec23dd75386cdb79fcf27fd0a5ce18f65e798cb069edb8503"
+   },
+   {
+    "file": "David-Katnagel-Tender-BOQ-Bid-008-MKLM-2024-2025.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/David-Katnagel-Tender-BOQ-Bid-008-MKLM-2024-2025.xlsx",
+    "sha256": "a75dac7a528ddb1d8663cdc5e53c7dfa274f39b4cab1f767a330f4551ba5716d"
+   },
+   {
+    "file": "David-Katnagel-Tender-Readvert-BOQ.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/David-Katnagel-Tender-Readvert-BOQ.xlsx",
+    "sha256": "f3f31ff4fe6e0680c6ee79a1f8b16dab177bff786e1107ef4b3c70540c6953bc"
+   }
+  ],
+  "local_path": "/home/user/qs-corpus/D1/",
+  "licence_note": "Public South African municipal tender document (Moses Kotane Local Municipality electronic BOQs page); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "oracle": "independent openpyxl diff (oracle_diff.py) and identical content of the two Unit-5 versions; PDFs rendered from the real workbooks by LibreOffice"
+  },
+  "result": {
+   "verdict": "PASS",
+   "mogwase_u5_versions": "145/145 paired (round-3 engine: 139, 6 identical lines unpaired)",
+   "kraalhoek2_excel_vs_pdf": "179/184 paired + 4 proposals, 0 numeric differences, 41 zero-vs-dash listed (round 3: 146 paired, 38 unpaired each side)",
+   "mabeskraal_excel_vs_pdf": "290/302 paired (round 3: 224), 0 numeric differences",
+   "katnagel_readvert": "242/242, 0 differences (oracle: 0)"
+  }
+ },
+ {
+  "case_id": "D1-05-multi-sheet-quotes",
+  "role": "Main Contractor",
+  "skills": [
+   "bid-leveler"
+  ],
+  "tier": "T2",
+  "retrieved": "2026-12-06",
+  "documents": [
+   {
+    "file": "UPGRADING-OF-STORMWATER-GOEDEHOOP-unpriced-BOQ-01.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/UPGRADING-OF-STORMWATER-GOEDEHOOP-unpriced-BOQ-01.xlsx",
+    "sha256": "1028ee5a081e149b9d21b73226ca2dcdc3331f4ea14cde1f952b8e7f7b94e5f2"
+   },
+   {
+    "file": "Mogwase-Bulk-Water-Asbestos-Replacement-Phase-2-BoQ-Tender-Rev01-12-03-2026.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/Mogwase-Bulk-Water-Asbestos-Replacement-Phase-2-BoQ-Tender-Rev01-12-03-2026.xlsx",
+    "sha256": "884d585b381b0736c634555ff92bb5c9898c6e3911545d4549b52030b947dbb0"
+   }
+  ],
+  "local_path": "/home/user/qs-corpus/D1/",
+  "licence_note": "Public South African municipal tender document (Moses Kotane Local Municipality electronic BOQs page); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "oracle": "simulated bidder prices every measured line of 3 bill sheets (counted independently: 62 and 114) and injects changes (cases/rfq/truth.json); returns recalculated by LibreOffice"
+  },
+  "result": {
+   "verdict": "PASS",
+   "sheets_read_in_one_run": "3/3 and 3/3",
+   "priced_lines": "62/62 and 114/114",
+   "injected_changes": "1/1 effective (one injection hit a 0 quantity) and 2/2",
+   "also": "8 quantity cells that are formulas on the rate cell changed when the bidder priced (true changes), keyless and unread sheets flagged"
+  }
+ },
+ {
+  "case_id": "D1-06-seed-and-rfi-scaling",
+  "role": "Main Contractor",
+  "skills": [
+   "dry-cost-builder",
+   "tender-rfi-hunter",
+   "tender-graph"
+  ],
+  "tier": "T2",
+  "retrieved": "2026-12-06",
+  "documents": [
+   {
+    "file": "UPGRADING-OF-STORMWATER-GOEDEHOOP-unpriced-BOQ-01.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/UPGRADING-OF-STORMWATER-GOEDEHOOP-unpriced-BOQ-01.xlsx",
+    "sha256": "1028ee5a081e149b9d21b73226ca2dcdc3331f4ea14cde1f952b8e7f7b94e5f2"
+   },
+   {
+    "file": "BOQ-004-MKLM-26-27-Kraalhoek-internal-roads-Phase-2-4km-Unpriced-rev.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/BOQ-004-MKLM-26-27-Kraalhoek-internal-roads-Phase-2-4km-Unpriced-rev.xlsx",
+    "sha256": "b6163f44f403806fc8c521fbb1e10250978b9f3901a1b3872dd9705e49d741a6"
+   }
+  ],
+  "local_path": "/home/user/qs-corpus/D1/",
+  "licence_note": "Public South African municipal tender document (Moses Kotane Local Municipality electronic BOQs page); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "oracle": "bills-only folders; suspect lines = injected cases above"
+  },
+  "result": {
+   "verdict": "PASS",
+   "rfi_candidates": "82 -> 6 and 309 -> 8 (round-3 hunter vs now, same graphs; every line still cited in the groups)",
+   "seed_suspect_lines": "8 and 35 exported with evidence tags (leak, unit, outlier)"
+  }
+ },
+ {
+  "case_id": "D1-07-closer-markup-first",
+  "role": "Main Contractor",
+  "skills": [
+   "commercial-closer"
+  ],
+  "tier": "T2",
+  "retrieved": "2026-12-06",
+  "documents": [
+   {
+    "file": "BOQ-004-MKLM-26-27-Kraalhoek-internal-roads-Phase-2-4km-Unpriced-rev.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/BOQ-004-MKLM-26-27-Kraalhoek-internal-roads-Phase-2-4km-Unpriced-rev.xlsx",
+    "sha256": "b6163f44f403806fc8c521fbb1e10250978b9f3901a1b3872dd9705e49d741a6"
+   },
+   {
+    "file": "Phase-2-BOQ-MKLM-Mabeskraal-Bulk-Water-Pipeline-007-MKLM-2024-2025.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/Phase-2-BOQ-MKLM-Mabeskraal-Bulk-Water-Pipeline-007-MKLM-2024-2025.xlsx",
+    "sha256": "06cc92774d65431ec23dd75386cdb79fcf27fd0a5ce18f65e798cb069edb8503"
+   },
+   {
+    "file": "TLOKWENG-PHASE-1-BOQ-UNPRICED.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/TLOKWENG-PHASE-1-BOQ-UNPRICED.xlsx",
+    "sha256": "2cde9874a01bdcdf52c10bc6c9baadea44abb5cf07219dc249e1ffca4b512702"
+   }
+  ],
+  "local_path": "/home/user/qs-corpus/D1/",
+  "licence_note": "Public South African municipal tender document (Moses Kotane Local Municipality electronic BOQs page); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "oracle": "bill rows read by eye (handling-cost / profit % lines, summary row 'Add 10% for contingencies on subtotal A')"
+  },
+  "result": {
+   "verdict": "PASS",
+   "ask_now": "ohp_markup_pct with no options on all three",
+   "client_lines_for_information": "9 / 19 / 7",
+   "percentage_line_base": "pending row per line"
+  }
+ },
+ {
+  "case_id": "D1-08-pdf-masks",
+  "role": "Main Contractor",
+  "skills": [
+   "pdf",
+   "tender-graph"
+  ],
+  "tier": "T5",
+  "retrieved": "2026-12-06",
+  "documents": [
+   {
+    "file": "1.-Addendum-No.1-04.09.2025.pdf",
+    "url": "https://kerra.go.ke/wp-content/uploads/2025/09/1.-Addendum-No.1-04.09.2025.pdf",
+    "sha256": "14c9fe518bde043f82bafa13c06e7b27597bee33c03ce3e3d6575fa1a44cdf36",
+    "licence": "Public Kenyan road-agency tender addendum; not redistributed."
+   },
+   {
+    "file": "B.-Bill-of-quantities.pdf",
+    "url": "https://www.bob.bt/wp-content/uploads/2017/11/B.-Bill-of-quantities.pdf",
+    "sha256": "7be6949898271b53355b20c2268182e09840b5d3b7b036e0cd16524bfd24cd75",
+    "licence": "Public Bhutanese bank tender BOQ; not redistributed."
+   }
+  ],
+  "local_path": "/home/user/qs-corpus/D1/",
+  "licence_note": "Public South African municipal tender document (Moses Kotane Local Municipality electronic BOQs page); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "oracle": "injection list (cases/pdfmask/*_truth.json): white text, text over text, curved mask, image mask, box + new figure"
+  },
+  "result": {
+   "verdict": "PASS",
+   "detected": "10/10",
+   "false_findings_on_originals": "0 on 5 unseen PDFs; earlier-corpus scan 47 PDFs: invisible text only on one file (real white dashes)"
+  }
+ },
+ {
+  "case_id": "D1-09-rate-stated-in-description",
+  "role": "Main Contractor",
+  "skills": [
+   "boq-packager",
+   "tender-graph"
+  ],
+  "tier": "T2",
+  "retrieved": "2026-12-06",
+  "documents": [
+   {
+    "file": "TLOKWENG-PHASE-1-BOQ-UNPRICED.xlsx",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/TLOKWENG-PHASE-1-BOQ-UNPRICED.xlsx",
+    "sha256": "2cde9874a01bdcdf52c10bc6c9baadea44abb5cf07219dc249e1ffca4b512702"
+   },
+   {
+    "file": "Rehabilitation-of-Mogwase-Unit-5-Internal-Roads-Electronic-BOQ.xls",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/Rehabilitation-of-Mogwase-Unit-5-Internal-Roads-Electronic-BOQ.xls",
+    "sha256": "363d6de9e15f8f31d1927505786c9f6425f4e2eb93a0aba81014b24fc21b0a05"
+   },
+   {
+    "file": "Rehabilitation-of-Mogwase-Unit-8-Internal-Roads-Phase-1-Electronic-BOQ-4.3km.xls",
+    "url": "https://www.moseskotane.gov.za/wp-content/uploads/Rehabilitation-of-Mogwase-Unit-8-Internal-Roads-Phase-1-Electronic-BOQ-4.3km.xls",
+    "sha256": "e606bc83cef740a2a661c923a6f64ec11150dd2a5ba49737c83cdbf8f99db5b1"
+   }
+  ],
+  "local_path": "/home/user/qs-corpus/D1/",
+  "licence_note": "Public South African municipal tender document (Moses Kotane Local Municipality electronic BOQs page); stored outside the repository; not redistributed.",
+  "ground_truth": {
+   "oracle": "rows read by eye: 'Provisional Sum ... (R7500 per month)' = monthly rate x months"
+  },
+  "result": {
+   "verdict": "PASS",
+   "round3": "3 false DECISIVE stated-amount conflicts on Mogwase U5/U8 (+2 on Tlokweng)",
+   "now": "0; reported as RATE_STATED_IN_DESCRIPTION evidence"
+  },
+  "note": "developed on Tlokweng 1; Mogwase Unit-5 / Unit-8 are the unseen validation documents"
+ }
+]
