@@ -320,7 +320,7 @@ def ingest_path(
             for f_n, loc, txt in wb_texts:
                 if loc.split("!")[0] in bound:
                     continue
-                wa, wq = text_words_figures_conflicts(f_n, loc, txt, rulings)
+                wa, wq = text_words_figures_conflicts(f_n, loc, txt, rulings, readings=contract.get("stated_readings") or {})
                 manual_action_flags.extend(_anomaly_flags(f_n, wa))
                 eitl_questions.extend(wq)
             boq_docs.append((fpath.name, report.rows, _excel_cells(wb_schema)))
@@ -608,7 +608,8 @@ def ingest_path(
                 if p_pg.mode != "VECTOR_TEXT" or not p_pg.extracted_text:
                     continue
                 doc_texts.append((fpath.name, f"Page {p_pg.page_number}", p_pg.extracted_text))
-                wa, wq = text_words_figures_conflicts(fpath.name, f"Page {p_pg.page_number}", p_pg.extracted_text, rulings)
+                wa, wq = text_words_figures_conflicts(fpath.name, f"Page {p_pg.page_number}", p_pg.extracted_text, rulings,
+                                              readings=contract.get("stated_readings") or {})
                 manual_action_flags.extend(_anomaly_flags(fpath.name, wa))
                 eitl_questions.extend(wq)
             p_nodes: list[GraphNode] = []
@@ -1123,7 +1124,7 @@ def ingest_path(
                         d_texts.append((fpath.name, f"Table {t_i} row {r_i}", cells_txt))
             doc_texts.extend(d_texts)
             for f_n, loc, txt in d_texts:
-                wa, wq = text_words_figures_conflicts(f_n, loc, txt, rulings)
+                wa, wq = text_words_figures_conflicts(f_n, loc, txt, rulings, readings=contract.get("stated_readings") or {})
                 manual_action_flags.extend(_anomaly_flags(f_n, wa))
                 eitl_questions.extend(wq)
             cid = f"CLAUSE:{fpath.stem}"
@@ -1169,7 +1170,8 @@ def ingest_path(
             fa, ra, ca = boq_docs[i_a]
             fb_name, rb, cb = boq_docs[i_b]
             rel = "supersedes" if supersedes_map.get(fa) == fb_name or supersedes_map.get(fb_name) == fa else "same_tender"
-            ba, bq = compare_boq_documents(fa, ra, ca, fb_name, rb, cb, relation=rel, rulings=rulings)
+            ba, bq = compare_boq_documents(fa, ra, ca, fb_name, rb, cb, relation=rel, rulings=rulings,
+                                           confirmed_pairs=(contract.get("confirmed_boq_pairs") or {}).get(f"{fa}|{fb_name}"))
             manual_action_flags.extend(_anomaly_flags(f"{fa} | {fb_name}", ba))
             eitl_questions.extend(bq)
     seen_q: set[str] = set()
@@ -1177,6 +1179,8 @@ def ingest_path(
     # impact. A DECISIVE scope question (hidden priced rows) is therefore asked before a MATERIAL unit conflict.
     eitl_questions = [q for q in _ask_order(eitl_questions) if not (q["field"] in seen_q or seen_q.add(q["field"]))]
 
+    # Agent-review items (a reading of words, a candidate pairing) are the Agent's own work, never the ask_now.
+    eng_q = [q for q in eitl_questions if not q.get("agent_review")]
     linker_report = _apply_cross_document_intelligence(db, cross_ref_rules, explicit_edges_cfg,
                                                        contract.get("candidate_linker"))
     stats = db.summary_stats()
@@ -1196,8 +1200,7 @@ def ingest_path(
         # Everything above as ONE consolidated confirmation (PRESENTATION rows held back until the rest is settled).
         "confirmation_table": confirmation_table(eitl_questions),
         # The one question to ask first (document conflicts, then decisive facts); the graph is built either way.
-        "needs_engineer": {"ask_now": eitl_questions[0]["question"], "missing_count": len(eitl_questions)}
-        if eitl_questions else None,
+        "needs_engineer": {"ask_now": eng_q[0]["question"], "missing_count": len(eng_q)} if eng_q else None,
         "excluded_paths": excluded_paths,
         "candidate_linker": linker_report,
         "graph_summary": stats,

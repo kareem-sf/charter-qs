@@ -402,6 +402,8 @@ _AR_CURRENCY_WORDS = {_ar_norm(w) for w in ("ريال", "ريالا", "ريال�
                                              "دراهم", "جنيه", "جنيها", "جنيهات", "ليره", "ليرة", "ليرات", "دولار",
                                              "دولارا", "دولارات", "يورو", "روبيه")}
 _WORD_TOKEN_RE = re.compile(r"[A-Za-z]+|[؀-ۿ]+")
+_FIGURE_SCALE_RE = re.compile(r"\s*(million|millions|billion|billions|thousand|lakhs?|lacs?|crores?|مليون|مليار|ألف|الف)\b",
+                              re.I)
 _FIGURE_RE = re.compile(r"(?<![\d.,])\(?\s*(\d{1,3}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?|\d{1,3}(?:[ ,.\u00A0\u202F]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*\)?(?![\w])")
 
 
@@ -431,8 +433,10 @@ def _words_spans(text: str) -> list[dict[str, Any]]:
                 run.append((raw, s, e, "filler", 0, "en"))
             else:
                 n = _ar_norm(raw)
-                base = n[1:] if n.startswith("و") and len(n) > 2 and (n[1:] in _AR_UNITS or n[1:] in _AR_SCALE) else n
-                if base in _AR_UNITS:
+                base = n[1:] if n.startswith("و") and len(n) > 2 and (n[1:] in _AR_UNITS or n[1:] in _AR_SCALE or n[1:] == "نصف") else n
+                if base in ("نصف",) and run and run[-1][3] == "scale":
+                    run.append((raw, s, e, "half", run[-1][4] // 2, "ar"))  # "مليون ونصف" = one and a half million
+                elif base in _AR_UNITS:
                     run.append((raw, s, e, "unit", _AR_UNITS[base], "ar"))
                 elif base in _AR_SCALE:
                     run.append((raw, s, e, "scale", _AR_SCALE[base], "ar:self" if base in _AR_SELF_COUNTED else "ar"))
@@ -451,7 +455,9 @@ def _words_spans(text: str) -> list[dict[str, Any]]:
             total = 0
             current = 0
             for raw, _s, _e, kind, val, lang in run:
-                if kind == "unit":
+                if kind == "half":
+                    total += val
+                elif kind == "unit":
                     current += val
                 elif kind == "scale":
                     if val == 100:
@@ -525,6 +531,11 @@ def extract_stated_values(text: str, currency_tokens: Any = None, decimal_comma_
         readings = _figure_readings(re.sub(r"[\u00A0\u202F]", " ", raw), decimal_comma_mode)
         if not readings:
             continue
+        sc = _FIGURE_SCALE_RE.match(clean, e)
+        if sc:  # "1.5 million", "2 lakh", "3 مليون": the figure counts the scale it is written with
+            mult = _EN_SCALE.get(sc.group(1).lower()) or _AR_SCALE.get(_ar_norm(sc.group(1))) or 1
+            readings = [rd * mult for rd in readings]
+            raw, e = clean[s:sc.end()].strip(), sc.end()
         out.append({"kind": "FIGURES", "value": readings[0] if len(readings) == 1 else None, "readings": readings,
                     "text": raw, "start": s, "end": e, "paired_with_words": paired})
     out.sort(key=lambda d: d["start"])
@@ -2275,7 +2286,8 @@ def parse_boq_with_schema(
     pending.extend(hidden_sheet_questions(source_path.name, hc + ub, rulings_all))
     c_anoms, c_questions = document_consistency_checks(
         source_path.name, parsed_rows, sheet_cells, rulings_all,
-        plausibility=schema.get("plausibility_rules"), ledger=fact_ledger,
+        plausibility={**(schema.get("plausibility_rules") or {}), "stated_readings": schema.get("stated_readings") or {}},
+        ledger=fact_ledger,
     )
     anomalies.extend(c_anoms)
     pending.extend(c_questions)
@@ -2379,8 +2391,8 @@ def _word_abbreviates(short: str, full: str) -> bool:
     """`short` is `full`, or (for a word, not a number) the beginning of it: "exc" / "excav" for "excavation"."""
     if short == full:
         return True
-    if short[0].isdigit() or full[0].isdigit() or len(short) < 2:
-        return False  # numbers match only exactly; an abbreviation keeps at least two letters ("d" is a reference)
+    if short[0].isdigit() or full[0].isdigit():
+        return False  # numbers match only exactly
     return full.startswith(short)
 
 
@@ -3061,7 +3073,9 @@ def confirmation_table(pending: list[dict[str, Any]], *, include_presentation: b
     records each answer under `engineer_rulings[<field>]` and re-runs. PRESENTATION rows are held back until every
     other row is settled. `proposal` is the first document-cited option (what the document prints) for the Engineer
     to accept or change; it is never applied by the engine."""
-    ordered = _ask_order(list(pending or []))
+    ordered = _ask_order([m for m in pending or [] if not m.get("agent_review")])
+    review = [{"field": m.get("field"), "task": (m.get("question") or {}).get("question_en"), "evidence": m.get("evidence")}
+              for m in pending or [] if m.get("agent_review")]
     substantive = [m for m in ordered if (m.get("question") or {}).get("impact") != "PRESENTATION"]
     rows: list[dict[str, Any]] = []
     held: list[str] = []
@@ -3085,6 +3099,9 @@ def confirmation_table(pending: list[dict[str, Any]], *, include_presentation: b
             "engineer_rulings[field] and re-run. Rows not answered stay pending (the result stays PROVISIONAL)."),
         "rows": rows,
         "held_back_presentation": held,
+        # Not for the Engineer: what the Agent reads and records itself first (a reading of words, a candidate pairing,
+        # a candidate family across headings). Only a confirmed disagreement becomes a row above.
+        "for_agent_review": review,
     }
 
 
@@ -3163,40 +3180,80 @@ def document_consistency_checks(
     items = [r for r in rows if r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY")]
 
     # 1. Stated value vs amount column, and words vs figures inside one description.
+    #    Figures are compared by the engine (exact). An amount written in WORDS is read by the Agent: its reading is a
+    #    cited fact in `stated_readings[<line id>]` ({value, source: document + quote of the words}) and the engine
+    #    compares that reading exactly. The engine's own word reader only PROPOSES: a disagreement it finds without the
+    #    Agent's reading is an agent-review item (the Agent reads the words and records the reading), never an
+    #    Engineer question by itself.
+    readings = (plausibility or {}).get("stated_readings") or {}
+
+    def agent_review(fld: str, en: str, evidence: dict[str, Any]) -> None:
+        if any(qq["field"] == fld for qq in questions):
+            return
+        q = Question(fld, "The engine's reading of an amount written in words disagrees with a figure; a reader can "
+                          "misread words, so the Agent reads them before anything is asked.",
+                     en, en, [], impact="MATERIAL")
+        item = _open_question(q, "needs the Agent's reading of the words")
+        item["agent_review"] = True
+        item["evidence"] = evidence
+        questions.append(item)
+
     for r in items:
         spec = sheet_cells.get(r.sheet_name) or {}
         qty = to_decimal(r.quantity)
         single = r.row_kind == "PROVISIONAL_SUM" or qty is None or qty == Decimal("1")
         vals = extract_stated_values(r.raw_description, spec.get("currency_tokens"), spec.get("decimal_comma_mode") or "auto")
+        desc_loc = _cell_locator(sheet_cells, r, "description")
+        target = to_decimal(r.amount) if single else None
+        target_fld = "amount"
+        if single and target is None and r.rate is not None:
+            target, target_fld = to_decimal(r.rate), "rate"
+        tgt_loc = _cell_locator(sheet_cells, r, target_fld)
+        fld = f"stated_amount[{r.master_boq_id}]"
+        ruled = _ruling(rulings, fld)
+        agent_rd = _ruling(readings, r.master_boq_id)
+        if agent_rd is not None:
+            # The Agent's reading of the words, compared exactly with the figures and the amount column.
+            rv = to_decimal(agent_rd["value"])
+            if rv is None:
+                continue
+            against = [(f"{desc_loc} (figures: {v['text']})", rd) for v in vals if v["kind"] == "FIGURES"
+                       and v.get("paired_with_words") for rd in v["readings"]]
+            if target is not None:
+                against.append((tgt_loc, target))
+            differs = [(loc, val) for loc, val in against if not _same_sheet_number(rv, val)]
+            if differs and not any(_same_sheet_number(rv, val) for loc, val in against if loc.startswith(desc_loc)):
+                loc, val = differs[0]
+                anomalies.append({"sheet": r.sheet_name, "row": r.row_number, "type": "STATED_VALUE_CONFLICT",
+                                  "detail": f"The words in {desc_loc} read {rv} ({agent_rd['source'].get('quote') or 'Agent reading'}) "
+                                            f"but {loc} holds {val}.", "rows": [r.master_boq_id],
+                                  "ruling": None if ruled is None else ruled["value"]})
+                if ruled is None:
+                    q = Question(fld, "The amount in words and a figure of the same line disagree.",
+                                 f"{desc_loc} writes the amount in words as {rv} but {loc} holds {val}. Which amount does "
+                                 "the document intend?",
+                                 f"{desc_loc} يذكر المبلغ كتابةً {rv} بينما {loc} يحمل {val}. أي المبلغين هو المقصود؟",
+                                 [{"value": str(rv), "label": "in words (as read)", "source": agent_rd["source"]},
+                                  {"value": str(val), "label": "figure", "source": doc(loc)}], impact="DECISIVE")
+                    questions.append(_open_question(q, "is stated differently in words and in figures"))
+            continue
         if not vals:
             continue
-        desc_loc = _cell_locator(sheet_cells, r, "description")
-        pairs = words_vs_figures_pairs(r.raw_description, spec.get("currency_tokens"), spec.get("decimal_comma_mode") or "auto")
-        for pr in pairs:
+        for pr in words_vs_figures_pairs(r.raw_description, spec.get("currency_tokens"), spec.get("decimal_comma_mode") or "auto"):
             if pr["agree"]:
                 continue
-            fld = f"stated_amount[{r.master_boq_id}]"
-            ruled = _ruling(rulings, fld)
-            anomalies.append({"sheet": r.sheet_name, "row": r.row_number, "type": "WORDS_VS_FIGURES_CONFLICT",
-                              "detail": (f"{desc_loc} states the amount in words as {pr['words_text']!r} "
-                                         f"({pr['words_value']}) and in figures as {pr['figures_text']!r}."),
-                              "ruling": None if ruled is None else ruled["value"]})
+            anomalies.append({"sheet": r.sheet_name, "row": r.row_number, "type": "WORDS_VS_FIGURES_CANDIDATE",
+                              "detail": (f"{desc_loc}: the engine reads the words {pr['words_text']!r} as {pr['words_value']}, "
+                                         f"the figures {pr['figures_text']!r} differ (engine reading, to be confirmed by the Agent)."),
+                              "rows": [r.master_boq_id], "ruling": None if ruled is None else ruled["value"]})
             if ruled is None:
-                q = Question(fld, "The same description states two different amounts.",
-                             f"{desc_loc} writes the amount in words as '{pr['words_text']}' ({pr['words_value']}) but in "
-                             f"figures as '{pr['figures_text']}'. Which amount does the document intend?",
-                             f"{desc_loc} يذكر المبلغ كتابةً '{pr['words_text']}' ({pr['words_value']}) وبالأرقام "
-                             f"'{pr['figures_text']}'. أي المبلغين هو المقصود؟",
-                             [{"value": str(pr["words_value"]), "label": "in words", "source": doc(f"{desc_loc} (words: {pr['words_text']})")},
-                              {"value": str(pr["figures_value"]), "label": "in figures", "source": doc(f"{desc_loc} (figures: {pr['figures_text']})")}],
-                             impact="DECISIVE")
-                questions.append(_open_question(q, "is stated twice with different values in the same cell"))
-        if not single:
+                agent_review(fld, f"Read the words '{pr['words_text']}' in {desc_loc} and record their value in "
+                                  f"stated_readings[{r.master_boq_id}] (quote the words). The engine read {pr['words_value']}; "
+                                  f"the figures say '{pr['figures_text']}'.",
+                             {"words": pr["words_text"], "engine_reading": str(pr["words_value"]),
+                              "figures": pr["figures_text"], "locator": desc_loc})
+        if not single or target is None and r.row_kind != "PROVISIONAL_SUM":
             continue
-        target = to_decimal(r.amount)
-        target_fld = "amount"
-        if target is None and r.rate is not None:
-            target, target_fld = to_decimal(r.rate), "rate"
         # A figure followed by "per <unit>" or "/<unit>" states a RATE ("R7500 per month", "R500/member"), not the
         # line's amount: it is reported as evidence, never compared with the amount column.
         clean_desc = _INVISIBLE_BIDI_RE.sub(" ", str(r.raw_description)).translate(_ARABIC_DIGITS_MAP)
@@ -3211,24 +3268,32 @@ def document_consistency_checks(
         if not stated:
             continue
         if target is None:
-            if r.row_kind == "PROVISIONAL_SUM":
-                anomalies.append({"sheet": r.sheet_name, "row": r.row_number, "type": "STATED_VALUE_WITHOUT_AMOUNT",
-                                  "detail": f"{desc_loc} states " + ", ".join(repr(v["text"]) for v in stated)
-                                            + " but the line carries no amount; a candidate for the provisional sum value.",
-                                  "candidates": [{"value": str(v["value"] if v["value"] is not None else v["readings"]),
-                                                  "source": doc(f"{desc_loc} ({v['text']})")} for v in stated]})
+            anomalies.append({"sheet": r.sheet_name, "row": r.row_number, "type": "STATED_VALUE_WITHOUT_AMOUNT",
+                              "detail": f"{desc_loc} states " + ", ".join(repr(v["text"]) for v in stated)
+                                        + " but the line carries no amount; a candidate for the provisional sum value.",
+                              "candidates": [{"value": str(v["value"] if v["value"] is not None else v["readings"]),
+                                              "source": doc(f"{desc_loc} ({v['text']})")} for v in stated]})
             continue
         for v in stated:
-            readings = [v["value"]] if v["kind"] == "WORDS" else v["readings"]
-            if any(_amounts_agree(rd, target, v.get("minor")) if v["kind"] == "WORDS" else rd == target for rd in readings):
+            readings_v = [v["value"]] if v["kind"] == "WORDS" else v["readings"]
+            if any(_amounts_agree(rd, target, v.get("minor")) if v["kind"] == "WORDS" else _same_sheet_number(rd, target)
+                   for rd in readings_v):
                 continue
-            fld = f"stated_amount[{r.master_boq_id}]"
-            ruled = _ruling(rulings, fld)
-            tgt_loc = _cell_locator(sheet_cells, r, target_fld)
             shown = v["value"] if v["value"] is not None else " or ".join(str(x) for x in v["readings"])
+            if v["kind"] == "WORDS":
+                anomalies.append({"sheet": r.sheet_name, "row": r.row_number, "type": "WORDS_VS_FIGURES_CANDIDATE",
+                                  "detail": (f"{desc_loc}: the engine reads the words {v['text']!r} as {shown} but {tgt_loc} "
+                                             f"holds {target} (engine reading, to be confirmed by the Agent)."),
+                                  "rows": [r.master_boq_id], "ruling": None if ruled is None else ruled["value"]})
+                if ruled is None:
+                    agent_review(fld, f"Read the words '{v['text']}' in {desc_loc} and record their value in "
+                                      f"stated_readings[{r.master_boq_id}] (quote the words). The engine read {shown}; "
+                                      f"{tgt_loc} holds {target}.",
+                                 {"words": v["text"], "engine_reading": str(shown), "column": str(target), "locator": desc_loc})
+                continue
             anomalies.append({"sheet": r.sheet_name, "row": r.row_number, "type": "STATED_VALUE_CONFLICT",
                               "detail": (f"{desc_loc} states {v['text']!r} ({shown}) but {tgt_loc} holds {target}."),
-                              "ruling": None if ruled is None else ruled["value"]})
+                              "rows": [r.master_boq_id], "ruling": None if ruled is None else ruled["value"]})
             if ruled is None and not any(qq["field"] == fld for qq in questions):
                 q = Question(fld, "The description and the amount column state different values for the same line.",
                              f"{desc_loc} states the amount as '{v['text']}' ({shown}) but {tgt_loc} holds {target}. "
@@ -3294,6 +3359,45 @@ def document_consistency_checks(
         parent = parent.split("::", 1)[-1].split(" > ")[-1]
         unit_question(f"unit_family[{(parent + ' / ' if parent else '') + stem}]"[:160], grp,
                       "UNIT_INCONSISTENT_WITH_FAMILY", "Items with the same description apart from their numbers")
+
+    # 2'. The same description under DIFFERENT heading chains (a location sub-heading: "Block A", "Site 2") in other
+    #     units: the engine cannot know whether the headings are locations of one work or different works, so it
+    #     proposes the group to the Agent (agent review). A group the Agent declares as one family
+    #     (`same_family_groups`, with its reason) is asked like an exact family.
+    by_stem: dict[str, list["ParsedBOQRow"]] = {}
+    for (_sec, stem), grp in fam.items():
+        by_stem.setdefault(stem, []).extend(grp)
+    for stem, grp in by_stem.items():
+        secs = {section_of(x) for x in grp}
+        if len(secs) < 2 or len({unit_key(x.unit) for x in grp}) < 2:
+            continue
+        if any(frozenset(x.master_boq_id for x in g) in exact_family_ids for g in [grp]):
+            continue
+        fld = f"unit_family_across_headings[{stem[:80]}]"
+        if _ruling(rulings, fld) is not None:
+            continue
+        ev = [{"line": x.master_boq_id, "unit": x.unit, "headings": str(x.parent_heading or "")[-90:],
+               "locator": unit_cell(x)} for x in grp[:30]]
+        task = (f"'{grp[0].raw_description[:60]}' appears under {len(secs)} different heading chains in units "
+                f"{sorted({x.unit for x in grp})}. If those headings are locations of the same work, declare the lines in "
+                "plausibility_rules.same_family_groups (with the reason) so the unit is asked; if they are different "
+                "works, nothing is asked.")
+        q = Question(fld, "Possible unit family split by location headings (engine proposal).", task, task, [],
+                     impact="MATERIAL")
+        item = _open_question(q, "is a candidate family across headings")
+        item["agent_review"] = True
+        item["evidence"] = ev
+        questions.append(item)
+    by_id_m = {x.master_boq_id: x for x in measurable}
+    by_id_m.update({f"{x.sheet_name}!R{x.row_number}": x for x in measurable})
+    for g in (plausibility or {}).get("same_family_groups") or []:
+        if not isinstance(g, dict) or not str(g.get("reason") or "").strip():
+            continue
+        members = [by_id_m[str(i)] for i in g.get("items") or [] if str(i) in by_id_m]
+        if len(members) >= 2 and len({unit_key(x.unit) for x in members}) > 1:
+            unit_question(f"unit_family_declared[{_item_stem(members[0].raw_description)[:80]}]"[:160], members,
+                          "UNIT_INCONSISTENT_WITH_FAMILY",
+                          f"Lines the Agent grouped as one family ({str(g['reason'])[:80]})")
 
     # 2a. The description itself states its unit of measurement, and the unit column says another unit.
     for r in measurable:
@@ -3683,43 +3787,70 @@ def fact_probe_conflicts(probes: list[dict[str, Any]], texts: list[tuple[str, st
 
 
 def text_words_figures_conflicts(file_name: str, locator: str, text: str, rulings: dict[str, Any] | None = None,
-                                 currency_tokens: Any = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """An amount written in words and in figures that disagree in a letter, form of tender or bid form."""
+                                 currency_tokens: Any = None, readings: dict[str, Any] | None = None
+                                 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """An amount written in words and in figures in a letter, form of tender or bid form.
+
+    The words are read by the Agent (`readings[<field>]`: value + source quoting the words); the engine compares that
+    reading with the figures exactly and asks the Engineer only when they differ. Without the Agent's reading, a
+    disagreement found by the engine's own word reader is an agent-review item (read the words, record the reading),
+    never an Engineer question by itself."""
     anomalies: list[dict[str, Any]] = []
     questions: list[dict[str, Any]] = []
     for n, pr in enumerate(words_vs_figures_pairs(text, currency_tokens), start=1):
+        fld = f"stated_amount_text[{file_name}:{locator}:{n}]"
+        fv = pr["figures_value"]
+        fvals = fv if isinstance(fv, list) else [fv]
+        fv_s = " or ".join(str(x) for x in fvals)
+        agent_rd = _ruling(readings or {}, fld)
+        if agent_rd is not None:
+            rv = to_decimal(agent_rd["value"])
+            if rv is None or any(_amounts_agree(rv, x) for x in fvals if x is not None):
+                continue
+            anomalies.append({"type": "WORDS_VS_FIGURES_CONFLICT", "file": file_name, "locator": locator,
+                              "detail": f"{file_name} {locator}: words read as {rv} vs figures '{pr['figures_text']}'."})
+            if _ruling(rulings or {}, fld) is not None:
+                continue
+            q = Question(fld, "An amount written in words and in figures must agree; which one governs is a contract "
+                              "matter (often stated in the instructions to tenderers).",
+                         f"{file_name} {locator} writes the amount as {rv} in words ('{pr['words_text']}') and "
+                         f"'{pr['figures_text']}' in figures. Which governs?",
+                         f"{file_name} {locator} يكتب المبلغ {rv} كتابةً و'{pr['figures_text']}' بالأرقام. أيهما يحكم؟",
+                         [{"value": str(rv), "label": "in words (as read)", "source": agent_rd["source"]},
+                          {"value": fv_s, "label": "in figures",
+                           "source": {"type": "document", "file": file_name, "locator": f"{locator} (figures)"}}],
+                         "DECISIVE")
+            questions.append({"field": fld, "reason": f"'{fld}' is written differently in words and figures",
+                              "question": q.as_dict()})
+            continue
         if pr["agree"]:
             continue
-        fld = f"stated_amount_text[{file_name}:{locator}:{n}]"
-        anomalies.append({"type": "WORDS_VS_FIGURES_CONFLICT", "file": file_name, "locator": locator,
-                          "detail": f"{file_name} {locator}: words '{pr['words_text']}' ({pr['words_value']}) vs "
-                                    f"figures '{pr['figures_text']}'."})
+        anomalies.append({"type": "WORDS_VS_FIGURES_CANDIDATE", "file": file_name, "locator": locator,
+                          "detail": f"{file_name} {locator}: the engine reads the words '{pr['words_text']}' as "
+                                    f"{pr['words_value']}; the figures say '{pr['figures_text']}' (to be read by the Agent)."})
         if _ruling(rulings or {}, fld) is not None:
             continue
-        fv = pr["figures_value"]
-        fv_s = str(fv) if not isinstance(fv, list) else " or ".join(str(x) for x in fv)
-        q = Question(fld, "An amount written in words and in figures must agree; which one governs is a contract "
-                          "matter (often stated in the instructions to tenderers).",
-                     f"{file_name} {locator} writes the amount as '{pr['words_text']}' ({pr['words_value']}) in words "
-                     f"and '{pr['figures_text']}' in figures. Which governs?",
-                     f"{file_name} {locator} يكتب المبلغ '{pr['words_text']}' ({pr['words_value']}) كتابةً و"
-                     f"'{pr['figures_text']}' بالأرقام. أيهما يحكم؟",
-                     [{"value": str(pr["words_value"]), "label": "in words",
-                       "source": {"type": "document", "file": file_name, "locator": f"{locator} (words)"}},
-                      {"value": fv_s, "label": "in figures",
-                       "source": {"type": "document", "file": file_name, "locator": f"{locator} (figures)"}}],
-                     "DECISIVE")
-        questions.append({"field": fld, "reason": f"'{fld}' is written differently in words and figures",
-                          "question": q.as_dict()})
+        task = (f"Read the words '{pr['words_text']}' in {file_name} {locator} and record their value in "
+                f"stated_readings[{fld}] (quote the words). The engine read {pr['words_value']}; the figures say "
+                f"'{pr['figures_text']}'.")
+        q = Question(fld, "The engine's word reader disagrees with the figures; the Agent reads the words first.", task,
+                     task, [], "MATERIAL")
+        questions.append({"field": fld, "reason": f"'{fld}' needs the Agent's reading of the words", "question": q.as_dict(),
+                          "agent_review": True, "evidence": {"words": pr["words_text"], "engine_reading": str(pr["words_value"]),
+                                                             "figures": pr["figures_text"], "locator": f"{file_name} {locator}"}})
     return anomalies, questions
 
 
 def compare_boq_documents(
     file_a: str, rows_a: list["ParsedBOQRow"], cells_a: dict[str, dict[str, Any]],
     file_b: str, rows_b: list["ParsedBOQRow"], cells_b: dict[str, dict[str, Any]],
-    *, relation: str, rulings: dict[str, Any] | None = None,
+    *, relation: str, rulings: dict[str, Any] | None = None, confirmed_pairs: list[Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Item-level comparison of two bills of the same tender (Excel vs PDF, REV-00 vs REV-01).
+
+    `confirmed_pairs` ([[line id in A, line id in B], ...]) are pairings the Agent confirmed from the engine's
+    proposals; they are compared like any other pair. Lines left unpaired get proposals with their evidence (same
+    code, unit, quantity, rate, words in common) for the Agent to confirm - never paired on a similarity score.
 
     Items are paired by CONTENT, never by position: identical lines (code, description, unit, quantity) pair one to one
     even when repeated; then, among the rest, a key that is unique on both sides: code + description, description +
@@ -3755,6 +3886,7 @@ def compare_boq_documents(
 
     stages: list[tuple[str, Any]] = [
         ("identical content (code, description, unit, quantity)", lambda r: (ckey(r), dkey(r), ukey(r), qkey(r)) if dkey(r) else None),
+        ("item code + unit + quantity", lambda r: (ckey(r), ukey(r), qkey(r)) if ckey(r) and qkey(r) else None),
         ("item code + description", lambda r: (ckey(r), dkey(r)) if ckey(r) and dkey(r) else None),
         ("description + unit + section", lambda r: (dkey(r), ukey(r), skey(r)) if dkey(r) else None),
         ("description + unit", lambda r: (dkey(r), ukey(r)) if dkey(r) else None),
@@ -3772,6 +3904,12 @@ def compare_boq_documents(
         used_a.add(ra.master_boq_id)
         used_b.add(rb.master_boq_id)
 
+    by_a = {r.master_boq_id: r for r in ia}
+    by_b = {r.master_boq_id: r for r in ib}
+    for pr_ in confirmed_pairs or []:
+        if isinstance(pr_, (list, tuple)) and len(pr_) == 2 and pr_[0] in by_a and pr_[1] in by_b \
+                and pr_[0] not in used_a and pr_[1] not in used_b:
+            take(by_a[pr_[0]], by_b[pr_[1]], "confirmed by the Agent from the engine's proposal")
     for n_stage, (rule, fn) in enumerate(stages):
         ga: dict[Any, list["ParsedBOQRow"]] = {}
         gb: dict[Any, list["ParsedBOQRow"]] = {}
@@ -3810,6 +3948,23 @@ def compare_boq_documents(
         lst = fits_a[ra.master_boq_id]
         if len(lst) == 1 and len(fits_b.get(lst[0].master_boq_id, [])) == 1:
             take(ra, lst[0], "description cut short in one document (same unit, the only fit on both sides)")
+    # Proposals for the lines still unpaired, each with its evidence; the Agent confirms them (confirmed_pairs).
+    rest_a = [r for r in ia if r.master_boq_id not in used_a]
+    rest_b = [r for r in ib if r.master_boq_id not in used_b]
+    proposals: list[dict[str, Any]] = []
+    for ra in rest_a:
+        wa = set(_desc_words(ra.raw_description))
+        for rb in rest_b:
+            ev = {"same_code": bool(ckey(ra)) and ckey(ra) == ckey(rb), "same_unit": ukey(ra) == ukey(rb),
+                  "same_quantity": bool(qkey(ra)) and qkey(ra) == qkey(rb)}
+            common = sorted(wa & set(_desc_words(rb.raw_description)))
+            if not (ev["same_code"] or (ev["same_unit"] and ev["same_quantity"] and common)):
+                continue
+            proposals.append({"line_a": ra.master_boq_id, "line_b": rb.master_boq_id,
+                              "locator_a": _cell_locator(cells_a, ra, "description"),
+                              "locator_b": _cell_locator(cells_b, rb, "description"),
+                              "description_a": ra.raw_description[:100], "description_b": rb.raw_description[:100],
+                              **ev, "words_in_common": len(common)})
     diffs: list[dict[str, Any]] = []
     for ra, rb in pairs:
         changed = []
@@ -3828,7 +3983,9 @@ def compare_boq_documents(
                 zero_blank = (va == 0 and vb is None) or (vb == 0 and va is None)
                 changed.append(("quantity_zero_vs_blank" if zero_blank else fld, str(va), str(vb)))
         if dkey(ra) != dkey(rb):
-            cut = pair_rule.get((ra.master_boq_id, rb.master_boq_id), "").startswith("description cut short")
+            da_, db_ = dkey(ra), dkey(rb)
+            cut = pair_rule.get((ra.master_boq_id, rb.master_boq_id), "").startswith("description cut short") or (
+                bool(da_) and bool(db_) and (da_.startswith(db_) or db_.startswith(da_)))  # one text is the start of the other
             changed.append(("description_cut_short" if cut else "description", ra.raw_description[:120], rb.raw_description[:120]))
         for fld, va, vb in changed:
             cell = {"unit": "unit", "quantity": "qty", "quantity_zero_vs_blank": "qty", "rate": "rate", "amount": "amount",
@@ -3841,8 +3998,9 @@ def compare_boq_documents(
     questions: list[dict[str, Any]] = []
     unpaired_a = [r for r in ia if r.master_boq_id not in used_a]
     unpaired_b = [r for r in ib if r.master_boq_id not in used_b]
-    if diffs or (pairs and (unpaired_a or unpaired_b)):
+    if diffs or (pairs and (unpaired_a or unpaired_b)) or proposals:
         anomalies.append({
+            "pairing_proposals": proposals,
             "type": kind, "files": [file_a, file_b], "paired_items": len(pairs),
             "paired_by_rule": dict(Counter(pair_rule.values())),
             "differences": diffs,
@@ -3854,7 +4012,27 @@ def compare_boq_documents(
                        f"({', '.join(sorted({d['field'] for d in diffs})) or 'none'}), {len(unpaired_a)} items only in "
                        f"{file_a}, {len(unpaired_b)} only in {file_b}."),
         })
-    material = [d for d in diffs if d["field"] not in ("quantity_zero_vs_blank", "description_cut_short")]
+    if proposals:
+        fld = f"boq_pairing[{file_a}|{file_b}]"
+        task = (f"{len(unpaired_a)} lines of {file_a} and {len(unpaired_b)} of {file_b} could not be paired by content; "
+                f"{len(proposals)} proposals with their evidence are listed. Confirm the right ones as confirmed_pairs "
+                "([line A, line B]) and re-run; every difference of a confirmed pair is then compared.")
+        q = Question(fld, "Lines whose description was re-wrapped or edited between the two documents (engine proposals).",
+                     task, task, [], "MATERIAL")
+        questions.append({"field": fld, "reason": f"'{fld}' has pairing proposals", "question": q.as_dict(),
+                          "agent_review": True, "evidence": proposals[:60]})
+    # Wording differences are text the Agent reads (a PDF splits letters, wraps lines, absorbs a heading): they are
+    # an agent-review item. Only a different unit, quantity, rate or amount asks which bill governs.
+    wording = [d for d in diffs if d["field"] == "description"]
+    if wording:
+        fld = f"boq_wording[{file_a}|{file_b}]"
+        task = (f"{len(wording)} paired lines differ in wording between {file_a} and {file_b} (e.g. "
+                f"{wording[0]['locator_a']} vs {wording[0]['locator_b']}). Read them: if the wording (scope) really "
+                "changed, ask the Engineer which bill governs; if it is only how the text was extracted, nothing is asked.")
+        q = Question(fld, "Wording differences between paired lines (engine proposal).", task, task, [], "MATERIAL")
+        questions.append({"field": fld, "reason": f"'{fld}' wording differs", "question": q.as_dict(),
+                          "agent_review": True, "evidence": wording[:40]})
+    material = [d for d in diffs if d["field"] not in ("quantity_zero_vs_blank", "description_cut_short", "description")]
     if material and relation != "supersedes":
         diffs_q = material
         fld = f"governing_boq[{file_a}|{file_b}]"

@@ -1877,7 +1877,8 @@ def parse_pdf_boq_with_schema(
                       "ditto_phrases": []} for z in zones}
     plaus_ledger: list[dict[str, Any]] = []
     c_anoms, c_questions = document_consistency_checks(pdf_path.name, rows_out, zone_cells, rulings,
-                                                       plausibility=pdf_schema.get("plausibility_rules"),
+                                                       plausibility={**(pdf_schema.get("plausibility_rules") or {}),
+                                                                     "stated_readings": pdf_schema.get("stated_readings") or {}},
                                                        ledger=plaus_ledger)
     bill_pages = sorted({p for sec in sections
                          for p in range(max(1, int(sec.get("start_page", 1))), int(sec.get("end_page", total_p)) + 1)
