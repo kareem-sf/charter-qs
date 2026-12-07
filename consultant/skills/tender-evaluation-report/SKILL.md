@@ -58,3 +58,11 @@ front-loading, unbalanced and abnormally low rates. Read `references/evaluation-
 4. Bids with unpriced items are `INCOMPLETE_UNPRICED_ITEMS`, listed in `incomplete_bidders_not_rankable`, and never returned
    as `lowest_corrected_bidder`. Under `error_is_major_deviation` a bid with an arithmetic error is
    `NON_RESPONSIVE_ARITHMETIC_ERROR` and listed in `non_responsive_bidders`.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Before any threshold or rounding question the engine scans every bid at its own printed precision: a rate x quantity that differs from the stated amount by a printed unit or more asks `arithmetic_correction_rule`, and words that read differently from figures ask `words_figures_rule` (both DECISIVE, first); the envelope shows the discrepancies and how the order of the bids changes with the rule.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+- Words: record your own reading of the cited words as `reading` {value, source} on the words entry; the engine compares it exactly with the figures. Without a reading the engine's reader is used (numeral + scale word, 'and a half', Arabic duals); a phrase it cannot read exactly (for example a per-unit figure inside the text) is asked, never guessed.

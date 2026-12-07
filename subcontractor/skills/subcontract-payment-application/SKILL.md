@@ -38,3 +38,11 @@ Every value is a Fact: `{"value", "source"}` with a document source (`file`, `lo
 4. Present `totals.amount_due_excl_vat`, `totals.amount_due_incl_vat`, `timeline.due_date`, `timeline.final_date_for_payment`, `timeline.pay_less_notice_deadline` and the `exposure` block (`amount_due_exposed` under a conditional payment clause, `retention_held_exposed`, `unagreed_variations_not_applied`, `disputed_contra_charges_not_deducted`), with the `provenance` ledger and any `warnings`.
 
 Sheets: `Measured_Work`, `Variations`, `Dayworks`, `Materials_On_Site`, `Contra_Charges`, `Summary`, `Payment_Timeline`, `Provenance`. All totals are Excel formulas so the Main Contractor's QS can audit them.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Rounding is PRESENTATION and is never asked before a fact that changes the amount due. Measured lines may carry `prev_qty`, `prev_amount`, `this_qty`, `this_amount`, `cum_amount`: their printed arithmetic is checked first (a transposed figure is a DOCUMENT_CONFLICT), and over-measured lines plus a provisional valuation are returned with any question.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+- **Rulings are tied to what they decided:** an Engineer ruling on a document conflict records `decided` (the statement values, the readings shown, the previous-certificate figure or the change value); if the documents change, the ruling is not applied (`RULING_NOT_APPLIED`) and the conflict is asked again. Spreadsheet floats are read at 15 significant digits.

@@ -39,3 +39,11 @@ NRM1 group subtotals, and an add-on cascade that follows the cost plan's own seq
 2. Run `scripts/build_elemental_cost_plan.py --config-json <nrm.json> --out Elemental_Cost_Plan.xlsx`.
 3. Check `nrm1_group_totals`, each `markups[].amount`, `total_cost_limit`, `cost_per_m2_gifa` (exact, not display-rounded),
    `provenance` and `formula_verification.status`.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- `gifa_m2` may be stated twice in different units (`unit`: m2, ft2, sq ft, yd2, ha, acre): converted by the definitional constant (1 ft = 0.3048 m) they must describe one area at their printed precision, else it is a DOCUMENT_CONFLICT. `gifa_floor_areas_m2` and `stated_elements_total` are checked against their totals.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+

@@ -46,3 +46,11 @@ retention holdback/release, and contingency reserves.
 3. Check `total_approved_capex`, `monthly_drawdowns`, `retention_held_at_completion`, `flags`
    (`ADVANCE_NOT_FULLY_RECOVERED_BY_COMPLETION` is reported, never swept into a balancing month), `provenance` and
    `formula_verification.status`.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- `programme_phases` [{months, source}] are checked against `construction_months`, and `stated_base_capex` against the packages; a difference is a DOCUMENT_CONFLICT with both readings.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+

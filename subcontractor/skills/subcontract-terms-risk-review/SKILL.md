@@ -42,3 +42,8 @@ Segments a subcontract document into numbered clauses using its own numbering la
 - Each row has the full verbatim `clause_text`, the percentages, durations and every number written in that clause (reading aids, never used in a calculation), the `basis` (`KEYWORD_MATCH` or `AGENT_CITED_CLAUSE_ID`) and a citation such as `[Subcontract.pdf - Page 11 - Clause 2]`.
 - `status` is `PROPOSED_FOR_ENGINEER_REVIEW` while any row is undecided. Ask the returned `next_review_question` (one flag per turn), add the answer to `engineer_review[]`, and re-run. `status: ok` means every flag is decided; the `provenance` ledger and `Provenance` sheet list each decision.
 - Feed confirmed retention, payment periods and conditional payment clauses into `../subcontract-payment-application/SKILL.md` as document Facts citing the clause, and price confirmed deemed inclusions in `../trade-quotation-builder/SKILL.md`.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- A bracketed figure stays with its words when the figure carries a sign ("(5%)"), when its bracket opened on the previous line, when a running header / footer sits between the words and the figure (page break), and in the figures-first form wrapped at the figure ("14 (fourteen) days"). A label that repeats (an exhibit or appendix numbering 1, 2, 3 again) opens a qualified numbering block (`B2/1`, or names from `numbering_block_names`) so appendix items never collide with clause numbers.
+

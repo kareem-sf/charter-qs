@@ -44,3 +44,9 @@ Reads the Main Contractor's inquiry exactly as received (any workbook layout, or
 - Every finding carries a citation such as `[RFQ.pdf - Page 7 - Item 29]` or `[RFQ.xlsx - Sheet Bill2 - Row 14]`.
 
 On exit 3 (`status: NEEDS_ENGINEER`) ask `ask_now` only, record the answer as an engineer Fact, and re-run. Then ask the `eitl_next_question` returned by the script, one question per turn, before moving to `../trade-quotation-builder/SKILL.md`. The output's `provenance` (and the register's `Provenance` sheet) lists the Facts used.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Priced rows are checked for item-numbering continuity (skips, repeats, steps back, restarts) like attendance rows.
+- `--source-boq <client BOQ.xlsx>` with `contract.source_boq` (same shape as `pricing`) compares the RFQ with the BOQ it was copied from: dropped or added lines, changed quantities, units, descriptions and fixed amounts. The agent declares the cells that state the tax basis (`tax_basis_statements`: workbook, cell, basis); the engine shows each cell's text and asks when the bases differ.
+

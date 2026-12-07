@@ -408,6 +408,13 @@ retention holdback/release, and contingency reserves.
    (`ADVANCE_NOT_FULLY_RECOVERED_BY_COMPLETION` is reported, never swept into a balancing month), `provenance` and
    `formula_verification.status`.
 
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- `programme_phases` [{months, source}] are checked against `construction_months`, and `stated_base_capex` against the packages; a difference is a DOCUMENT_CONFLICT with both readings.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+
 === client/skills/change-control-board/SKILL.md ===
 ---
 name: change-control-board
@@ -474,6 +481,14 @@ contingency remains and how close the contract is to its growth cap. Read `refer
 ## Output Workbook
 
 `Summary`, `Change_Register` (running approved total and contingency balance), `Delegated_Authority`, `Flags`.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Band gaps, overlaps and unstated edges are asked (DECISIVE) for every valued change whatever its status, with or without a recorded approver, before threshold and rounding questions. Changes sharing a `scope_ref` (or approval date) whose values each need a lower authority than their total are flagged `POSSIBLE_SPLIT_CHANGE` from the cited bands alone; no approver is needed.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+- **Rulings are tied to what they decided:** an Engineer ruling on a document conflict records `decided` (the statement values, the readings shown, the previous-certificate figure or the change value); if the documents change, the ruling is not applied (`RULING_NOT_APPLIED`) and the conflict is asked again. Spreadsheet floats are read at 15 significant digits.
 
 === client/skills/client-router/SKILL.md ===
 ---
@@ -555,6 +570,14 @@ and proves every link with live formulas reconciled in LibreOffice. Read `refere
 
 `Ledger_Summary`, `Certificate_Ledger` (recomputed amount, chain check, retention limit, paid), `Payments`, `Funding_Draws`, `Flags`.
 
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Every certificate value may be stated twice (summary line and its own schedule; this certificate's 'previous' and the previous certificate's net): give `statements`. Arithmetic, chain, retention-limit, overpayment and draw flags are computed on the exact printed figures before the rounding question and returned with it.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+- **Rulings are tied to what they decided:** an Engineer ruling on a document conflict records `decided` (the statement values, the readings shown, the previous-certificate figure or the change value); if the documents change, the ruling is not applied (`RULING_NOT_APPLIED`) and the conflict is asked again. Spreadsheet floats are read at 15 significant digits.
+
 === consultant/skills/consultant-router/SKILL.md ===
 ---
 name: consultant-router
@@ -629,6 +652,13 @@ NRM1 group subtotals, and an add-on cascade that follows the cost plan's own seq
 3. Check `nrm1_group_totals`, each `markups[].amount`, `total_cost_limit`, `cost_per_m2_gifa` (exact, not display-rounded),
    `provenance` and `formula_verification.status`.
 
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- `gifa_m2` may be stated twice in different units (`unit`: m2, ft2, sq ft, yd2, ha, acre): converted by the definitional constant (1 ft = 0.3048 m) they must describe one area at their printed precision, else it is a DOCUMENT_CONFLICT. `gifa_floor_areas_m2` and `stated_elements_total` are checked against their totals.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+
 === consultant/skills/interim-valuation-certifier/SKILL.md ===
 ---
 name: interim-valuation-certifier
@@ -700,6 +730,15 @@ Read `references/ipc-rules-guide.md` first.
 
 `IPC_Summary` (lines A to L), `Valuation_Items`, `Materials_On_Site`, `Retention_Workings` (live retention formula with limit),
 and `Flags_and_Discrepancies`.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- **Document arithmetic at printed precision (no rounding rule needed):** each line's `qty x rate = amount` and `previous + current = cumulative` (give `current_qty` / `current_amount` and `applied_cumulative_amount` as printed); a difference larger than the printed precision is a DECISIVE `DOCUMENT_CONFLICT` showing every reading, including an adjacent-digit transposition; a smaller one is PRESENTATION. Resolve a quantity conflict by recording the Engineer's `cumulative_qty`, or `arithmetic_rulings.<check>`.
+- `change_order_summary` {previous_period, this_period, net_change, source} is checked against the approved register (`CHANGE_ORDER_DOUBLE_COUNTED` when the difference equals a change order); `contractor_application` lines are checked for their own arithmetic and `gross_to_date` against the sum of the schedule lines.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+- **Rulings are tied to what they decided:** an Engineer ruling on a document conflict records `decided` (the statement values, the readings shown, the previous-certificate figure or the change value); if the documents change, the ruling is not applied (`RULING_NOT_APPLIED`) and the conflict is asked again. Spreadsheet floats are read at 15 significant digits.
 
 === consultant/skills/pte-and-boq-auditor/SKILL.md ===
 ---
@@ -807,6 +846,14 @@ front-loading, unbalanced and abnormally low rates. Read `references/evaluation-
    as `lowest_corrected_bidder`. Under `error_is_major_deviation` a bid with an arithmetic error is
    `NON_RESPONSIVE_ARITHMETIC_ERROR` and listed in `non_responsive_bidders`.
 
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Before any threshold or rounding question the engine scans every bid at its own printed precision: a rate x quantity that differs from the stated amount by a printed unit or more asks `arithmetic_correction_rule`, and words that read differently from figures ask `words_figures_rule` (both DECISIVE, first); the envelope shows the discrepancies and how the order of the bids changes with the rule.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+- Words: record your own reading of the cited words as `reading` {value, source} on the words entry; the engine compares it exactly with the figures. Without a reading the engine's reader is used (numeral + scale word, 'and a half', Arabic duals); a phrase it cannot read exactly (for example a per-unit figure inside the text) is asked, never guessed.
+
 === consultant/skills/variation-and-final-account/SKILL.md ===
 ---
 name: variation-and-final-account
@@ -861,6 +908,14 @@ with live Excel formulas reconciled to a Decimal engine. Read `references/final-
 
 `Final_Account_Summary` (lines 1 to 13, live formulas), `Remeasurement`, `Variations`, `Provisional_Sums`,
 `Other_Adjustments` and `Flags`.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Remeasured `contract_qty x unit_rate` vs `contract_amount` and `final_qty x unit_rate` vs `stated_final_amount` are judged at the printed precision: within the quantity's own precision it is governed by `final_amount_basis`; beyond it (a transposed figure) it is a DECISIVE `DOCUMENT_CONFLICT`. `agreed_variations_summary` is checked against the agreed variations (`VARIATION_DOUBLE_COUNTED`), and an instruction valued twice is flagged.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+- **Rulings are tied to what they decided:** an Engineer ruling on a document conflict records `decided` (the statement values, the readings shown, the previous-certificate figure or the change value); if the documents change, the ruling is not applied (`RULING_NOT_APPLIED`) and the conflict is asked again. Spreadsheet floats are read at 15 significant digits.
 
 === contractor/skills/bid-leveler/SKILL.md ===
 ---
@@ -1814,6 +1869,11 @@ Reads the Main Contractor's inquiry exactly as received (any workbook layout, or
 
 On exit 3 (`status: NEEDS_ENGINEER`) ask `ask_now` only, record the answer as an engineer Fact, and re-run. Then ask the `eitl_next_question` returned by the script, one question per turn, before moving to `../trade-quotation-builder/SKILL.md`. The output's `provenance` (and the register's `Provenance` sheet) lists the Facts used.
 
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Priced rows are checked for item-numbering continuity (skips, repeats, steps back, restarts) like attendance rows.
+- `--source-boq <client BOQ.xlsx>` with `contract.source_boq` (same shape as `pricing`) compares the RFQ with the BOQ it was copied from: dropped or added lines, changed quantities, units, descriptions and fixed amounts. The agent declares the cells that state the tax basis (`tax_basis_statements`: workbook, cell, basis); the engine shows each cell's text and asks when the bases differ.
+
 === subcontractor/skills/subcontract-payment-application/SKILL.md ===
 ---
 name: subcontract-payment-application
@@ -1855,6 +1915,14 @@ Every value is a Fact: `{"value", "source"}` with a document source (`file`, `lo
 4. Present `totals.amount_due_excl_vat`, `totals.amount_due_incl_vat`, `timeline.due_date`, `timeline.final_date_for_payment`, `timeline.pay_less_notice_deadline` and the `exposure` block (`amount_due_exposed` under a conditional payment clause, `retention_held_exposed`, `unagreed_variations_not_applied`, `disputed_contra_charges_not_deducted`), with the `provenance` ledger and any `warnings`.
 
 Sheets: `Measured_Work`, `Variations`, `Dayworks`, `Materials_On_Site`, `Contra_Charges`, `Summary`, `Payment_Timeline`, `Provenance`. All totals are Excel formulas so the Main Contractor's QS can audit them.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Rounding is PRESENTATION and is never asked before a fact that changes the amount due. Measured lines may carry `prev_qty`, `prev_amount`, `this_qty`, `this_amount`, `cum_amount`: their printed arithmetic is checked first (a transposed figure is a DOCUMENT_CONFLICT), and over-measured lines plus a provisional valuation are returned with any question.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
+- **Rulings are tied to what they decided:** an Engineer ruling on a document conflict records `decided` (the statement values, the readings shown, the previous-certificate figure or the change value); if the documents change, the ruling is not applied (`RULING_NOT_APPLIED`) and the conflict is asked again. Spreadsheet floats are read at 15 significant digits.
 
 === subcontractor/skills/subcontract-terms-risk-review/SKILL.md ===
 ---
@@ -1901,6 +1969,10 @@ Segments a subcontract document into numbered clauses using its own numbering la
 - Each row has the full verbatim `clause_text`, the percentages, durations and every number written in that clause (reading aids, never used in a calculation), the `basis` (`KEYWORD_MATCH` or `AGENT_CITED_CLAUSE_ID`) and a citation such as `[Subcontract.pdf - Page 11 - Clause 2]`.
 - `status` is `PROPOSED_FOR_ENGINEER_REVIEW` while any row is undecided. Ask the returned `next_review_question` (one flag per turn), add the answer to `engineer_review[]`, and re-run. `status: ok` means every flag is decided; the `provenance` ledger and `Provenance` sheet list each decision.
 - Feed confirmed retention, payment periods and conditional payment clauses into `../subcontract-payment-application/SKILL.md` as document Facts citing the clause, and price confirmed deemed inclusions in `../trade-quotation-builder/SKILL.md`.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- A bracketed figure stays with its words when the figure carries a sign ("(5%)"), when its bracket opened on the previous line, when a running header / footer sits between the words and the figure (page break), and in the figures-first form wrapped at the figure ("14 (fourteen) days"). A label that repeats (an exhibit or appendix numbering 1, 2, 3 again) opens a qualified numbering block (`B2/1`, or names from `numbering_block_names`) so appendix items never collide with clause numbers.
 
 === subcontractor/skills/subcontractor-router/SKILL.md ===
 ---
@@ -1982,6 +2054,13 @@ Every value that changes a rate or a total is a Fact: `{"value": ..., "source": 
    - Exit 5: LibreOffice recalculation disagrees with the Decimal engine. Do not submit.
 4. `formula_verification.status` must be `ok`. Quote `total_quotation_excl_tax`, or `total_quotation_incl_tax` with `total_quotation_excl_tax_equivalent`. Attach the `provenance` ledger (also the `Provenance` sheet).
 5. Report `rate_only_items_priced_not_extended` separately: these rates carry no quantity and are invisible in the total.
+
+## Round-4 behaviours (conflicts as facts, findings before questions)
+
+- Every missing fact is listed in one envelope ordered by impact (each unquoted, unclassified or unknown line, each formula rate cell, markup and margin both given, tax basis, rounding last); the run never stops at the first one.
+- **Findings before questions, provisional result:** every flag the cited figures already show is computed first and returned in `findings_so_far` with the question; where possible the envelope also carries a `provisional` result (pending items left blank, never filled) and a `confirmation_table` (every pending item with its cited options; rounding and other PRESENTATION items are deferred until the rest is settled).
+- **One fact stated twice:** any record value may be `{"statements": [{value, source}, ...], "ruling": {...}}`; agreeing statements are accepted with every citation, differing ones are a `DOCUMENT_CONFLICT` decided only by the Engineer.
+- **Engineer sources:** record the request text under `task_request`; an engineer source whose question or answer is that text (or whose question is the answer) is refused and the fact is asked again.
 
 === supplier/skills/delivery-schedule-from-programme/SKILL.md ===
 ---
