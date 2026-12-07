@@ -1698,6 +1698,8 @@ def parse_boq_with_schema(
             "currency_tokens": currency_tokens, "decimal_comma_mode": dec_comma_mode,
             "ditto_phrases": [str(t).strip().lower() for t in (sem.get("ditto_phrases") or []) if str(t).strip()],
             "data_start_row": start_r, "data_end_row": end_r,
+            "bound_cols": sorted({c for c in (code_c, cat_c, desc_c, unit_c, qty_c, rate_c, amt_c) if c}
+                                 | {int(a["col"]) for a in extra_attr_cols if a.get("col")}),
         }
         non_item_amounts: list[dict[str, Any]] = []
         sheet_measured_cnt = 0
@@ -2266,7 +2268,11 @@ def parse_boq_with_schema(
     hs_findings = _hidden_sheet_findings(wb_v, wb_f, parsed_rows, spec_by_name)
     anomalies.extend(hs_findings)
     pending = hidden_sheet_questions(source_path.name, hs_findings, rulings_all)
-    anomalies.extend(_hidden_column_findings(wb_v, wb_f, sheet_cells))
+    hc = _hidden_column_findings(wb_v, wb_f, sheet_cells)
+    anomalies.extend(hc)
+    ub = _unbound_column_findings(wb_v, wb_f, sheet_cells, parsed_rows)
+    anomalies.extend(ub)
+    pending.extend(hidden_sheet_questions(source_path.name, hc + ub, rulings_all))
     c_anoms, c_questions = document_consistency_checks(
         source_path.name, parsed_rows, sheet_cells, rulings_all,
         plausibility=schema.get("plausibility_rules"), ledger=fact_ledger,
@@ -2373,8 +2379,8 @@ def _word_abbreviates(short: str, full: str) -> bool:
     """`short` is `full`, or (for a word, not a number) the beginning of it: "exc" / "excav" for "excavation"."""
     if short == full:
         return True
-    if short[0].isdigit() or full[0].isdigit():
-        return False
+    if short[0].isdigit() or full[0].isdigit() or len(short) < 2:
+        return False  # numbers match only exactly; an abbreviation keeps at least two letters ("d" is a reference)
     return full.startswith(short)
 
 
@@ -2404,8 +2410,9 @@ HIDDEN_SHEET_MATCH_RULES = {
         "hidden text: a truncated, abbreviated or re-wrapped copy), and the row holds the item's exact quantity, rate "
         "or amount"),
     "abbreviated_description_unique": (
-        "R6: the word rule of R5 holds for exactly ONE bill item (no other item's description fits the hidden text) "
-        "and the row holds a non-zero number"),
+        "R6: the hidden text is a truncated / abbreviated form of exactly ONE bill item's description (no other "
+        "item's description fits it) and the row holds a non-zero number; a bill description that is merely the start "
+        "of a longer hidden text needs a number of R5"),
 }
 
 
@@ -2423,11 +2430,11 @@ def _hidden_sheet_findings(
     """
     findings: list[dict[str, Any]] = []
     actionable = [r for r in parsed_rows if r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY")]
-    bill_desc: dict[str, ParsedBOQRow] = {}
+    bill_desc: dict[str, list[ParsedBOQRow]] = {}
     for r in actionable:
         k = _norm_text(r.raw_description)
         if k:
-            bill_desc.setdefault(k, r)
+            bill_desc.setdefault(k, []).append(r)
     by_qty_rate: dict[tuple[Decimal, Decimal], list[ParsedBOQRow]] = {}
     for r in parsed_rows:
         if r.row_kind != "MEASURED_ITEM":
@@ -2470,8 +2477,8 @@ def _hidden_sheet_findings(
 
     def _word_candidates(hw: list[str]) -> list[tuple[str, str, list[tuple[int, int]]]]:
         """Bill items whose description the hidden words abbreviate (or that abbreviate the hidden words)."""
-        if not hw or not any(not w[0].isdigit() for w in hw):
-            return []
+        if not hw or not any(not w[0].isdigit() and len(w) >= 2 for w in hw):
+            return []  # an item reference ("D2", "(a)", "1.2") is not a description
         sets = [(prefix_ix if not w[0].isdigit() else word_ix).get(w, set()) for w in hw]
         cand_ids = set.intersection(*sets) if sets else set()
         out = []
@@ -2525,7 +2532,19 @@ def _hidden_sheet_findings(
             candidates: list[dict[str, Any]] = []
             match = next((t for t in texts if _norm_text(t) in bill_desc), None)
             if match:
-                item, how = bill_desc[_norm_text(match)], "description"
+                same = bill_desc[_norm_text(match)]
+                row_vals = {Decimal(str(v)) for _, v in nums}
+                for it in same:
+                    eq = {fld: str(d) for fld, d in _item_numbers(it).items() if d in row_vals}
+                    candidates.append({"bill_item": it.master_boq_id, "bill_description": it.raw_description[:160],
+                                       "hidden_text": match[:160], "text_read_from": "row", "direction": "equal",
+                                       "equal_numbers": eq})
+                anchored = [c for c in candidates if c["equal_numbers"]]
+                if anchored:
+                    candidates = anchored  # the bill repeats this description: the lines whose numbers the row holds
+                item, how = by_id.get(candidates[0]["bill_item"], same[0]), "description"
+                if len(candidates) == 1:
+                    candidates = []
             if item is None and len(nums) >= 2 and texts:
                 vals = {Decimal(str(v)) for _, v in nums}
                 for q in vals:
@@ -2601,7 +2620,7 @@ def _hidden_sheet_findings(
                     how = "abbreviated_description+number"
                     candidates = anchored
                     item = by_id[anchored[0]["bill_item"]]
-                elif len(candidates) == 1:
+                elif len(candidates) == 1 and candidates[0]["direction"] == "hidden_text_abbreviates_bill":
                     how = "abbreviated_description_unique"
                     item = by_id[candidates[0]["bill_item"]]
                 else:
@@ -2668,7 +2687,53 @@ def hidden_sheet_questions(file_name: str, findings: list[dict[str, Any]], rulin
     """One question per hidden sheet that holds numbers: what it is decides whether its numbers may be used, removed
     or raised with the issuer. Options are the treatments; the evidence (every matched row) is in the finding."""
     out: list[dict[str, Any]] = []
+    col_findings = [f for f in findings if f.get("type") in ("UNBOUND_COLUMN_WITH_NUMBERS", "HIDDEN_COLUMN_WITH_NUMBERS")]
+    for kind in ("HIDDEN_COLUMN_WITH_NUMBERS", "UNBOUND_COLUMN_WITH_NUMBERS"):
+        lst = [f for f in col_findings if f["type"] == kind]
+        if not lst:
+            continue
+        fld = f"{'hidden' if kind.startswith('HIDDEN') else 'unbound'}_columns[{file_name}]"
+        if _ruling(rulings or {}, fld) is not None:
+            continue
+        where = "; ".join(f"'{f['sheet']}' " + ", ".join(f"{c['column']}" + (f" ('{c['header']}')" if c.get('header') else "")
+                                                       for c in f.get("columns", [])[:6]) for f in lst[:6])
+        n_cells = sum(int(f.get("non_zero_numeric_cells") or len(f.get("rows") or [])) for f in lst)
+        q = Question(
+            fld, "Numbers beside the bill in hidden or undeclared columns may be other tenders' rates or an estimate "
+                 "(leaked rates) or a working column; using, removing or ignoring them is the Engineer's call.",
+            f"{file_name}: {'hidden' if kind.startswith('HIDDEN') else 'undeclared'} columns hold {n_cells} numbers on "
+            f"the bill's item rows in {len(lst)} sheet(s) ({where}{' ...' if len(lst) > 6 else ''}). What are they?",
+            f"{file_name}: أعمدة {'مخفية' if kind.startswith('HIDDEN') else 'غير معلنة'} تحتوي {n_cells} رقماً على بنود "
+            f"المقايسة في {len(lst)} ورقة ({where}). ما هي؟",
+            [{"value": "not_tender_content_raise_with_issuer", "label": "other rates / an estimate: do not use; raise with the issuer",
+              "source": {"type": "document", "file": file_name, "locator": where[:200]}},
+             {"value": "part_of_the_bill", "label": "part of the bill: declare the column in the schema"},
+             {"value": "working_column_ignore", "label": "a working column of no commercial meaning"}],
+            "MATERIAL",
+        )
+        out.append({"field": fld, "reason": f"'{fld}' holds numbers outside the bill layout", "question": q.as_dict()})
     for f in findings:
+        if f.get("type") == "UNBOUND_COLUMN_WITH_NUMBERS_PER_SHEET":
+            fld = f"unbound_columns[{file_name}:{f['sheet']}]"
+            if _ruling(rulings or {}, fld) is not None:
+                continue
+            cols_txt = ", ".join(f"{c['column']} ('{c['header']}', {c['cells']} cells)" for c in f["columns"][:8])
+            q = Question(
+                fld, "Numbers beside the bill in columns the schema does not read may be other tenders' rates or an "
+                     "estimate (leaked rates) or a working column; using, removing or ignoring them is the Engineer's call.",
+                f"{file_name} sheet '{f['sheet']}': columns {cols_txt}{' ...' if len(f['columns']) > 8 else ''} hold numbers on "
+                "the bill's item rows but are not part of the declared bill layout. What are they?",
+                f"{file_name} الورقة '{f['sheet']}': الأعمدة {cols_txt} تحتوي أرقاماً على بنود المقايسة وليست ضمن تخطيط المقايسة "
+                "المعلن. ما هي؟",
+                [{"value": "not_tender_content_raise_with_issuer", "label": "other rates / an estimate: do not use; raise with the issuer",
+                  "source": {"type": "document", "file": file_name,
+                             "locator": f"{f['sheet']}!{f['columns'][0]['column']} ('{f['columns'][0]['header']}')"}},
+                 {"value": "part_of_the_bill", "label": "part of the bill: declare the column in the schema"},
+                 {"value": "working_column_ignore", "label": "a working column of no commercial meaning"}],
+                "MATERIAL",
+            )
+            out.append({"field": fld, "reason": f"'{fld}' holds numbers outside the bill layout", "question": q.as_dict()})
+            continue
         if f.get("type") not in ("HIDDEN_SHEET_PRICED_COPY_OF_BILL", "HIDDEN_SHEET_WITH_NUMERIC_CONTENT"):
             continue
         fld = f"hidden_sheet[{file_name}:{f['sheet']}]"
@@ -2721,13 +2786,72 @@ def _hidden_column_findings(wb_v: Any, wb_f: Any, sheet_cells: dict[str, dict[st
                     cells.append(f"{get_column_letter(c)}{r}={v}")
         if cells:
             cols = sorted({re.match(r"[A-Z]+", x).group(0) for x in cells}, key=column_index_from_string)
+            hdrs = {}
+            for cl in cols:
+                ci = column_index_from_string(cl)
+                hdrs[cl] = " / ".join(str(ws_v.cell(rr, ci).value).strip() for rr in range(1, r0)
+                                      if isinstance(ws_v.cell(rr, ci).value, str) and str(ws_v.cell(rr, ci).value).strip())[:60]
             out.append({
                 "sheet": sname, "type": "HIDDEN_COLUMN_WITH_NUMBERS", "cell": ",".join(cols),
+                "columns": [{"column": cl, "header": hdrs[cl], "cells": sum(1 for x in cells if re.match(r"[A-Z]+", x).group(0) == cl)}
+                            for cl in cols],
+                "non_zero_numeric_cells": len(cells),
                 "detail": (f"Hidden column(s) {', '.join(cols)} of bill '{sname}' hold {len(cells)} non-zero numbers on "
                            "the bill's data rows (all listed). Rule: any non-zero numeric cell in a hidden column of a "
                            "bound bill, between its first and last data row."),
                 "rows": cells,
             })
+    return out
+
+
+def _unbound_column_findings(wb_v: Any, wb_f: Any, sheet_cells: dict[str, dict[str, Any]],
+                             rows: list[ParsedBOQRow]) -> list[dict[str, Any]]:
+    """Visible columns of a bound bill that the schema does not read but that hold numbers on the bill's item rows
+    (other tenders' rates, an estimate, a working column). Every column is listed with its header text and every
+    non-zero cell; the Agent judges what they are (an evidence table, not a rule). Hidden columns are reported by
+    `_hidden_column_findings`."""
+    out: list[dict[str, Any]] = []
+    for sname, spec in sheet_cells.items():
+        if spec.get("pdf") or sname not in wb_f.sheetnames:
+            continue
+        ws_f, ws_v = wb_f[sname], wb_v[sname]
+        bound = set(spec.get("bound_cols") or [])
+        hidden: set[int] = set()
+        for key, dim in ws_f.column_dimensions.items():
+            if dim.hidden:
+                lo = int(dim.min or column_index_from_string(key))
+                hidden.update(range(lo, int(dim.max or lo) + 1))
+        item_rows = [r.row_number for r in rows if r.sheet_name == sname
+                     and r.row_kind in ("MEASURED_ITEM", "PROVISIONAL_SUM", "RATE_ONLY")]
+        if not item_rows:
+            continue
+        r0 = int(spec.get("data_start_row") or 1)
+        cols: dict[int, list[str]] = {}
+        for c in range(1, (ws_v.max_column or 0) + 1):
+            if c in bound or c in hidden:
+                continue
+            for r in item_rows:
+                v = ws_v.cell(r, c).value
+                if isinstance(v, (int, float, Decimal)) and not isinstance(v, bool) and v != 0:
+                    cols.setdefault(c, []).append(f"{get_column_letter(c)}{r}={v}")
+        if not cols:
+            continue
+        headers = {}
+        for c in cols:
+            hdr = [str(ws_v.cell(r, c).value).strip() for r in range(1, r0) if isinstance(ws_v.cell(r, c).value, str)
+                   and str(ws_v.cell(r, c).value).strip()]
+            headers[get_column_letter(c)] = " / ".join(hdr)[:60]
+        letters = [get_column_letter(c) for c in sorted(cols)]
+        out.append({
+            "sheet": sname, "type": "UNBOUND_COLUMN_WITH_NUMBERS", "state": "visible",
+            "columns": [{"column": get_column_letter(c), "header": headers[get_column_letter(c)], "cells": len(cols[c]),
+                         "first_cells": cols[c][:5]} for c in sorted(cols)],
+            "non_zero_numeric_cells": sum(len(v) for v in cols.values()),
+            "detail": (f"Bill '{sname}': {len(cols)} column(s) the schema does not read ({', '.join(letters[:12])}"
+                       f"{' ...' if len(letters) > 12 else ''}; headers {', '.join(repr(headers[x]) for x in letters[:4])}) "
+                       f"hold {sum(len(v) for v in cols.values())} non-zero numbers on the bill's item rows. Rule: a "
+                       "visible, unbound column with a non-zero number on any item row."),
+        })
     return out
 
 
@@ -2749,6 +2873,15 @@ def _family_stem(t: str) -> str:
     s = re.sub(r"\d+(?:[.,/x×:\-]\d+)*", " ", s)
     s = re.sub(r"[^\w\s]|_", " ", s)
     return re.sub(r"\s+", " ", s).strip()
+
+
+_LIST_MARKER_RE = re.compile(r"^\s*\(?(?:[ivxlcdm]{1,6}|[a-z])\)\s*|^\s*\(?(?:[ivxlcdm]{1,6}|[a-z])\.\s+", re.I)
+
+
+def _item_stem(t: str) -> str:
+    """A bill line's description for family / sibling comparison: its leading list marker ("(i)", "ii)", "b)", "c.")
+    removed, then every number removed (see `_family_stem`)."""
+    return _family_stem(_LIST_MARKER_RE.sub("", str(t or ""), count=1))
 
 
 def _norm_unit(u: str) -> str:
@@ -2978,7 +3111,8 @@ def document_consistency_checks(
     3. Duplicates: measured items with the same description, unit and quantity (flag), and provisional sums with the
        same description (flag + question: counting a sum twice changes the tender sum).
     4. Quantity outliers: a quantity that differs by `quantity_outlier_ratio` (a Fact) or more from every related
-       item (same description family, sibling, or same section and unit) -> flag + question with the evidence.
+       item (same description family, siblings, or a `related_item_groups` entry the Agent declares with its reason,
+       e.g. prime coat vs wearing course) -> flag + question with the evidence. In a group of two, both are shown.
     A threshold that is not a Fact is asked; the checks that need it are listed as not run, everything else is still
     reported. Comparisons are exact; nothing here changes a parsed value. `rulings` holds recorded answers.
     """
@@ -3063,7 +3197,19 @@ def document_consistency_checks(
         target_fld = "amount"
         if target is None and r.rate is not None:
             target, target_fld = to_decimal(r.rate), "rate"
-        stated = vals
+        # A figure followed by "per <unit>" or "/<unit>" states a RATE ("R7500 per month", "R500/member"), not the
+        # line's amount: it is reported as evidence, never compared with the amount column.
+        clean_desc = _INVISIBLE_BIDI_RE.sub(" ", str(r.raw_description)).translate(_ARABIC_DIGITS_MAP)
+        rates_stated = [v for v in vals if re.match(r"\s*(?:per\b|/\s*[^\W\d_])", clean_desc[v["end"]:], re.I)]
+        if rates_stated:
+            anomalies.append({"sheet": r.sheet_name, "row": r.row_number, "type": "RATE_STATED_IN_DESCRIPTION",
+                              "detail": (f"{desc_loc} states a rate: " + ", ".join(
+                                  repr(clean_desc[v['start']:min(len(clean_desc), v['end'] + 24)].strip())
+                                  for v in rates_stated) + "; not compared with the amount column."),
+                              "rows": [r.master_boq_id]})
+        stated = [v for v in vals if v not in rates_stated]
+        if not stated:
+            continue
         if target is None:
             if r.row_kind == "PROVISIONAL_SUM":
                 anomalies.append({"sheet": r.sheet_name, "row": r.row_number, "type": "STATED_VALUE_WITHOUT_AMOUNT",
@@ -3096,7 +3242,9 @@ def document_consistency_checks(
 
     # 2. Unit inconsistent with its description family (same heading, same description apart from its numbers).
     def section_of(r: "ParsedBOQRow") -> str:
-        return f"{r.sheet_name}::" + _family_stem(str(r.parent_heading or "").split(">")[-1])
+        # The whole heading chain: a short description ("Supply", "(i) 900mm") is only comparable with lines under the
+        # same chain of headings, never with a namesake under another heading.
+        return f"{r.sheet_name}::" + " > ".join(_family_stem(h) for h in str(r.parent_heading or "").split(">"))
 
     def unit_key(u: str) -> str:
         return canonical_unit(u) or _norm_unit(u)
@@ -3108,11 +3256,10 @@ def document_consistency_checks(
                   and "LUMP_SUM_ITEM" not in r.anomalies and "PERCENTAGE_OF_BASE_ITEM" not in r.anomalies]
     fam: dict[tuple[str, str], list["ParsedBOQRow"]] = {}
     for r in measurable:
-        stem = _family_stem(r.raw_description)
+        stem = _item_stem(r.raw_description)
         if not stem:
             continue
-        parent = _family_stem(str(r.parent_heading or "").split(">")[-1])
-        fam.setdefault((parent, stem), []).append(r)
+        fam.setdefault((section_of(r), stem), []).append(r)
 
     def unit_question(fld: str, grp: list["ParsedBOQRow"], kind: str, rule: str) -> None:
         ruled = _ruling(rulings, fld)
@@ -3144,6 +3291,7 @@ def document_consistency_checks(
         if len({unit_key(r.unit) for r in grp}) < 2:
             continue
         exact_family_ids.add(frozenset(x.master_boq_id for x in grp))
+        parent = parent.split("::", 1)[-1].split(" > ")[-1]
         unit_question(f"unit_family[{(parent + ' / ' if parent else '') + stem}]"[:160], grp,
                       "UNIT_INCONSISTENT_WITH_FAMILY", "Items with the same description apart from their numbers")
 
@@ -3188,14 +3336,9 @@ def document_consistency_checks(
         not_run.append("sibling unit comparison (plausibility_rules.sibling_word_differences not given)")
     else:
         for sec, grp in by_section.items():
-            stems = {x.master_boq_id: _family_stem(x.raw_description).split() for x in grp}
-            parent_of: dict[str, str] = {x.master_boq_id: x.master_boq_id for x in grp}
-
-            def find(a: str) -> str:
-                while parent_of[a] != a:
-                    parent_of[a] = parent_of[parent_of[a]]
-                    a = parent_of[a]
-                return a
+            stems = {x.master_boq_id: _item_stem(x.raw_description).split() for x in grp}
+            sib_of: dict[str, list["ParsedBOQRow"]] = {x.master_boq_id: [] for x in grp}
+            unit_pairs: dict[frozenset[str], dict[str, "ParsedBOQRow"]] = {}
             for i, a in enumerate(grp):
                 wa = stems[a.master_boq_id]
                 sa = set(wa)
@@ -3203,22 +3346,29 @@ def document_consistency_checks(
                     wb = stems[b.master_boq_id]
                     if not wa or not wb or abs(len(wa) - len(wb)) > k_sib or len(sa ^ set(wb)) > 2 * k_sib:
                         continue
-                    if _word_distance(wa, wb, k_sib) <= k_sib:
-                        parent_of[find(a.master_boq_id)] = find(b.master_boq_id)
-            comps: dict[str, list["ParsedBOQRow"]] = {}
+                    # Siblings: at most k words apart AND at least one word (of two letters or more) in common, so two
+                    # short descriptions with nothing in common ("50 mm dia." / "Concrete casing") are not siblings.
+                    if not any(len(w) >= 2 for w in sa & set(wb)):
+                        continue
+                    if _word_distance(wa, wb, k_sib) > k_sib:
+                        continue
+                    sib_of[a.master_boq_id].append(b)
+                    sib_of[b.master_boq_id].append(a)
+                    ua, ub = unit_key(a.unit), unit_key(b.unit)
+                    if ua != ub:
+                        grp_ = unit_pairs.setdefault(frozenset((ua, ub)), {})
+                        grp_[a.master_boq_id], grp_[b.master_boq_id] = a, b
             for x in grp:
-                comps.setdefault(find(x.master_boq_id), []).append(x)
-            for comp in comps.values():
-                if len(comp) < 2:
-                    continue
-                sibling_groups.append(comp)
-                if len({unit_key(x.unit) for x in comp}) < 2:
-                    continue
+                if sib_of[x.master_boq_id]:
+                    sibling_groups.append([x, *sib_of[x.master_boq_id]])
+            # One finding per section and pair of units (every line of that pair listed), never one per line.
+            for upair, members in unit_pairs.items():
+                comp = sorted(members.values(), key=lambda r: (r.sheet_name, r.row_number))
                 if frozenset(x.master_boq_id for x in comp) in exact_family_ids:
                     continue  # already asked as an exact description family
-                unit_question(f"unit_siblings[{sec[:80]} / {_family_stem(comp[0].raw_description)[:60]}]"[:160], comp,
+                unit_question(f"unit_siblings[{sec.split('::', 1)[-1][-70:]} / {'|'.join(sorted(upair))}]"[:160], comp,
                               "UNIT_INCONSISTENT_WITH_SIBLINGS",
-                              f"Items of one section whose descriptions differ by at most {k_sib} word(s)")
+                              f"Items of one section whose descriptions differ by at most {k_sib} word(s) and share a word")
 
     # 3. Duplicates. Measured items: flag only (a repeated block may be legitimate). Provisional sums: flag + question.
     def _is_ditto(r: "ParsedBOQRow") -> bool:
@@ -3282,8 +3432,16 @@ def document_consistency_checks(
             groups.append(("same description apart from its numbers, same heading", grp))
         for comp in sibling_groups:
             groups.append((f"sibling descriptions (at most {k_sib} word(s) apart), same section", comp))
-        for sec, grp in by_section.items():
-            groups.append(("same section, same unit", grp))
+        # Related items the Agent declares from its reading (prime coat and wearing course cover one area, formwork and
+        # concrete of one element ...): each group cites its reason; the engine only compares the quantities.
+        by_ref = {x.master_boq_id: x for x in measurable}
+        by_ref.update({f"{x.sheet_name}!R{x.row_number}": x for x in measurable})
+        for g in (plausibility or {}).get("related_item_groups") or []:
+            if not isinstance(g, dict) or not str(g.get("reason") or "").strip():
+                continue
+            members = [by_ref[str(i)] for i in g.get("items") or [] if str(i) in by_ref]
+            if len(members) >= 2:
+                groups.append((f"related items declared by the Agent: {str(g['reason'])[:120]}", members))
         flagged: dict[str, dict[str, Any]] = {}
         for basis, grp in groups:
             by_unit: dict[str, list[tuple[Decimal, "ParsedBOQRow"]]] = {}
@@ -3314,12 +3472,13 @@ def document_consistency_checks(
                         near = min(others, key=lambda t: abs((t[0] / cl[0][0]).ln()))
                         outs.append((cl[0], near))
                 for (qd, x), (qn, xn) in outs:
-                    if x.master_boq_id in flagged:
-                        continue
+                    if x.master_boq_id in flagged or (len(lst) == 2 and xn.master_boq_id in flagged):
+                        continue  # a pair is one finding (either line may be the typing error)
                     peers = [t for t in lst if t[1] is not x]
                     factor = (qd / qn) if qd >= qn else (qn / qd)
                     flagged[x.master_boq_id] = {
                         "row": x, "basis": basis, "factor": _clean_sum(factor.quantize(Decimal("0.01"))),
+                        "pair": len(lst) == 2,
                         "nearest": xn, "nearest_qty": qn,
                         "peers": [{"master_boq_id": t[1].master_boq_id, "quantity": str(t[0]), "unit": t[1].unit,
                                    "description": t[1].raw_description[:60],
@@ -3334,9 +3493,11 @@ def document_consistency_checks(
                                          f"of {fx['factor']} from the nearest related item {n_loc} = {fx['nearest_qty']} "
                                          f"('{fx['nearest'].raw_description[:50]}'); compared with: {fx['basis']}; rule: "
                                          f"factor >= quantity_outlier_ratio {ratio} against every related item."),
-                              "rows": [mid], "evidence": fx["peers"], "factor": str(fx["factor"])})
-            if "QUANTITY_ORDER_OF_MAGNITUDE_OUTLIER" not in x.anomalies:
-                x.anomalies.append("QUANTITY_ORDER_OF_MAGNITUDE_OUTLIER")
+                              "rows": [mid] + ([fx["nearest"].master_boq_id] if fx["pair"] else []),
+                              "evidence": fx["peers"], "factor": str(fx["factor"])})
+            for y in [x] + ([fx["nearest"]] if fx["pair"] else []):
+                if "QUANTITY_ORDER_OF_MAGNITUDE_OUTLIER" not in y.anomalies:
+                    y.anomalies.append("QUANTITY_ORDER_OF_MAGNITUDE_OUTLIER")
             fld = f"quantity_outlier[{mid}]"
             if _ruling(rulings, fld) is not None:
                 continue
@@ -3344,8 +3505,9 @@ def document_consistency_checks(
                               "(an extra or a missing zero) and misprices the line by that factor.",
                          f"{q_loc} gives {x.quantity} {x.unit} for '{x.raw_description[:70]}', {fx['factor']} times the "
                          f"nearest related item {n_loc} ({fx['nearest_qty']} {fx['nearest'].unit}, "
-                         f"'{fx['nearest'].raw_description[:50]}'; compared with: {fx['basis']}). Is the quantity right "
-                         "as printed?",
+                         f"'{fx['nearest'].raw_description[:50]}'; compared with: {fx['basis']}). "
+                         + ("Only these two lines are related, so either may be the error. " if fx["pair"] else "")
+                         + "Is the quantity right as printed?",
                          f"{q_loc} يذكر {x.quantity} {x.unit} للبند '{x.raw_description[:70]}'، أي {fx['factor']} ضعف البند "
                          f"المرتبط الأقرب {n_loc} ({fx['nearest_qty']}). هل الكمية صحيحة كما هي مطبوعة؟",
                          [{"value": str(x.quantity), "label": "right as printed", "source": doc(q_loc)},
@@ -3658,11 +3820,16 @@ def compare_boq_documents(
             if va is not None and vb is not None and va != vb:
                 changed.append((fld, str(va), str(vb)))
             elif (va is None) != (vb is None) and fld == "quantity":
-                changed.append((fld, str(va), str(vb)))
+                # 0 in one document and a blank / dash in the other (a zero printed as "-") is listed apart: it is a
+                # presentation difference, not a different quantity, and does not by itself ask which bill governs.
+                zero_blank = (va == 0 and vb is None) or (vb == 0 and va is None)
+                changed.append(("quantity_zero_vs_blank" if zero_blank else fld, str(va), str(vb)))
         if dkey(ra) != dkey(rb):
-            changed.append(("description", ra.raw_description[:120], rb.raw_description[:120]))
+            cut = pair_rule.get((ra.master_boq_id, rb.master_boq_id), "").startswith("description cut short")
+            changed.append(("description_cut_short" if cut else "description", ra.raw_description[:120], rb.raw_description[:120]))
         for fld, va, vb in changed:
-            cell = {"unit": "unit", "quantity": "qty", "rate": "rate", "amount": "amount", "description": "description"}[fld]
+            cell = {"unit": "unit", "quantity": "qty", "quantity_zero_vs_blank": "qty", "rate": "rate", "amount": "amount",
+                    "description": "description", "description_cut_short": "description"}[fld]
             diffs.append({"item_code": ra.item_code, "description": ra.raw_description[:90], "field": fld,
                           file_a: va, file_b: vb, "paired_by": pair_rule.get((ra.master_boq_id, rb.master_boq_id)),
                           "locator_a": _cell_locator(cells_a, ra, cell), "locator_b": _cell_locator(cells_b, rb, cell)})
@@ -3684,21 +3851,23 @@ def compare_boq_documents(
                        f"({', '.join(sorted({d['field'] for d in diffs})) or 'none'}), {len(unpaired_a)} items only in "
                        f"{file_a}, {len(unpaired_b)} only in {file_b}."),
         })
-    if diffs and relation != "supersedes":
+    material = [d for d in diffs if d["field"] not in ("quantity_zero_vs_blank", "description_cut_short")]
+    if material and relation != "supersedes":
+        diffs_q = material
         fld = f"governing_boq[{file_a}|{file_b}]"
         if _ruling(rulings or {}, fld) is None:
             ex = "; ".join(f"{d['item_code'] or d['description'][:30]} {d['field']} {d[file_a]} ({d['locator_a']}) vs "
-                           f"{d[file_b]} ({d['locator_b']})" for d in diffs[:4])
+                           f"{d[file_b]} ({d['locator_b']})" for d in diffs_q[:4])
             q = Question(fld, "Two bills of the same tender state different quantities / units / amounts for the same "
                               "items; pricing the wrong one misprices every differing line.",
-                         f"{file_a} and {file_b} differ on {len(diffs)} paired items (e.g. {ex}). Which bill governs, "
+                         f"{file_a} and {file_b} differ on {len(diffs_q)} paired items (e.g. {ex}). Which bill governs, "
                          "or is one superseded by an addendum?",
-                         f"تختلف {file_a} و{file_b} في {len(diffs)} بنداً متطابقاً (مثال: {ex}). أي المقايستين هي "
+                         f"تختلف {file_a} و{file_b} في {len(diffs_q)} بنداً متطابقاً (مثال: {ex}). أي المقايستين هي "
                          "الحاكمة، أم أن إحداهما ملغاة بملحق؟",
                          [{"value": file_a, "label": f"{file_a} governs",
-                           "source": {"type": "document", "file": file_a, "locator": diffs[0]["locator_a"]}},
+                           "source": {"type": "document", "file": file_a, "locator": diffs_q[0]["locator_a"]}},
                           {"value": file_b, "label": f"{file_b} governs",
-                           "source": {"type": "document", "file": file_b, "locator": diffs[0]["locator_b"]}}],
+                           "source": {"type": "document", "file": file_b, "locator": diffs_q[0]["locator_b"]}}],
                          "DECISIVE")
             questions.append({"field": fld, "reason": f"'{fld}': two bills of the tender disagree", "question": q.as_dict()})
     return anomalies, questions
