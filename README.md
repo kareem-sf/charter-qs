@@ -191,7 +191,7 @@ uv run python skills/qto-takeoff-verifier/scripts/convert_dwg_to_dxf.py --measur
 
 Every push runs automated CI gates across Linux (with headless LibreOffice + Chromium) and Windows (`cp1252` console):
 - **Byte-Identical Sync & Repo Validator:** `24/24` self-contained skills, zero symlinks, AST zero-hardcode guard, CLI `--help` smoke tests (`0` errors).
-- **E2E & Regression Suite (`pytest`):** `53 passed` covering all 4 roles, external RFQs, DWG/Vector-PDF QTO, concept/no-BOQ inquiries, RTL Arabic PDF BOQs & embedded `FontFile2` `ToUnicode` CMap repair, PDF-to-Excel export, and multi-harness packaging.
+- **E2E & Regression Suite (`pytest`):** `54 passed` covering all 4 roles, external RFQs, DWG/Vector-PDF QTO, concept/no-BOQ inquiries, RTL Arabic PDF BOQs, repeated `HEADER` classification & embedded `FontFile2` `ToUnicode` CMap repair, PDF-to-Excel export, and multi-harness packaging.
 - **Routing & Scale Benchmarks (`run_evals_and_benchmarks.py`):** `22/22` (`100%`), `25k`-node SQLite FTS5 ingest in `< 1s`, `100 MB` streaming SHA-256 in `< 1 MB` RAM.
 - **Extreme & Brutal Adversarial Gauntlets:** `12/12` (`100%`) + `35/35` (`100%`, `48/48` pure-Arabic & `48/48` English routing accuracy, `100k`-node WAL concurrency & `1,000`-page streaming PDF).
 

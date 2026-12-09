@@ -25,6 +25,7 @@ import shutil
 import sys
 import tempfile
 from collections import OrderedDict
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -115,7 +116,9 @@ def export_parsed_pdf_boq_to_xlsx(
     force_unpriced: bool = False,
 ) -> dict[str, Any]:
     """Build a formula-verified Excel BOQ workbook from a `parse_pdf_boq_with_schema(..., return_report=True)` dict."""
-    rows: list[dict[str, Any]] = list(report.get("rows") or [])
+    rows: list[dict[str, Any]] = [
+        r for r in (report.get("rows") or []) if str(r.get("row_kind") or "").upper() != "HEADER"
+    ]
     if not rows:
         print("[FAIL] Zero parsed PDF BOQ rows available to export.", file=sys.stderr)
         sys.exit(3)
@@ -189,6 +192,8 @@ def export_parsed_pdf_boq_to_xlsx(
 
         for r in z_rows:
             rk = str(r.get("row_kind") or "MEASURED_ITEM").upper()
+            if rk == "HEADER":
+                continue
             code = str(r.get("item_code") or "").strip()
             desc = str(r.get("raw_description") or "").strip()
             unit = str(r.get("unit") or "").strip()
@@ -265,7 +270,8 @@ def export_parsed_pdf_boq_to_xlsx(
             for cc in range(1, 10):
                 ws.cell(r_idx, cc).border = GRID_BORDER
 
-        last_data_r = max(first_data_r, ws.max_row)
+        has_data_rows = ws.max_row >= first_data_r
+        last_data_r = ws.max_row if has_data_rows else first_data_r
         tot_r = _append_row_safe_text(
             ws,
             [
@@ -274,12 +280,12 @@ def export_parsed_pdf_boq_to_xlsx(
                 "",
                 None,
                 None,
-                f"=SUM(F{first_data_r}:F{last_data_r})",
+                f"=SUM(F{first_data_r}:F{last_data_r})" if has_data_rows else Decimal("0"),
                 "SUBTOTAL",
                 "",
                 "",
             ],
-            formula_cols={6},
+            formula_cols={6} if has_data_rows else frozenset(),
         )
         for cc in (2, 6):
             ws.cell(tot_r, cc).font = FONT_FORMULA_BOLD

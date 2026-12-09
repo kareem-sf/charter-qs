@@ -1764,3 +1764,146 @@ def test_pdf_boq_heading_guard_total_strip_and_font_cmap_repair(tmp_path: Path) 
     assert "repaired_text" in str(wb_e["Lot_2"]["B3"].value)
     assert "corruped_glyph" in str(wb_e["Font_Repair_Audit"]["D2"].value)
     wb_e.close()
+
+
+def test_pdf_repeated_column_header_classification_and_edge_guards(tmp_path: Path) -> None:
+    import pymupdf
+    import qs_pdf_vision
+
+    # 1. Unit guards for _is_pdf_column_header_row:
+    #    - Must recognize symbolic "#" / "№", bilingual multiline, and "(1) Item" / "Rate (15% VAT)" headers
+    assert qs_pdf_vision._is_pdf_column_header_row(
+        code_txt="#",
+        desc_txt="Description of Works & Technical Specifications\nوصف الأعمال والمواصفات الفنية",
+        unit_txt="Unit\nالوحدة",
+        qty_txt="(4) Estimated Bill Quantity\nالكمية",
+        rate_txt="Unit Rate (15% VAT)",
+        amt_txt="Total (4x5)",
+        row_sig=("#", "description", "unit", "qty", "rate", "total"),
+        seen_header_sigs=set(),
+        has_price_cols=True,
+        has_emitted_item=False,
+        eff_null_tokens=set(),
+        dec_comma_mode="auto",
+    ) is True
+
+    #    - Must REJECT real BOQ items repeating status tokens ("Included | Included | Included")
+    assert qs_pdf_vision._is_pdf_column_header_row(
+        code_txt="",
+        desc_txt="Testing and commissioning",
+        unit_txt="LS",
+        qty_txt="Included",
+        rate_txt="Included",
+        amt_txt="Included",
+        row_sig=("testing and commissioning", "ls", "included"),
+        seen_header_sigs=set(),
+        has_price_cols=True,
+        has_emitted_item=True,
+        eff_null_tokens=set(),
+        dec_comma_mode="auto",
+    ) is False
+
+    #    - Must REJECT Page-2 corrupted-OCR / unconfigured rate-only data item on a 6-col unpriced BOQ!
+    assert qs_pdf_vision._is_pdf_column_header_row(
+        code_txt="A",
+        desc_txt="Supply and install gate valve",
+        unit_txt="No",
+        qty_txt="lOO",
+        rate_txt="",
+        amt_txt="",
+        row_sig=("a", "supply and install gate valve", "no", "loo"),
+        seen_header_sigs=set(),
+        has_price_cols=True,
+        has_emitted_item=True,
+        eff_null_tokens=set(),
+        dec_comma_mode="auto",
+    ) is False
+
+    #    - Must RECOGNIZE 4-col unpriced table header even after a row-0 Bill Title Banner (pre-data)
+    assert qs_pdf_vision._is_pdf_column_header_row(
+        code_txt="Item",
+        desc_txt="Description",
+        unit_txt="Unit",
+        qty_txt="Quantity",
+        rate_txt="",
+        amt_txt="",
+        row_sig=("item", "description", "unit", "quantity"),
+        seen_header_sigs=set(),
+        has_price_cols=False,
+        has_emitted_item=False,
+        eff_null_tokens=set(),
+        dec_comma_mode="auto",
+    ) is True
+
+    # 2. Multi-page PDF BOQ with repeated headers on Page 1 & Page 2 (ZERO skip_col0_tokens):
+    #    - Both headers classified as HEADER (non-item)
+    #    - Cross-page continuation after Page 2 HEADER merges into Item 1
+    #    - Page 2 corrupted-OCR item ("lOO") is NOT swallowed as HEADER (stays MEASURED_ITEM + UNREADABLE_PDF_QTY)
+    #    - Real item with "Included | Included | Included" is NOT swallowed as HEADER
+    mp_pdf = tmp_path / "multipage_repeated_headers.pdf"
+    mp_doc = pymupdf.open()
+    for p_rows in [
+        [
+            ["Amount", "Rate", "Qty", "Unit", "Description", "#"],
+            ["", "", "120", "m3", "Excavation in ordinary soil to approved depth", "1."],
+        ],
+        [
+            ["Amount", "Rate", "Qty", "Unit", "Description", "#"],
+            ["", "", "", "", "including dewatering and disposal off site per specs", ""],
+            ["", "", "45", "m2", "Lean concrete blinding C15 100mm thick", "2."],
+            ["Included", "Included", "Included", "LS", "Testing and commissioning", "3."],
+        ],
+    ]:
+        pg = mp_doc.new_page(width=620, height=420)
+        xs_m = [25, 95, 165, 225, 285, 525, 595]
+        ys_m = [30 + i * 48 for i in range(len(p_rows) + 1)]
+        for y in ys_m:
+            pg.draw_line((xs_m[0], y), (xs_m[-1], y))
+        for x in xs_m:
+            pg.draw_line((x, ys_m[0]), (x, ys_m[-1]))
+        for ri, rv in enumerate(p_rows):
+            for ci, val in enumerate(rv):
+                if val:
+                    pg.insert_textbox(pymupdf.Rect(xs_m[ci] + 3, ys_m[ri] + 4, xs_m[ci + 1] - 3, ys_m[ri + 1] - 4), val, fontsize=8)
+    mp_doc.save(str(mp_pdf))
+    mp_doc.close()
+
+    mp_schema_p = tmp_path / "mp_schema_no_skip.json"
+    mp_schema_p.write_text(
+        json.dumps({
+            "currency": "EGP",
+            "expected_cols": 6,
+            "columns": {"amount_idx": 0, "rate_idx": 1, "qty_idx": 2, "unit_idx": 3, "description_idx": 4, "code_idx": 5},
+            "row_semantics": {"rate_only_tokens": ["included"]},
+            "sections": [{"zone_name": "Bill_1", "start_page": 1, "end_page": 2, "default_discipline": "Civil"}],
+        }),
+        encoding="utf-8",
+    )
+    mp_rep = json.loads(
+        _run_py("skills/qs-pdf/scripts/pdf_triage_and_crop.py", ["parse-boq", "--pdf", str(mp_pdf), "--schema-json", str(mp_schema_p)]).stdout
+    )
+    assert mp_rep["header_rows_count"] == 2
+    assert mp_rep["measured_items_count"] == 2
+    assert mp_rep["rate_only_count"] == 1
+    assert mp_rep["pricing_ready"] is True
+    assert mp_rep["unverified_qty_rows_count"] == 0
+    mp_items = [r for r in mp_rep["rows"] if r["row_kind"] in ("MEASURED_ITEM", "RATE_ONLY")]
+    assert len(mp_items) == 3
+    assert "dewatering and disposal" in mp_items[0]["raw_description"]
+    assert mp_items[1]["item_code"] == "2." and mp_items[1]["quantity"] == "45"
+    assert mp_items[2]["item_code"] == "3." and mp_items[2]["row_kind"] == "RATE_ONLY"
+
+    # Export to Excel must exclude HEADER rows cleanly (3 items only, zero circular formulas)
+    mp_xlsx = tmp_path / "mp_clean.xlsx"
+    mp_exp = json.loads(
+        _run_py("skills/qs-pdf/scripts/export_pdf_boq_to_xlsx.py", ["--pdf", str(mp_pdf), "--schema-json", str(mp_schema_p), "--out", str(mp_xlsx), "--currency", "EGP", "--unpriced"]).stdout
+    )
+    assert mp_exp["items_by_sheet"]["Bill_1"]["total_items"] == 3
+
+    # 3. Export guard: a parsed JSON with ONLY HEADER rows must fail cleanly (exit 3), never write circular =SUM(F2:F2)
+    hdr_only_p = tmp_path / "hdr_only.json"
+    hdr_only_p.write_text(
+        json.dumps({"currency": "EGP", "rows": [{"sheet_name": "Bill_1", "row_kind": "HEADER", "item_code": "#", "raw_description": "Description"}]}),
+        encoding="utf-8",
+    )
+    _run_py("skills/qs-pdf/scripts/export_pdf_boq_to_xlsx.py", ["--parsed-json", str(hdr_only_p), "--out", str(tmp_path / "hdr_only.xlsx")], expect_code=3)

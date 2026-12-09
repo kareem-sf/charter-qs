@@ -1225,6 +1225,8 @@ def ingest_path(
                     p_gov_by_id: dict[str, tuple[str, list[str]]] = {}
 
                     for row in pdf_rows:
+                        if row.row_kind == "HEADER":
+                            continue
                         pno_num = _resolve_pdf_boq_page_num(row, pdf_res.total_pages)
                         pno_loc = f"Page {pno_num}"
                         sys_id = _ensure_system_node(row.discipline)

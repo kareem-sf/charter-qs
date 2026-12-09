@@ -376,7 +376,7 @@ class ParsedBOQRow:
     sheet_name: str
     row_number: int
     item_code: str
-    row_kind: str  # HEADING | PREAMBLE | MEASURED_ITEM | PROVISIONAL_SUM | RATE_ONLY
+    row_kind: str  # HEADER | HEADING | PREAMBLE | MEASURED_ITEM | PROVISIONAL_SUM | RATE_ONLY
     raw_description: str
     full_inherited_description: str
     parent_heading: str

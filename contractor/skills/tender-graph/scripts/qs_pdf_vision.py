@@ -1127,6 +1127,7 @@ class PDFBOQParseResult(list):
             "font_corruption_warning": self.font_corruption_warning,
             "font_repair_summary": self.font_repair_summary,
             "rows_count": len(self),
+            "header_rows_count": sum(1 for r in self if r.row_kind == "HEADER"),
             "measured_items_count": sum(1 for r in self if r.row_kind == "MEASURED_ITEM"),
             "provisional_sums_count": sum(1 for r in self if r.row_kind == "PROVISIONAL_SUM"),
             "rate_only_count": sum(1 for r in self if r.row_kind == "RATE_ONLY"),
@@ -1168,6 +1169,7 @@ def summarize_pdf_boq_readiness(
         "unverified_qty_rows_count": len(unverified),
         "unverified_qty_rows": unverified,
         "rows_count": len(rows),
+        "header_rows_count": sum(1 for r in rows if r.row_kind == "HEADER"),
         "measured_items_count": sum(1 for r in rows if r.row_kind == "MEASURED_ITEM"),
         "provisional_sums_count": sum(1 for r in rows if r.row_kind == "PROVISIONAL_SUM"),
         "rate_only_count": sum(1 for r in rows if r.row_kind == "RATE_ONLY"),
@@ -1998,6 +2000,99 @@ def _is_pdf_total_summary_row(cells_text_low: str, subtotal_phrases: list[str], 
     return False
 
 
+def _is_pdf_column_header_row(
+    *,
+    code_txt: str,
+    desc_txt: str,
+    unit_txt: str,
+    qty_txt: str,
+    rate_txt: str,
+    amt_txt: str,
+    row_sig: tuple[str, ...],
+    seen_header_sigs: set[tuple[str, ...]],
+    has_price_cols: bool,
+    has_emitted_item: bool,
+    eff_null_tokens: set[str],
+    dec_comma_mode: str,
+) -> bool:
+    """Language-agnostic structural detector for BOQ table column-header rows (including repeated page headers)."""
+    if row_sig and row_sig in seen_header_sigs:
+        return True
+
+    def _is_header_label(s: str, max_len: int = 65, *, allow_symbolic: bool = False, allow_col_num_or_pct: bool = True) -> bool:
+        t = " ".join((s or "").split()).strip()
+        if not t or len(t) > max_len:
+            return False
+        if t.lower() in eff_null_tokens:
+            return False
+        if to_decimal(t, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode) is not None:
+            return False
+        if allow_symbolic and t in ("#", "№", "No", "No.", "NO", "NO."):
+            return True
+        alpha_cnt = sum(1 for ch in t if ch.isalpha())
+        digit_cnt = sum(1 for ch in t if ch.isdigit())
+        if alpha_cnt == 0:
+            return False
+        if digit_cnt > 0:
+            if not allow_col_num_or_pct:
+                return False
+            # Allow parenthesized column indices like "(1) Item", "(4) Qty", "Total (4x5)" or tax notes like "Rate (15% VAT)"
+            # while rejecting OCR-garbled numbers ("3O0?"), numeric item codes ("1.", "D-02"), or dimension/spec strings
+            stripped_notes = re.sub(r"\(\s*\d+(?:\s*[x×*]\s*\d+)?\s*\)|\b\d+(?:\.\d+)?\s*%", "", t).strip()
+            if not stripped_notes or any(ch.isdigit() for ch in stripped_notes):
+                return False
+            if sum(1 for ch in stripped_notes if ch.isalpha()) < 2:
+                return False
+        return True
+
+    qty_low = " ".join((qty_txt or "").split()).strip().lower()
+    rate_low = " ".join((rate_txt or "").split()).strip().lower()
+    amt_low = " ".join((amt_txt or "").split()).strip().lower()
+    desc_low = " ".join((desc_txt or "").split()).strip().lower()
+
+    # Column-label distinctness guard: real table headers assign distinct column titles to Qty, Rate, Amount,
+    # and Description, whereas data placeholder rows repeat tokens ("Included | Included | Included", "TBC | TBC | TBC").
+    if qty_low and (qty_low == rate_low or qty_low == amt_low or qty_low == desc_low):
+        return False
+    if rate_low and amt_low and rate_low == amt_low:
+        return False
+
+    qty_is_hdr = _is_header_label(qty_txt, 55)
+    rate_is_hdr = _is_header_label(rate_txt, 65)
+    amt_is_hdr = _is_header_label(amt_txt, 65)
+    unit_is_hdr = _is_header_label(unit_txt, 45)
+    desc_is_hdr = _is_header_label(desc_txt, 95)
+    code_ok = (not code_txt.strip()) or _is_header_label(code_txt, 45, allow_symbolic=True)
+
+    # Branch 1 (Strong multi-column header): qty + (rate or amount) + description are distinct non-numeric column labels
+    if (
+        qty_is_hdr
+        and (rate_is_hdr or amt_is_hdr)
+        and desc_is_hdr
+        and code_ok
+        and ((not unit_txt.strip()) or unit_is_hdr)
+    ):
+        return True
+
+    # Branch 2 (Unpriced 4-column table with NO rate/amount columns mapped in schema):
+    # Only before the first emitted BOQ item and before any header signature is cached, so Page 2..N
+    # corrupted-OCR or unconfigured rate-only data rows can NEVER be misclassified as HEADER!
+    if (
+        not has_price_cols
+        and not seen_header_sigs
+        and not has_emitted_item
+        and qty_is_hdr
+        and unit_is_hdr
+        and desc_is_hdr
+        and code_ok
+        and not rate_txt.strip()
+        and not amt_txt.strip()
+    ):
+        return True
+
+    return False
+
+
 def parse_pdf_boq_with_schema(
     pdf_path: Path,
     pdf_schema: dict[str, Any],
@@ -2351,6 +2446,7 @@ def parse_pdf_boq_with_schema(
             active_parent_desc = ""
             pending_parent: dict[str, Any] | None = None
             last_item_row: ParsedBOQRow | None = None
+            seen_header_sigs: set[tuple[str, ...]] = set()
 
             sec_code_i = code_i
             sec_ref_i = ref_i
@@ -2522,6 +2618,61 @@ def parse_pdf_boq_with_schema(
                         orig_desc_v = _orig_cell_str(sec_desc_i)
                         unit_v = " ".join(unit_lines)
                         ref_v = " ".join(ref_lines)
+                        qty_join = " ".join(qty_lines)
+                        rate_join = " ".join(rate_lines)
+                        amt_join = " ".join(amt_lines)
+
+                        # Language-agnostic repeated column-header row detection -> emit non-item HEADER row
+                        # without disturbing cur_heading, pending_parent, or cross-page last_item_row continuations!
+                        row_sig = tuple(_clean_cell(x).lower() for x in r if _clean_cell(x))
+                        sec_has_price_cols = sec_rate_i is not None or sec_amt_i is not None
+                        sec_has_emitted_item = last_item_row is not None or any(
+                            er.sheet_name == zone and er.row_kind in ("MEASURED_ITEM", "RATE_ONLY", "PROVISIONAL_SUM")
+                            for er in rows_out
+                        )
+                        if len(non_empty_indices) >= 3 and _is_pdf_column_header_row(
+                            code_txt=c0,
+                            desc_txt=desc_v,
+                            unit_txt=unit_v,
+                            qty_txt=qty_join,
+                            rate_txt=rate_join,
+                            amt_txt=amt_join,
+                            row_sig=row_sig,
+                            seen_header_sigs=seen_header_sigs,
+                            has_price_cols=sec_has_price_cols,
+                            has_emitted_item=sec_has_emitted_item,
+                            eff_null_tokens=eff_null_tokens,
+                            dec_comma_mode=dec_comma_mode,
+                        ):
+                            if row_sig:
+                                seen_header_sigs.add(row_sig)
+                            hdr_orig = orig_desc_v if (orig_desc_v and orig_desc_v != desc_v) else ""
+                            rows_out.append(
+                                ParsedBOQRow(
+                                    master_boq_id=f"PDFBOQ:{pdf_path.stem}:P{pno}:R{r_counter}",
+                                    sheet_name=zone,
+                                    row_number=pno * 1000 + r_counter,
+                                    row_kind="HEADER",
+                                    item_code=c0,
+                                    raw_description=desc_v,
+                                    full_inherited_description=" | ".join(_clean_cell(x) for x in r if _clean_cell(x)),
+                                    parent_heading=cur_heading,
+                                    preamble_context="",
+                                    discipline=cur_disc,
+                                    unit=unit_v,
+                                    quantity=None,
+                                    rate=None,
+                                    amount=None,
+                                    formula_str="",
+                                    is_hidden_row=False,
+                                    anomalies=[],
+                                    unrepaired_raw_description=hdr_orig,
+                                    font_repair_method=(
+                                        str(font_repair_report.get("method") or "") if hdr_orig else ""
+                                    ),
+                                )
+                            )
+                            continue
 
                         # Safe subtotal/summary banner filter (handles both explicit schema subtotal_phrases AND
                         # universal unquantified Lot/Grand Total rows, including priced RTL rows where Amount sits in col 0!)
