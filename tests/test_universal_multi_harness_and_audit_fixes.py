@@ -1907,3 +1907,367 @@ def test_pdf_repeated_column_header_classification_and_edge_guards(tmp_path: Pat
         encoding="utf-8",
     )
     _run_py("skills/qs-pdf/scripts/export_pdf_boq_to_xlsx.py", ["--parsed-json", str(hdr_only_p), "--out", str(tmp_path / "hdr_only.xlsx")], expect_code=3)
+
+
+def test_pdf_same_baseline_numeric_fragment_reconstruction_and_ambiguous_guard(tmp_path: Path):
+    """Regression test: reconstruct unambiguous same-baseline RTL/decimal qty fragments from page geometry
+    while recording raw fragments for provenance, and refuse ambiguous/non-numeric/spaced/stacked cells."""
+    import pymupdf
+
+    sys.path.insert(0, str(REPO_ROOT / "_shared"))
+    from qs_pdf_vision import (
+        _group_words_into_visual_bands,
+        _reconstruct_numeric_visual_band,
+        parse_pdf_boq_with_schema,
+    )
+
+    fs_map = {(1, 0): 11.04, (1, 1): 11.04, (1, 2): 11.04}
+
+    # 1a. Direct unit geometry: RTL-ordered same-baseline integer fragments ['08', '12'] -> '1208'
+    w_rtl_int = [
+        (345.29, 95.99, 357.73, 108.30, "08", 1, 0, 0),
+        (332.93, 95.99, 345.37, 108.30, "12", 1, 1, 0),
+    ]
+    bands_int = _group_words_into_visual_bands(w_rtl_int, fs_map)
+    assert len(bands_int) == 1
+    lines_int, meta_int = _reconstruct_numeric_visual_band(bands_int[0], fs_map, [])
+    assert lines_int == ["1208"]
+    assert meta_int is not None and meta_int["status"] == "RECONSTRUCTED_FROM_GEOMETRY"
+    assert meta_int["raw_fragments"] == ["08", "12"]
+
+    # 1b. Direct unit geometry: same-baseline decimal fragments ['75', '.', '75'] -> '75.75'
+    w_dec = [
+        (336.17, 660.07, 348.49, 672.38, "75", 1, 0, 0),
+        (332.69, 660.07, 336.21, 672.38, ".", 1, 1, 0),
+        (320.21, 660.07, 332.65, 672.38, "75", 1, 2, 0),
+    ]
+    bands_dec = _group_words_into_visual_bands(w_dec, fs_map)
+    assert len(bands_dec) == 1
+    lines_dec, meta_dec = _reconstruct_numeric_visual_band(bands_dec[0], fs_map, [])
+    assert lines_dec == ["75.75"]
+    assert meta_dec is not None and meta_dec["status"] == "RECONSTRUCTED_FROM_GEOMETRY"
+    assert meta_dec["raw_fragments"] == ["75", ".", "75"]
+
+    # 1c. Direct unit geometry: corrupted non-numeric fragment ['8', 'ذ'] -> NEVER guessed!
+    w_ambig = [
+        (343.97, 227.54, 350.17, 239.85, "8", 1, 0, 0),
+        (340.13, 227.54, 343.92, 239.85, "ذ", 1, 1, 0),
+    ]
+    bands_ambig = _group_words_into_visual_bands(w_ambig, fs_map)
+    assert len(bands_ambig) == 1
+    lines_ambig, meta_ambig = _reconstruct_numeric_visual_band(bands_ambig[0], fs_map, [])
+    assert lines_ambig == ["ذ8"]
+    assert meta_ambig is not None and meta_ambig["status"] == "AMBIGUOUS_FRAGMENTS"
+    assert meta_ambig["reconstructed"] is None
+    assert meta_ambig["raw_fragments"] == ["8", "ذ"]
+
+    # 1d. Direct unit geometry: spaced-apart numbers on same baseline ('12' and '34') -> NEVER concatenated into '1234'
+    w_spaced = [
+        (310.0, 100.0, 322.0, 112.0, "12", 1, 0, 0),
+        (340.0, 100.0, 352.0, 112.0, "34", 1, 1, 0),
+    ]
+    bands_spaced = _group_words_into_visual_bands(w_spaced, fs_map)
+    lines_spaced, meta_spaced = _reconstruct_numeric_visual_band(bands_spaced[0], fs_map, [])
+    assert len(lines_spaced) == 2
+    assert meta_spaced is not None and meta_spaced["reconstructed"] is None
+
+    # 2. End-to-end real PDF with same-baseline split qty cells, corrupted non-numeric qty, spaced qty & vertically stacked qty
+    pdf_path = tmp_path / "split_qty_geometry.pdf"
+    doc = pymupdf.open()
+    pg = doc.new_page(width=620, height=460)
+    xs = [25, 95, 165, 235, 295, 535, 595]
+    ys = [30, 68, 120, 172, 224, 276, 336]
+    for y in ys:
+        pg.draw_line((xs[0], y), (xs[-1], y))
+    for x in xs:
+        pg.draw_line((x, ys[0]), (x, ys[-1]))
+
+    # Header row
+    for ci, lbl in enumerate(["Amount", "Rate", "Qty", "Unit", "Description", "Item"]):
+        pg.insert_text((xs[ci] + 6, ys[0] + 22), lbl, fontsize=9)
+
+    def _put_row_base(ri: int, code: str, desc: str, unit: str):
+        pg.insert_text((xs[5] + 6, ys[ri] + 24), code, fontsize=9)
+        pg.insert_text((xs[4] + 6, ys[ri] + 24), desc, fontsize=9)
+        pg.insert_text((xs[3] + 6, ys[ri] + 24), unit, fontsize=9)
+
+    # Row 1 (Item 70): draw '08' right then '12' touching immediately left on same y-baseline -> '1208'
+    _put_row_base(1, "70.", "Ceramic floor tiles 10mm thick", "m2")
+    y1 = ys[1] + 24
+    w12 = pymupdf.get_text_length("12", fontname="helv", fontsize=9)
+    pg.insert_text((xs[2] + 18 + w12, y1), "08", fontname="helv", fontsize=9)
+    pg.insert_text((xs[2] + 18, y1), "12", fontname="helv", fontsize=9)
+
+    # Row 2 (Item 9): draw '75' right, '.' middle, '75' left on same y-baseline -> '75.75'
+    _put_row_base(2, "9.", "Boundary wall concrete columns", "lm")
+    y2 = ys[2] + 24
+    w75 = pymupdf.get_text_length("75", fontname="helv", fontsize=9)
+    wdot = pymupdf.get_text_length(".", fontname="helv", fontsize=9)
+    pg.insert_text((xs[2] + 14 + w75 + wdot, y2), "75", fontname="helv", fontsize=9)
+    pg.insert_text((xs[2] + 14 + w75, y2), ".", fontname="helv", fontsize=9)
+    pg.insert_text((xs[2] + 14, y2), "75", fontname="helv", fontsize=9)
+
+    # Row 3 (Item 225): draw '8' right and letter 'Z' touching left -> ambiguous, NEVER guessed!
+    _put_row_base(3, "225.", "Addressable manual call point", "No")
+    y3 = ys[3] + 24
+    wz = pymupdf.get_text_length("Z", fontname="helv", fontsize=9)
+    pg.insert_text((xs[2] + 20 + wz, y3), "8", fontname="helv", fontsize=9)
+    pg.insert_text((xs[2] + 20, y3), "Z", fontname="helv", fontsize=9)
+
+    # Row 4 (Item 226): spaced-apart side-by-side numbers '12' and '34' WITH a wrapped 2-line description ->
+    # MUST NOT be split by can_split into 2 phantom BOQ items!
+    pg.insert_text((xs[5] + 6, ys[4] + 20), "226.", fontsize=9)
+    pg.insert_text((xs[4] + 6, ys[4] + 18), "Spaced side-by-side ambiguous qty", fontsize=9)
+    pg.insert_text((xs[4] + 6, ys[4] + 34), "wrapped second line of description", fontsize=9)
+    pg.insert_text((xs[3] + 6, ys[4] + 20), "No", fontsize=9)
+    y4 = ys[4] + 20
+    pg.insert_text((xs[2] + 8, y4), "12", fontname="helv", fontsize=9)
+    pg.insert_text((xs[2] + 44, y4), "34", fontname="helv", fontsize=9)
+
+    # Row 5 (Item 227): truly stacked vertical multi-line qty ('100' above '200') -> stays MULTILINE_CELL_UNVERIFIED
+    _put_row_base(5, "227.", "Stacked vertical ambiguous qty", "m2")
+    pg.insert_text((xs[2] + 16, ys[5] + 20), "100", fontname="helv", fontsize=9)
+    pg.insert_text((xs[2] + 16, ys[5] + 40), "200", fontname="helv", fontsize=9)
+
+    # Add a Page 2 verifying: priced currency ("SAR 1,250.00"), space-thousands ("165 315,00"), header with digits
+    # ("Unit Rate (15% VAT)"), and touching corrupted traps ("1E5", "50KIT", "12.34,56") with an image logo block!
+    pg2 = doc.new_page(width=620, height=460)
+    # Insert a tiny 4x4 PNG banner above the table so block 0 in rawdict is an image block (tests zero index drift!)
+    pix_logo = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 4, 4), False)
+    pix_logo.clear_with(200)
+    pg2.insert_image(pymupdf.Rect(25, 8, 85, 22), pixmap=pix_logo)
+    ys2 = [34, 72, 118, 164, 210, 256]
+    for y in ys2:
+        pg2.draw_line((xs[0], y), (xs[-1], y))
+    for x in xs:
+        pg2.draw_line((x, ys2[0]), (x, ys2[-1]))
+    for ci, lbl in enumerate(["Total (4x5)", "Rate (15% VAT)", "Qty", "Unit", "Description", "Item"]):
+        pg2.insert_text((xs[ci] + 4, ys2[0] + 22), lbl, fontname="helv", fontsize=7.5)
+    # Row 1: Priced item with currency prefix & space-thousands
+    pg2.insert_text((xs[5] + 6, ys2[1] + 22), "301.", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[4] + 6, ys2[1] + 22), "Structural concrete C35", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[3] + 6, ys2[1] + 22), "m3", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[2] + 8, ys2[1] + 22), "1 250", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[1] + 4, ys2[1] + 22), "SAR 100.00", fontname="helv", fontsize=8)
+    pg2.insert_text((xs[0] + 4, ys2[1] + 22), "SAR 125,000.00", fontname="helv", fontsize=7.5)
+    # Row 2: Touching RTL-split scientific-notation trap ['5', 'E', '1'] -> MUST be rejected (NOT 1E+5)
+    pg2.insert_text((xs[5] + 6, ys2[2] + 22), "302.", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[4] + 6, ys2[2] + 22), "Corrupted sci-notation qty", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[3] + 6, ys2[2] + 22), "No", fontname="helv", fontsize=9)
+    w_1 = pymupdf.get_text_length("1", fontname="helv", fontsize=9)
+    w_e = pymupdf.get_text_length("E", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[2] + 16 + w_1 + w_e, ys2[2] + 22), "5", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[2] + 16 + w_1, ys2[2] + 22), "E", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[2] + 16, ys2[2] + 22), "1", fontname="helv", fontsize=9)
+    # Row 3: Touching RTL-split unit-suffix trap ['KIT', '50'] -> MUST be rejected (NOT 50)
+    pg2.insert_text((xs[5] + 6, ys2[3] + 22), "303.", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[4] + 6, ys2[3] + 22), "Corrupted suffix qty", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[3] + 6, ys2[3] + 22), "No", fontname="helv", fontsize=9)
+    w_50 = pymupdf.get_text_length("50", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[2] + 14 + w_50, ys2[3] + 22), "KIT", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[2] + 14, ys2[3] + 22), "50", fontname="helv", fontsize=9)
+    # Row 4: Touching RTL-split mixed punctuation trap ['56', ',', '34', '.', '12'] -> MUST be rejected (NOT 1234.56)
+    pg2.insert_text((xs[5] + 6, ys2[4] + 22), "304.", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[4] + 6, ys2[4] + 22), "Corrupted mixed punct qty", fontname="helv", fontsize=9)
+    pg2.insert_text((xs[3] + 6, ys2[4] + 22), "m2", fontname="helv", fontsize=9)
+    toks_304 = ("12", ".", "34", ",", "56")
+    xs_304 = []
+    cur_x = xs[2] + 10
+    for tok in toks_304:
+        xs_304.append((cur_x, tok))
+        cur_x += pymupdf.get_text_length(tok, fontname="helv", fontsize=9)
+    for px, tok in reversed(xs_304):
+        pg2.insert_text((px, ys2[4] + 22), tok, fontname="helv", fontsize=9)
+
+    doc.save(str(pdf_path))
+    doc.close()
+
+    schema = {
+        "currency": "SAR",
+        "expected_cols": 6,
+        "columns": {"amount_idx": 0, "rate_idx": 1, "qty_idx": 2, "unit_idx": 3, "description_idx": 4, "code_idx": 5},
+        "sections": [{"zone_name": "Bill_1", "start_page": 1, "end_page": 2}],
+    }
+    res = parse_pdf_boq_with_schema(pdf_path, schema)
+    by_code = {r.item_code: r for r in res.rows if r.row_kind == "MEASURED_ITEM"}
+
+    assert by_code["70."].quantity == "1208"
+    assert by_code["70."].anomalies == []
+    assert by_code["70."].raw_qty_fragments == ["08", "12"]
+
+    assert by_code["9."].quantity == "75.75"
+    assert by_code["9."].anomalies == []
+    assert by_code["9."].raw_qty_fragments == ["75", ".", "75"]
+
+    assert by_code["225."].quantity is None
+    assert "UNREADABLE_PDF_QTY" in by_code["225."].anomalies
+    assert "UNVERIFIED_PDF_QTY" in by_code["225."].anomalies
+    assert by_code["225."].raw_qty_fragments == ["8", "Z"]
+
+    # Item 226 had a wrapped 2-line description + same-baseline '12   34' -> MUST NOT split into 2 items!
+    item_226_rows = [r for r in res.rows if r.item_code == "226."]
+    assert len(item_226_rows) == 1
+    assert by_code["226."].quantity is None
+    assert "MULTILINE_CELL_UNVERIFIED" in by_code["226."].anomalies
+
+    assert by_code["227."].quantity is None
+    assert "MULTILINE_CELL_UNVERIFIED" in by_code["227."].anomalies
+
+    # Page 2 priced item with currency + space-thousands + header with digits must parse cleanly!
+    assert by_code["301."].quantity == "1250"
+    assert by_code["301."].rate == "100.00"
+    assert by_code["301."].amount == "125000.00"
+    assert by_code["301."].anomalies == []
+
+    # Corrupted touching traps MUST be rejected (never silently parsed by to_decimal!)
+    for bad_code in ("302.", "303.", "304."):
+        assert by_code[bad_code].quantity is None
+        assert "UNREADABLE_PDF_QTY" in by_code[bad_code].anomalies
+        assert "UNVERIFIED_PDF_QTY" in by_code[bad_code].anomalies
+
+    rep = res.to_dict()
+    assert rep["header_rows_count"] == 2
+    assert rep["reconstructed_qty_rows_count"] == 2
+    assert rep["unverified_qty_rows_count"] == 6
+    assert rep["pricing_ready"] is False
+
+
+def test_pdf_arabic_glyph_gap_joining_relative_to_font_size_and_provenance():
+    """Regression test: font-size-relative Arabic glyph-gap joining across line_no splits and out-of-order
+    RTL fragments, with italic explicit-space protection and mixed Arabic+English BiDi preservation."""
+    sys.path.insert(0, str(REPO_ROOT / "_shared"))
+    from qs_pdf_vision import _group_words_into_visual_bands, _join_visual_band_text
+
+    # 1. Cross-line_no split 'أصول ال صن اعة' (Lot 1 item 330 exact coordinates, size=11.04) -> 'أصول الصناعة'
+    fs_11 = {(52, 5): 11.04, (52, 6): 11.04, (52, 7): 11.04}
+    w_330 = [
+        (519.43, 686.73, 524.41, 699.04, "و", 52, 5, 0),
+        (495.29, 686.73, 516.26, 699.04, "أصول", 52, 5, 1),
+        (487.15, 686.73, 492.17, 699.04, "ال", 52, 5, 2),
+        (475.63, 686.73, 487.14, 699.04, "صن", 52, 6, 0),
+        (462.43, 686.73, 475.57, 699.04, "اعة", 52, 7, 0),
+    ]
+    sp_330 = [(516.31, 686.73, 519.38, 699.04), (492.17, 686.73, 495.24, 699.04)]
+    b_330 = _group_words_into_visual_bands(w_330, fs_11)
+    assert len(b_330) == 1
+    txt_330, joined_330 = _join_visual_band_text(b_330[0], fs_11, sp_330, apply_arabic_gap_join=True)
+    raw_330, _ = _join_visual_band_text(b_330[0], fs_11, sp_330, apply_arabic_gap_join=False)
+    assert txt_330 == "و أصول الصناعة"
+    assert joined_330 is True
+    assert raw_330 == "و أصول ال صن اعة"  # Unrepaired raw text preserved for unrepaired_raw_description
+
+    # 2. Cross-line_no + intra-line split 'على أن تقدم ع ينة للاعتماد' (Lot 2 item 240 exact coords) -> 'عينة'
+    fs_240 = {(17, 0): 11.04, (17, 1): 11.04}
+    w_240 = [
+        (660.64, 227.90, 675.36, 240.21, "على", 17, 0, 0),
+        (649.02, 227.90, 657.39, 240.21, "أن", 17, 0, 1),
+        (631.40, 227.90, 645.76, 240.21, "تقدم", 17, 0, 2),
+        (622.18, 227.90, 628.15, 240.21, "ع", 17, 0, 3),
+        (616.18, 227.90, 622.17, 240.21, "ين", 17, 1, 0),
+        (611.35, 227.90, 615.93, 240.21, "ة", 17, 1, 1),
+        (579.48, 227.90, 608.07, 240.21, "للاعتماد", 17, 1, 2),
+    ]
+    sp_240 = [(628.29, 227.90, 631.35, 240.21), (608.24, 227.90, 611.31, 240.21)]
+    b_240 = _group_words_into_visual_bands(w_240, fs_240)
+    assert len(b_240) == 1
+    txt_240, joined_240 = _join_visual_band_text(b_240[0], fs_240, sp_240, apply_arabic_gap_join=True)
+    assert txt_240 == "على أن تقدم عينة للاعتماد"
+    assert joined_240 is True
+
+    # 3. Out-of-stream-order RTL fragments ('الب', 'ش', 'د', 'ي', 'ن', 'مل') reassembled by visual X -> 'البند يشمل'
+    fs_ooo = {(1, i): 11.04 for i in range(6)}
+    w_ooo = [
+        (500.0, 100.0, 512.0, 112.0, "الب", 1, 0, 0),
+        (476.0, 100.0, 483.0, 112.0, "ش", 1, 1, 0),
+        (492.0, 100.0, 496.0, 112.0, "د", 1, 2, 0),
+        (483.1, 100.0, 488.8, 112.0, "ي", 1, 3, 0),
+        (496.05, 100.0, 499.95, 112.0, "ن", 1, 4, 0),
+        (466.0, 100.0, 475.95, 112.0, "مل", 1, 5, 0),
+    ]
+    sp_ooo = [(488.9, 100.0, 491.95, 112.0)]
+    b_ooo = _group_words_into_visual_bands(w_ooo, fs_ooo)
+    txt_ooo, joined_ooo = _join_visual_band_text(b_ooo[0], fs_ooo, sp_ooo, apply_arabic_gap_join=True)
+    assert txt_ooo == "البند يشمل"
+    assert joined_ooo is True
+
+    # 4. Mixed Arabic + English line preserves LTR English phrase order ('1M RJ45 CAT6A LSZH')
+    fs_mix = {(14, 2): 11.04, (14, 4): 11.04}
+    w_mix = [
+        (582.06, 176.87, 596.70, 189.18, "كابل", 14, 2, 0),
+        (560.61, 176.87, 579.18, 189.18, "باتش", 14, 2, 1),
+        (551.38, 176.87, 557.58, 189.18, "1", 14, 2, 2),
+        (536.13, 176.87, 548.49, 189.18, "متر", 14, 4, 0),
+        (417.55, 177.02, 433.49, 189.24, "1M", 14, 4, 1),
+        (436.25, 177.02, 460.78, 189.24, "RJ45", 14, 4, 2),
+        (463.39, 177.02, 500.03, 189.24, "CAT6A", 14, 4, 3),
+        (502.85, 177.02, 532.19, 189.24, "LSZH", 14, 4, 4),
+    ]
+    b_mix = _group_words_into_visual_bands(w_mix, fs_mix)
+    txt_mix, _ = _join_visual_band_text(b_mix[0], fs_mix, [], apply_arabic_gap_join=True)
+    assert txt_mix == "كابل باتش 1 متر 1M RJ45 CAT6A LSZH"
+
+    # 5. Italic sheared words with overlapping bboxes (-0.96pt) + explicit space glyph MUST NOT be glued
+    fs_it = {(2, 2): 9.96}
+    w_it = [
+        (663.66, 780.0, 683.16, 791.0, "وحدة", 2, 2, 0),
+        (640.99, 780.0, 664.62, 791.0, "صحية", 2, 2, 1),
+    ]
+    sp_it = [(660.92, 780.0, 667.39, 791.0)]
+    b_it = _group_words_into_visual_bands(w_it, fs_it)
+    txt_it, joined_it = _join_visual_band_text(b_it[0], fs_it, sp_it, apply_arabic_gap_join=True)
+    assert txt_it == "وحدة صحية"
+    assert joined_it is False
+
+    # 6. Font-size scaling: 2.5pt gap joins at 24pt font (0.104*fs <= 0.14*fs) but stays separate at 10pt (0.25*fs > 0.14*fs)
+    w_scale = [
+        (202.5, 100.0, 220.0, 124.0, "ال", 1, 0, 0),
+        (170.0, 100.0, 200.0, 124.0, "صناعة", 1, 1, 0),
+    ]
+    b_big = _group_words_into_visual_bands(w_scale, {(1, 0): 24.0, (1, 1): 24.0})
+    txt_big, joined_big = _join_visual_band_text(b_big[0], {(1, 0): 24.0, (1, 1): 24.0}, [], apply_arabic_gap_join=True)
+    assert txt_big == "الصناعة" and joined_big is True
+
+    b_small = _group_words_into_visual_bands(w_scale, {(1, 0): 10.0, (1, 1): 10.0})
+    txt_small, joined_small = _join_visual_band_text(b_small[0], {(1, 0): 10.0, (1, 1): 10.0}, [], apply_arabic_gap_join=True)
+    assert txt_small == "ال صناعة" and joined_small is False
+
+    # 7. LTR-dominant English sentence with an isolated Arabic word MUST stay in LTR order
+    w_en_ar = [
+        (40.0, 100.0, 80.0, 112.0, "Project:", 1, 0, 0),
+        (84.0, 100.0, 130.0, 112.0, "Al-Salam", 1, 0, 1),
+        (134.0, 100.0, 162.0, 112.0, "(برج)", 1, 0, 2),
+        (166.0, 100.0, 172.0, 112.0, "-", 1, 0, 3),
+        (176.0, 100.0, 210.0, 112.0, "Phase", 1, 0, 4),
+        (214.0, 100.0, 222.0, 112.0, "2", 1, 0, 5),
+    ]
+    b_en_ar = _group_words_into_visual_bands(w_en_ar, {(1, 0): 11.0})
+    txt_en_ar, _ = _join_visual_band_text(b_en_ar[0], {(1, 0): 11.0}, [], apply_arabic_gap_join=True)
+    assert txt_en_ar == "Project: Al-Salam (برج) - Phase 2"
+
+    # 8. Mixed Arabic + engineering expressions ('@', '=', balanced parens, consecutive punctuation)
+    w_eng = [
+        (500.0, 100.0, 535.0, 112.0, "مضخة", 1, 0, 0),
+        (465.0, 100.0, 496.0, 112.0, "حريق", 1, 0, 1),
+        (360.0, 100.0, 380.0, 112.0, "250", 1, 0, 2),
+        (384.0, 100.0, 412.0, 112.0, "GPM", 1, 0, 3),
+        (416.0, 100.0, 424.0, 112.0, "@", 1, 0, 4),
+        (428.0, 100.0, 436.0, 112.0, "8", 1, 0, 5),
+        (440.0, 100.0, 460.0, 112.0, "bar", 1, 0, 6),
+    ]
+    b_eng = _group_words_into_visual_bands(w_eng, {(1, 0): 11.0})
+    txt_eng, _ = _join_visual_band_text(b_eng[0], {(1, 0): 11.0}, [], apply_arabic_gap_join=True)
+    assert txt_eng == "مضخة حريق 250 GPM @ 8 bar"
+
+    w_br = [
+        (500.0, 100.0, 530.0, 112.0, "لوحة", 1, 0, 0),
+        (350.0, 100.0, 380.0, 112.0, "IP65", 1, 0, 1),
+        (384.0, 100.0, 388.0, 112.0, ",", 1, 0, 2),
+        (392.0, 100.0, 396.0, 112.0, "(", 1, 0, 3),
+        (400.0, 100.0, 416.0, 112.0, "UL", 1, 0, 4),
+        (420.0, 100.0, 424.0, 112.0, "/", 1, 0, 5),
+        (428.0, 100.0, 446.0, 112.0, "FM", 1, 0, 6),
+        (450.0, 100.0, 454.0, 112.0, ")", 1, 0, 7),
+    ]
+    b_br = _group_words_into_visual_bands(w_br, {(1, 0): 11.0})
+    txt_br, _ = _join_visual_band_text(b_br[0], {(1, 0): 11.0}, [], apply_arabic_gap_join=True)
+    assert txt_br == "لوحة IP65 , ( UL / FM )"

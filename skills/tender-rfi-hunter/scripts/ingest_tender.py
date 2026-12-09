@@ -1335,6 +1335,9 @@ def ingest_path(
                                 boq_meta["unrepaired_raw_description"] = row.unrepaired_raw_description
                                 boq_meta["font_repaired"] = True
                                 boq_meta["font_repair_method"] = getattr(row, "font_repair_method", "")
+                            raw_q_frags = getattr(row, "raw_qty_fragments", None)
+                            if raw_q_frags:
+                                boq_meta["raw_qty_fragments"] = list(raw_q_frags)
                             pdf_boq_nodes.append(
                                 GraphNode(
                                     node_id=row.master_boq_id,

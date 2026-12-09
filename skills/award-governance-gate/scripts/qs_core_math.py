@@ -391,3 +391,4 @@ class ParsedBOQRow:
     anomalies: list[str] = field(default_factory=list)
     unrepaired_raw_description: str = ""
     font_repair_method: str = ""
+    raw_qty_fragments: list[str] = field(default_factory=list)

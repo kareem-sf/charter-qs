@@ -44,6 +44,10 @@ from qs_core_math import (
 
 _LINE_BREAK_RE = re.compile(r"(?:\r\n|\r|\n|\u2028|\u2029|\x0b|\x0c)")
 _ARABIC_LETTER_RE = re.compile(r"[\u0621-\u064A]")
+_ARABIC_MARKS_RE = re.compile(r"[\u064B-\u065F\u0670\u0640]")
+_ARABIC_DIGITS_TRANSLATION = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
+_PURE_NUM_FRAG_RE = re.compile(r"^[+-]?[0-9.,]+$")
+_PURE_NUM_CONT_RE = re.compile(r"^[0-9.,]+$")
 _ARABIC_MEDIAL_TAA_RE = re.compile(r"ة[\u0621-\u064A]")
 _ARABIC_MEDIAL_ALEF_MAKSURA_RE = re.compile(r"[\u0621-\u064A]ى[\u0621-\u064A]")
 _PUA_OR_REPL_RE = re.compile(r"[\uE000-\uEFFF\uF100-\uF8FF\uFFFD]")
@@ -873,20 +877,545 @@ def _filter_y_nested_rows(pl_rows: list[Any]) -> list[Any]:
     return [r for i, _, _, r in indexed if i not in nested]
 
 
+def _extract_page_words_and_geo(
+    mu_page: Any,
+    page_words_cache: dict[int, Any] | None = None,
+    page_idx: int = 0,
+) -> tuple[list[Any], dict[tuple[int, int], float], list[tuple[float, float, float, float]]] | None:
+    """Extract PyMuPDF page words with exact bbox-matched font sizes (immune to image/whitespace block-index drift)
+    plus normal-width explicit space-char bboxes from `rawdict`."""
+    if page_words_cache is not None and page_idx in page_words_cache:
+        cached = page_words_cache[page_idx]
+        if isinstance(cached, dict) and "words" in cached:
+            return cached["words"], cached["line_font_sizes"], cached["space_boxes"]
+        if isinstance(cached, list):
+            return cached, {}, []
+    try:
+        raw_words = list(mu_page.get_text("words") or [])
+    except Exception:
+        return None
+    line_font_entries: list[tuple[float, float, float, float, float]] = []
+    space_boxes: list[tuple[float, float, float, float]] = []
+    try:
+        rd = mu_page.get_text("rawdict") or {}
+        for blk in rd.get("blocks") or []:
+            if blk.get("type", 0) != 0:
+                continue
+            for ln in blk.get("lines") or []:
+                spans = ln.get("spans") or []
+                sizes: list[float] = []
+                for sp in spans:
+                    sz = float(sp.get("size") or 0.0)
+                    if sz > 0.0:
+                        sizes.append(sz)
+                    for ch in sp.get("chars") or []:
+                        if ch.get("c") in (" ", "\u00a0"):
+                            cb = ch.get("bbox")
+                            if cb and len(cb) == 4:
+                                sx0, sy0, sx1, sy1 = float(cb[0]), float(cb[1]), float(cb[2]), float(cb[3])
+                                sw = sx1 - sx0
+                                ref_sz = sz if sz > 0.0 else max(4.0, sy1 - sy0)
+                                # Ignore degenerate zero-width or oversized (>0.75*font_size) phantom space overlays
+                                if (0.05 * ref_sz) <= sw <= (0.75 * ref_sz):
+                                    space_boxes.append((sx0, sy0, sx1, sy1))
+                lb = ln.get("bbox")
+                if sizes and lb and len(lb) == 4:
+                    sizes.sort()
+                    line_font_entries.append(
+                        (float(lb[0]), float(lb[1]), float(lb[2]), float(lb[3]), sizes[len(sizes) // 2])
+                    )
+    except Exception:
+        pass
+
+    # Match each word to its exact rawdict line by geometric overlap (never rawdict enumerate index!)
+    line_font_sizes: dict[tuple[int, int], float] = {}
+    words_with_fs: list[Any] = []
+    if line_font_entries:
+        # Pre-index line_font_entries by 20pt Y-buckets for O(1) lookup on dense pages
+        y_buckets: dict[int, list[tuple[float, float, float, float, float]]] = {}
+        for ent in line_font_entries:
+            b0 = int(ent[1] // 20.0)
+            b1 = int(ent[3] // 20.0)
+            for bk in range(b0, b1 + 1):
+                y_buckets.setdefault(bk, []).append(ent)
+        for w in raw_words:
+            wx0, wy0, wx1, wy1 = float(w[0]), float(w[1]), float(w[2]), float(w[3])
+            wcx, wcy = (wx0 + wx1) / 2.0, (wy0 + wy1) / 2.0
+            best_fs = 0.0
+            best_ov = 0.0
+            for lx0, ly0, lx1, ly1, lfs in y_buckets.get(int(wcy // 20.0), ()):
+                if (lx0 - 2.0) <= wcx <= (lx1 + 2.0) and (ly0 - 2.0) <= wcy <= (ly1 + 2.0):
+                    ov = max(0.0, min(wx1, lx1) - max(wx0, lx0)) * max(0.0, min(wy1, ly1) - max(wy0, ly0))
+                    if ov >= best_ov:
+                        best_ov = ov
+                        best_fs = lfs
+            eff_fs = best_fs if best_fs > 0.0 else max(4.0, wy1 - wy0)
+            key_bl = (int(w[5]), int(w[6]))
+            if key_bl not in line_font_sizes:
+                line_font_sizes[key_bl] = eff_fs
+            words_with_fs.append((wx0, wy0, wx1, wy1, w[4], w[5], w[6], w[7], eff_fs))
+    else:
+        words_with_fs = raw_words
+
+    if page_words_cache is not None:
+        page_words_cache[page_idx] = {
+            "words": words_with_fs,
+            "line_font_sizes": line_font_sizes,
+            "space_boxes": space_boxes,
+        }
+    return words_with_fs, line_font_sizes, space_boxes
+
+
+def _word_font_size(w: Any, line_font_sizes: dict[tuple[int, int], float]) -> float:
+    if len(w) >= 9:
+        try:
+            wfs = float(w[8])
+            if wfs > 0.0:
+                return wfs
+        except (TypeError, ValueError):
+            pass
+    fs = line_font_sizes.get((int(w[5]), int(w[6])))
+    if fs and fs > 0.0:
+        return fs
+    return max(4.0, float(w[3]) - float(w[1]))
+
+
+def _has_explicit_space_between(
+    left_edge: float,
+    right_edge: float,
+    band_y0: float,
+    band_y1: float,
+    row_space_boxes: list[tuple[float, float, float, float]],
+    ref_fs: float,
+) -> bool:
+    """Return True if an explicit PDF space glyph sits between `left_edge` and `right_edge` on this visual line."""
+    if not row_space_boxes:
+        return False
+    lo_x = min(left_edge, right_edge) - 0.10 * ref_fs
+    hi_x = max(left_edge, right_edge) + 0.10 * ref_fs
+    band_h = max(1.0, band_y1 - band_y0)
+    for sx0, sy0, sx1, sy1 in row_space_boxes:
+        ov_y = min(band_y1, sy1) - max(band_y0, sy0)
+        if ov_y < 0.35 * min(band_h, max(1.0, sy1 - sy0)):
+            continue
+        scx = (sx0 + sx1) / 2.0
+        if lo_x <= scx <= hi_x:
+            return True
+    return False
+
+
+def _ends_with_arabic_letter(text: str) -> bool:
+    stripped = _ARABIC_MARKS_RE.sub("", text or "")
+    return bool(stripped and _ARABIC_LETTER_RE.fullmatch(stripped[-1]))
+
+
+def _starts_with_arabic_letter(text: str) -> bool:
+    stripped = _ARABIC_MARKS_RE.sub("", text or "")
+    return bool(stripped and _ARABIC_LETTER_RE.fullmatch(stripped[0]))
+
+
+def _group_words_into_visual_bands(
+    bw: list[Any],
+    line_font_sizes: dict[tuple[int, int], float],
+) -> list[dict[str, Any]]:
+    """Group cell words first by PyMuPDF `(block_no, line_no)`, then merge sub-lines sharing the same visual Y-baseline."""
+    lines_map: dict[tuple[int, int], list[Any]] = {}
+    for w in bw:
+        lines_map.setdefault((int(w[5]), int(w[6])), []).append(w)
+
+    sublines: list[dict[str, Any]] = []
+    for (blk, ln), grp in lines_map.items():
+        ordered = sorted(grp, key=lambda x: int(x[7]))
+        y0 = min(float(x[1]) for x in ordered)
+        y1 = max(float(x[3]) for x in ordered)
+        fs = line_font_sizes.get((blk, ln)) or max(4.0, y1 - y0)
+        sublines.append(
+            {
+                "blk": blk,
+                "ln": ln,
+                "words": ordered,
+                "y0": y0,
+                "y1": y1,
+                "cy": (y0 + y1) / 2.0,
+                "h": max(1.0, y1 - y0),
+                "fs": fs,
+            }
+        )
+    sublines.sort(key=lambda s: (s["cy"], s["blk"], s["ln"]))
+
+    bands: list[dict[str, Any]] = []
+    for sub in sublines:
+        placed = False
+        for b in bands:
+            # Anchor overlap check to the band's seed sub-line so transitive drift across stacked rows is impossible
+            ov_y = min(b["ref_y1"], sub["y1"]) - max(b["ref_y0"], sub["y0"])
+            min_h = min(b["ref_h"], sub["h"])
+            if ov_y >= 0.50 * min_h:
+                b["sublines"].append(sub)
+                b["y0"] = min(b["y0"], sub["y0"])
+                b["y1"] = max(b["y1"], sub["y1"])
+                placed = True
+                break
+        if not placed:
+            bands.append(
+                {
+                    "ref_y0": sub["y0"],
+                    "ref_y1": sub["y1"],
+                    "ref_h": sub["h"],
+                    "y0": sub["y0"],
+                    "y1": sub["y1"],
+                    "sublines": [sub],
+                }
+            )
+
+    for b in bands:
+        b["sublines"].sort(key=lambda s: (s["blk"], s["ln"]))
+    bands.sort(key=lambda b: (b["ref_y0"], b["sublines"][0]["blk"], b["sublines"][0]["ln"]))
+    return bands
+
+
+_SPACE_THOUSANDS_RE = re.compile(r"^[+-]?\d{1,3}(?: \d{3})+(?:[.,]\d+)?$")
+_VALID_MIXED_US_RE = re.compile(r"^[+-]?\d{1,3}(?:,\d{3})+\.\d+$")
+_VALID_MIXED_EU_RE = re.compile(r"^[+-]?\d{1,3}(?:\.\d{3})+,\d+$")
+
+
+def _reconstruct_numeric_visual_band(
+    band: dict[str, Any],
+    line_font_sizes: dict[tuple[int, int], float],
+    row_space_boxes: list[tuple[float, float, float, float]],
+    *,
+    eff_null_tokens: set[str] | None = None,
+    dec_comma_mode: str = "auto",
+) -> tuple[list[str], dict[str, Any] | None]:
+    """Reconstruct a same-baseline numeric cell from its PDF page geometry without guessing.
+
+    Returns `(lines_for_band, provenance_meta)`:
+    - Unambiguous contiguous numeric fragments on the same baseline (e.g. RTL-split `['08','12']` -> `1208`,
+      `['75','.','75']` -> `75.75`) are joined in visual Left-to-Right `x0` order and recorded with raw fragments.
+    - Legitimate single-value spaced numeric cells (currency prefix/suffix like `"SAR 1,250.00"` / `"12,500 د.ك."`,
+      accounting parens `"( 25,000.00 )"`, spaced sign `"- 125"`, or standard 3-digit space-thousands `"165 315,00"`
+      at normal single-space width `<= 0.55 * font_size`) stay intact as a single line without false rejection.
+    - Contiguous fragments containing non-numeric/corrupted chars (e.g. `['8','ذ']`, `['1','E','5']`, `['50','KIT']`,
+      `['12','.','34',',','56']`) return `status='AMBIGUOUS_FRAGMENTS'` (`reconstructed=None`) so downstream
+      strictly forces `quantity=None` + `UNREADABLE_PDF_QTY` / `UNVERIFIED_PDF_QTY`.
+    - Ambiguous spaced-apart numbers on the same line (e.g. `"12   34"`) stay split across separate lines with
+      `status='AMBIGUOUS_SPACED_FRAGMENTS'` so downstream blocks `can_split` and flags `MULTILINE_CELL_UNVERIFIED`.
+    """
+    stream_words = [w for sub in band["sublines"] for w in sub["words"]]
+    raw_frags = [_normalize_arabic_text(str(w[4])) for w in stream_words if _normalize_arabic_text(str(w[4]))]
+    if len(raw_frags) <= 1:
+        return ([" ".join(raw_frags)] if raw_frags else []), None
+
+    ltr_words = sorted(stream_words, key=lambda w: (float(w[0]), float(w[2])))
+    ltr_raw_texts = [_normalize_arabic_text(str(w[4])) for w in ltr_words if _normalize_arabic_text(str(w[4]))]
+    ltr_norm_texts = [t.translate(_ARABIC_DIGITS_TRANSLATION) for t in ltr_raw_texts]
+
+    all_touching = True
+    max_gap_ratio = -1e9
+    for lw, rw in zip(ltr_words, ltr_words[1:]):
+        ref_fs = max(4.0, min(_word_font_size(lw, line_font_sizes), _word_font_size(rw, line_font_sizes)))
+        x_gap = float(rw[0]) - float(lw[2])
+        max_gap_ratio = max(max_gap_ratio, x_gap / ref_fs)
+        if not ((-0.18 * ref_fs) <= x_gap <= (0.18 * ref_fs)):
+            all_touching = False
+        elif _has_explicit_space_between(float(lw[2]), float(rw[0]), band["y0"], band["y1"], row_space_boxes, ref_fs):
+            all_touching = False
+
+    if not all_touching:
+        # Distinguish legitimate single priced/formatted numbers ("SAR 1,250.00", "( 25,000 )", "165 315,00")
+        # from genuinely ambiguous side-by-side numbers ("12   34")!
+        digit_tok_count = sum(1 for t in ltr_norm_texts if any(ch.isdigit() for ch in t))
+        ltr_spaced = " ".join(ltr_raw_texts)
+        ltr_spaced_norm = " ".join(ltr_norm_texts)
+        if digit_tok_count == 1 and max_gap_ratio <= 1.25:
+            # Currency prefix/suffix, accounting parens, or sign + ONE single numeric token
+            if to_decimal(ltr_spaced, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode) is not None:
+                return [ltr_spaced], None
+        elif (
+            digit_tok_count >= 2
+            and max_gap_ratio <= 0.55
+            and _SPACE_THOUSANDS_RE.fullmatch(ltr_spaced_norm)
+            and to_decimal(ltr_spaced, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode) is not None
+        ):
+            # Standard ISO/French space-thousands ("165 315,00", "1 250 000") with normal single-space gap
+            return [ltr_spaced], None
+
+        # Preserve separate sub-lines so spaced-apart side-by-side numbers are NEVER concatenated or split silently
+        sub_txts = [
+            " ".join(_normalize_arabic_text(str(w[4])) for w in sub["words"] if _normalize_arabic_text(str(w[4])))
+            for sub in band["sublines"]
+        ]
+        sub_txts = [t for t in sub_txts if t]
+        if len(sub_txts) == 1 and len(raw_frags) > 1:
+            sub_txts = raw_frags
+        return sub_txts, {
+            "raw_fragments": raw_frags,
+            "reconstructed": None,
+            "status": "AMBIGUOUS_SPACED_FRAGMENTS",
+        }
+
+    all_numeric_frags = bool(ltr_norm_texts) and all(
+        bool(_PURE_NUM_FRAG_RE.fullmatch(t) if i == 0 else _PURE_NUM_CONT_RE.fullmatch(t))
+        for i, t in enumerate(ltr_norm_texts)
+    )
+    if all_numeric_frags:
+        joined = "".join(ltr_norm_texts)
+        has_digits = any(ch.isdigit() for ch in joined)
+        mixed_punct_bad = (
+            ("." in joined and "," in joined)
+            and not (_VALID_MIXED_US_RE.fullmatch(joined) or _VALID_MIXED_EU_RE.fullmatch(joined))
+        )
+        bad_punct = (
+            joined.endswith((".", ","))
+            or joined.count(".") > 1
+            or bool(re.search(r"[.,]{2,}", joined))
+            or mixed_punct_bad
+        )
+        if (
+            has_digits
+            and not bad_punct
+            and to_decimal(joined, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode) is not None
+        ):
+            return [joined], {
+                "raw_fragments": raw_frags,
+                "reconstructed": joined,
+                "status": "RECONSTRUCTED_FROM_GEOMETRY",
+            }
+
+    # Touching glyphs on the same baseline containing non-numeric/corrupted chars (e.g. 'ذ8', '1E5', '50KIT'): never guess!
+    ambig_tok = "".join(ltr_raw_texts)
+    return [ambig_tok], {
+        "raw_fragments": raw_frags,
+        "reconstructed": None,
+        "status": "AMBIGUOUS_FRAGMENTS",
+    }
+
+
+_LTR_TOKEN_RE = re.compile(r"[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9]")
+_LATIN_LETTER_RE = re.compile(r"[A-Za-z]")
+_NEUTRAL_BRIDGE_RE = re.compile(r"^(?:[\-/×x*+.,:&()\[\]@=<>%±°~;\"']|<=|>=|!=|:=)+$")
+_OPEN_BRACKET_TOKS = {"(", "["}
+_CLOSE_BRACKET_TOKS = {")", "]"}
+_HEADER_MULTI_ALPHA_WORD_RE = re.compile(r"[A-Za-z\u0621-\u064A]{2,}")
+
+
+def _join_visual_band_text(
+    band: dict[str, Any],
+    line_font_sizes: dict[tuple[int, int], float],
+    row_space_boxes: list[tuple[float, float, float, float]],
+    *,
+    apply_arabic_gap_join: bool = True,
+) -> tuple[str, bool]:
+    """Join tokens on one visual horizontal line using pure PDF page geometry:
+
+    1. When Arabic is present and `apply_arabic_gap_join=True`, first merge physically contiguous
+       Arabic word fragments strictly by visual X-gap relative to font size (`<= 0.14 * font_size`,
+       respecting explicit space glyphs) — repairing both intra-line and cross-`line_no` splits
+       even when the PDF stream emitted fragments out of visual order.
+    2. Order resulting atomic words by dominant visual direction:
+       - Pure-LTR or LTR-dominant lines (e.g. English sentence with a single Arabic parenthetical):
+         Left-to-Right (`+x0`), keeping any contiguous multi-word Arabic run in RTL (`-x1`) order.
+       - RTL-dominant Arabic / mixed lines: Right-to-Left (`-x1`), reversing embedded contiguous LTR
+         (Latin/numeric/engineering-operator) runs and balanced enclosing brackets back to Left-to-Right.
+    """
+    ordered = [w for sub in band["sublines"] for w in sub["words"]]
+    if not ordered:
+        return "", False
+
+    if not apply_arabic_gap_join:
+        return " ".join(_normalize_arabic_text(str(w[4])) for w in ordered if _normalize_arabic_text(str(w[4]))), False
+
+    raw_items: list[dict[str, Any]] = []
+    for w in ordered:
+        txt = _normalize_arabic_text(str(w[4]))
+        if not txt:
+            continue
+        raw_items.append(
+            {
+                "txt": txt,
+                "x0": float(w[0]),
+                "y0": float(w[1]),
+                "x1": float(w[2]),
+                "y1": float(w[3]),
+                "fs": _word_font_size(w, line_font_sizes),
+                "has_ar": bool(_ARABIC_LETTER_RE.search(txt)),
+            }
+        )
+    if not raw_items:
+        return "", False
+
+    line_has_arabic = any(it["has_ar"] for it in raw_items)
+    if not line_has_arabic:
+        ltr_items = sorted(raw_items, key=lambda it: (it["x0"], it["x1"]))
+        return " ".join(it["txt"] for it in ltr_items), False
+
+    # Step 1: Sort strictly visually Right-to-Left (-x1, -x0) and merge contiguous Arabic glyph fragments
+    rtl_items = sorted(raw_items, key=lambda it: (-it["x1"], -it["x0"]))
+    merged: list[dict[str, Any]] = [dict(rtl_items[0])]
+    gap_joined = False
+
+    for cur in rtl_items[1:]:
+        prev = merged[-1]
+        ref_fs = max(4.0, min(prev["fs"], cur["fs"]))
+        rtl_gap = prev["x0"] - cur["x1"]  # cur immediately to the left of prev on the page
+        if (
+            prev["has_ar"]
+            and cur["has_ar"]
+            and _ends_with_arabic_letter(prev["txt"])
+            and _starts_with_arabic_letter(cur["txt"])
+            and (-0.15 * ref_fs <= rtl_gap <= 0.14 * ref_fs)
+            and not _has_explicit_space_between(cur["x1"], prev["x0"], band["y0"], band["y1"], row_space_boxes, ref_fs)
+        ):
+            prev["txt"] += cur["txt"]
+            prev["x0"] = min(prev["x0"], cur["x0"])
+            prev["x1"] = max(prev["x1"], cur["x1"])
+            prev["fs"] = cur["fs"]
+            gap_joined = True
+        else:
+            merged.append(dict(cur))
+
+    # Determine dominant base direction: if the line is an English/LTR line containing only an isolated
+    # Arabic word/parenthetical (leftmost token is Latin, Latin chars > Arabic chars, and <= 1 Arabic word),
+    # emit in LTR (+x0) order instead of reversing the English sentence!
+    ar_words = [it for it in merged if it["has_ar"]]
+    ar_chars = sum(len(_ARABIC_LETTER_RE.findall(it["txt"])) for it in ar_words)
+    lat_chars = sum(len(_LATIN_LETTER_RE.findall(it["txt"])) for it in merged)
+    leftmost_tok = merged[-1]
+    rightmost_tok = merged[0]
+    is_ltr_dominant = (
+        lat_chars > ar_chars
+        and (not rightmost_tok["has_ar"])
+        and bool(_LATIN_LETTER_RE.search(leftmost_tok["txt"]))
+        and len(ar_words) <= 1
+    )
+    if is_ltr_dominant:
+        ltr_ordered = list(reversed(merged))
+        return " ".join(it["txt"] for it in ltr_ordered), gap_joined
+
+    # Step 2 (RTL-dominant line): Reorder embedded contiguous LTR (Latin/numeric/operator) runs
+    # back to Left-to-Right reading order, bridging consecutive punctuation/operators and balanced outer brackets.
+    def _is_ltr_tok(it: dict[str, Any]) -> bool:
+        return (not it["has_ar"]) and bool(_LTR_TOKEN_RE.search(it["txt"]))
+
+    def _is_bridge_tok(it: dict[str, Any]) -> bool:
+        return (not it["has_ar"]) and bool(_NEUTRAL_BRIDGE_RE.fullmatch(it["txt"]))
+
+    out_tokens: list[str] = []
+    i = 0
+    n = len(merged)
+    while i < n:
+        # Check if a standalone closing bracket ')' / ']' immediately precedes (to the right of) an LTR run
+        start_i = i
+        has_leading_close = False
+        if merged[i]["txt"] in _CLOSE_BRACKET_TOKS and (i + 1) < n and _is_ltr_tok(merged[i + 1]):
+            has_leading_close = True
+            run_anchor = i + 1
+        elif _is_ltr_tok(merged[i]):
+            run_anchor = i
+        else:
+            out_tokens.append(merged[i]["txt"])
+            i += 1
+            continue
+
+        j = run_anchor + 1
+        while j < n:
+            if _is_ltr_tok(merged[j]):
+                j += 1
+            elif _is_bridge_tok(merged[j]):
+                # Look ahead across consecutive bridge tokens (e.g. ', (' in 'IP65 , ( UL / FM )')
+                k = j + 1
+                while k < n and _is_bridge_tok(merged[k]):
+                    k += 1
+                if k < n and _is_ltr_tok(merged[k]):
+                    j = k + 1
+                else:
+                    break
+            else:
+                break
+
+        # Absorb matching trailing opening bracket '(' / '[' (at the left edge of the LTR run in RTL order),
+        # or keep leading ')' / ']' when a matching '(' / '[' already sits inside the LTR slice (e.g. 'IP65 , ( UL / FM )')
+        end_j = j
+        if has_leading_close:
+            inner_opens = sum(1 for t in merged[run_anchor:end_j] if t["txt"] in _OPEN_BRACKET_TOKS)
+            inner_closes = sum(1 for t in merged[run_anchor:end_j] if t["txt"] in _CLOSE_BRACKET_TOKS)
+            if inner_opens > inner_closes:
+                pass  # Leading ')' closes an unmatched '(' already inside the LTR slice
+            elif end_j < n and merged[end_j]["txt"] in _OPEN_BRACKET_TOKS:
+                end_j += 1
+            else:
+                # Unmatched ')' on the right belongs outside the LTR run
+                out_tokens.append(merged[start_i]["txt"])
+                start_i = run_anchor
+
+        # Reverse the contiguous LTR slice so it reads Left-to-Right
+        for k in range(end_j - 1, start_i - 1, -1):
+            out_tokens.append(merged[k]["txt"])
+        i = end_j
+
+    return " ".join(out_tokens), gap_joined
+
+
+def _extract_page_text_with_arabic_gap_join(mu_page: Any) -> tuple[str, bool]:
+    """Extract full-page text preserving PyMuPDF block/column boundaries while applying font-size-relative
+    Arabic glyph-gap joining inside each block. Returns `(text, any_gap_joined)`."""
+    geo = _extract_page_words_and_geo(mu_page)
+    if geo is None:
+        return _normalize_arabic_text((mu_page.get_text("text") or "").strip()), False
+    words, line_font_sizes, space_boxes = geo
+    if not words:
+        return "", False
+
+    # Group strictly by PyMuPDF block_no FIRST so multi-column specs & side-by-side bilingual contracts
+    # are NEVER interleaved across columns!
+    blocks_map: dict[int, list[Any]] = {}
+    for w in words:
+        blocks_map.setdefault(int(w[5]), []).append(w)
+
+    ordered_blocks = sorted(blocks_map.items(), key=lambda kv: (min(float(x[1]) for x in kv[1]), kv[0]))
+    out_lines: list[str] = []
+    any_gap_joined = False
+    for _, b_words in ordered_blocks:
+        bx0 = min(float(x[0]) for x in b_words) - 2.0
+        bx1 = max(float(x[2]) for x in b_words) + 2.0
+        bands = _group_words_into_visual_bands(b_words, line_font_sizes)
+        for band in bands:
+            by0, by1 = band["y0"] - 1.5, band["y1"] + 1.5
+            band_spaces = [
+                sb for sb in space_boxes
+                if by0 <= ((sb[1] + sb[3]) / 2.0) <= by1 and bx0 <= ((sb[0] + sb[2]) / 2.0) <= bx1
+            ]
+            txt, joined = _join_visual_band_text(band, line_font_sizes, band_spaces, apply_arabic_gap_join=True)
+            if joined:
+                any_gap_joined = True
+            if txt.strip():
+                out_lines.append(txt.strip())
+    return "\n".join(out_lines), any_gap_joined
+
+
 def _extract_table_rows_logical(
     pl_table: Any,
     col_spans: list[tuple[float, float]],
     raw_to_logical: list[int],
     mu_page: Any | None = None,
-    page_words_cache: dict[int, list[Any]] | None = None,
+    page_words_cache: dict[int, Any] | None = None,
     page_idx: int = 0,
+    *,
+    numeric_col_indices: set[int] | None = None,
+    expected_cols_for_spacers: int = 0,
+    eff_null_tokens: set[str] | None = None,
+    dec_comma_mode: str = "auto",
+    apply_arabic_gap_join: bool = True,
+    cell_meta_out: dict[tuple[int, int], dict[str, Any]] | None = None,
 ) -> list[list[str]]:
     """Extract logical rows for `pl_table` over `col_spans`.
 
     When `mu_page` (PyMuPDF) is available, assigns page words strictly by `(x_center, y_center)` into
-    each non-nested row and logical column (preserving 100% logical Arabic RTL reading order, exact
-    multi-line breaks, and zero neighbor-column bleed). Falls back cleanly to collapsed `pdfplumber`
-    extraction with Arabic visual-to-logical repair when PyMuPDF is absent.
+    each non-nested row and logical column, merges same-baseline PDF text runs via visual Y-banding,
+    reconstructs unambiguous same-baseline numeric fragments in visual LTR order (recording raw
+    fragments for provenance), and repairs Arabic intra-word glyph gaps relative to font size.
+    Falls back cleanly to collapsed `pdfplumber` extraction with Arabic visual-to-logical repair
+    when PyMuPDF is absent.
     """
     pl_rows = getattr(pl_table, "rows", None) or []
     if not col_spans:
@@ -894,31 +1423,42 @@ def _extract_table_rows_logical(
         return [[_fix_visual_rtl_arabic_cell(str(c)) if c is not None else "" for c in row] for row in raw_tbl]
 
     if mu_page is not None and pl_rows:
-        words: list[Any] | None = None
-        if page_words_cache is not None and page_idx in page_words_cache:
-            words = page_words_cache[page_idx]
-        else:
-            try:
-                words = list(mu_page.get_text("words") or [])
-            except Exception:
-                words = None
-            if page_words_cache is not None and words is not None:
-                page_words_cache[page_idx] = words
-
-        if words is not None:
+        geo = _extract_page_words_and_geo(mu_page, page_words_cache, page_idx)
+        if geo is not None:
+            words, line_font_sizes, space_boxes = geo
             clean_rows = _filter_y_nested_rows(pl_rows)
             n_cols = len(col_spans)
-            out_rows: list[list[str]] = []
+            raw_num_cols = numeric_col_indices or set()
+            table_x0 = col_spans[0][0]
+            table_x1 = col_spans[-1][1]
 
+            def _assign_col(wcx_val: float) -> int | None:
+                # Strictly stay inside table outer bounds [table_x0, table_x1] (drops margin ghost bullets),
+                # while assigning any word falling in a tiny interior double-border gap to its nearest column!
+                if not (table_x0 <= wcx_val <= table_x1):
+                    return None
+                for ci_k, (px0_k, px1_k) in enumerate(col_spans):
+                    if px0_k <= wcx_val <= px1_k:
+                        return ci_k
+                return min(
+                    range(n_cols),
+                    key=lambda ci_k: min(abs(wcx_val - col_spans[ci_k][0]), abs(wcx_val - col_spans[ci_k][1])),
+                )
+
+            # Pass 1: Bin words into per-row column buckets so empty table-wide spacer columns can be projected
+            # onto `raw_num_cols` BEFORE numeric reconstruction (prevents spacer-column index drift!)
+            binned_rows: list[tuple[list[list[Any]], list[tuple[float, float, float, float]]]] = []
+            col_non_empty = [False] * n_cols
             for r_obj in clean_rows:
                 ry0, ry1 = float(r_obj.bbox[1]), float(r_obj.bbox[3])
-                # Collect words whose vertical center falls inside this row
                 row_words = [
                     w for w in words
                     if (ry0 - 1.0) <= ((float(w[1]) + float(w[3])) / 2.0) <= (ry1 + 1.0)
                 ]
-
-                # Detect horizontally-merged banner cells covering >=2 logical columns
+                row_space_boxes = [
+                    sb for sb in space_boxes
+                    if (ry0 - 1.5) <= ((sb[1] + sb[3]) / 2.0) <= (ry1 + 1.5)
+                ]
                 merged_cells: list[tuple[list[int], tuple[float, float, float, float]]] = []
                 for cb in (getattr(r_obj, "cells", None) or []):
                     if cb is None:
@@ -933,22 +1473,6 @@ def _extract_table_rows_logical(
                         merged_cells.append((covered, (cx0, cy0, cx1, cy1)))
 
                 col_buckets: list[list[Any]] = [[] for _ in range(n_cols)]
-                table_x0 = col_spans[0][0]
-                table_x1 = col_spans[-1][1]
-
-                def _assign_col(wcx_val: float) -> int | None:
-                    # Strictly stay inside table outer bounds [table_x0, table_x1] (drops margin ghost bullets),
-                    # while assigning any word falling in a tiny interior double-border gap to its nearest column!
-                    if not (table_x0 <= wcx_val <= table_x1):
-                        return None
-                    for ci_k, (px0_k, px1_k) in enumerate(col_spans):
-                        if px0_k <= wcx_val <= px1_k:
-                            return ci_k
-                    return min(
-                        range(n_cols),
-                        key=lambda ci_k: min(abs(wcx_val - col_spans[ci_k][0]), abs(wcx_val - col_spans[ci_k][1])),
-                    )
-
                 if merged_cells:
                     for w in row_words:
                         wcx = (float(w[0]) + float(w[2])) / 2.0
@@ -971,51 +1495,85 @@ def _extract_table_rows_logical(
                         if ci_hit is not None:
                             col_buckets[ci_hit].append(w)
 
+                for ci_k in range(n_cols):
+                    if col_buckets[ci_k]:
+                        col_non_empty[ci_k] = True
+                binned_rows.append((col_buckets, row_space_boxes))
+
+            # Map post-compaction numeric column indices onto pre-compaction column positions when spacers exist
+            num_cols: set[int] = set(raw_num_cols)
+            if raw_num_cols and expected_cols_for_spacers > 0 and n_cols > expected_cols_for_spacers:
+                drops_needed = n_cols - expected_cols_for_spacers
+                empty_cols = [ci_k for ci_k in range(n_cols) if not col_non_empty[ci_k]]
+                pre_spacers = set(list(reversed(empty_cols))[:drops_needed])
+                kept_pre = [ci_k for ci_k in range(n_cols) if ci_k not in pre_spacers]
+                num_cols = {kept_pre[idx_post] for idx_post in raw_num_cols if 0 <= idx_post < len(kept_pre)}
+
+            out_rows: list[list[str]] = []
+            for r_idx, (col_buckets, row_space_boxes) in enumerate(binned_rows):
                 row_cells: list[str] = []
                 for ci in range(n_cols):
                     bw = col_buckets[ci]
                     if not bw:
                         row_cells.append("")
                         continue
-                    # Group words by PyMuPDF logical line (block_no, line_no), sorted vertically then by word_no
-                    lines_map: dict[tuple[int, int], list[Any]] = {}
-                    for w in bw:
-                        lines_map.setdefault((int(w[5]), int(w[6])), []).append(w)
-                    ordered_lines = sorted(
-                        lines_map.values(),
-                        key=lambda grp: (min(float(x[1]) for x in grp), int(grp[0][5]), int(grp[0][6])),
-                    )
-                    def _join_line_words(grp: list[Any]) -> str:
-                        ordered = sorted(grp, key=lambda x: int(x[7]))
-                        if not ordered:
-                            return ""
-                        parts: list[str] = [_normalize_arabic_text(str(ordered[0][4]))]
-                        span_x0 = float(ordered[0][0])
-                        span_x1 = float(ordered[0][2])
-                        prev_ar = bool(_ARABIC_LETTER_RE.search(parts[0]))
-                        for w in ordered[1:]:
-                            cur_txt = _normalize_arabic_text(str(w[4]))
-                            if not cur_txt:
-                                continue
-                            cx0 = float(w[0])
-                            cx1 = float(w[2])
-                            cur_ar = bool(_ARABIC_LETTER_RE.search(cur_txt))
-                            rtl_gap = span_x0 - cx1  # cur immediately to the left of prev (normal RTL continuation)
-                            ltr_gap = cx0 - span_x1  # cur immediately to the right of prev (swapped stream order)
-                            if prev_ar and cur_ar and (-1.0 <= rtl_gap <= 0.8):
-                                parts[-1] += cur_txt
-                                span_x0 = min(span_x0, cx0)
-                                span_x1 = max(span_x1, cx1)
-                            elif prev_ar and cur_ar and (-1.0 <= ltr_gap <= 0.8):
-                                parts[-1] = cur_txt + parts[-1]
-                                span_x0 = min(span_x0, cx0)
-                                span_x1 = max(span_x1, cx1)
-                            else:
-                                parts.append(cur_txt)
-                                span_x0, span_x1, prev_ar = cx0, cx1, cur_ar
-                        return " ".join(p for p in parts if p)
+                    cx0_col, cx1_col = col_spans[ci]
+                    col_spaces = [
+                        sb for sb in row_space_boxes
+                        if (cx0_col - 2.0) <= ((sb[0] + sb[2]) / 2.0) <= (cx1_col + 2.0)
+                    ]
+                    bands = _group_words_into_visual_bands(bw, line_font_sizes)
+                    if not apply_arabic_gap_join:
+                        # Raw unrepaired extraction: preserve visual line count (for multiline split alignment)
+                        # while keeping unjoined raw Arabic tokens intact for `unrepaired_raw_description` provenance!
+                        raw_txt_lines = [
+                            _join_visual_band_text(band, line_font_sizes, col_spaces, apply_arabic_gap_join=False)[0]
+                            for band in bands
+                        ]
+                        row_cells.append("\n".join(ln for ln in raw_txt_lines if ln.strip()))
+                        continue
 
-                    txt_lines = [_join_line_words(grp) for grp in ordered_lines]
+                    txt_lines: list[str] = []
+                    cell_had_gap_join = False
+                    num_meta: dict[str, Any] | None = None
+
+                    for band in bands:
+                        band_word_count = sum(len(sub["words"]) for sub in band["sublines"])
+                        if ci in num_cols and band_word_count >= 2:
+                            band_all_txt = " ".join(str(w[4]) for sub in band["sublines"] for w in sub["words"])
+                            has_any_digit = any(ch.isdigit() for ch in band_all_txt.translate(_ARABIC_DIGITS_TRANSLATION))
+                            # Never route multi-word column headers like "Unit Rate (15% VAT)" or "السعر (15% ضريبة)"
+                            # into numeric fragment reconstruction!
+                            multi_alpha_words = _HEADER_MULTI_ALPHA_WORD_RE.findall(_normalize_arabic_text(band_all_txt))
+                            if has_any_digit and len(multi_alpha_words) < 2:
+                                num_lines, meta = _reconstruct_numeric_visual_band(
+                                    band,
+                                    line_font_sizes,
+                                    col_spaces,
+                                    eff_null_tokens=eff_null_tokens,
+                                    dec_comma_mode=dec_comma_mode,
+                                )
+                                txt_lines.extend(num_lines)
+                                if meta is not None and len(bands) == 1:
+                                    num_meta = meta
+                                continue
+                        joined_ln, was_gap_joined = _join_visual_band_text(
+                            band,
+                            line_font_sizes,
+                            col_spaces,
+                            apply_arabic_gap_join=True,
+                        )
+                        if was_gap_joined:
+                            cell_had_gap_join = True
+                        if joined_ln.strip():
+                            txt_lines.append(joined_ln)
+
+                    if cell_meta_out is not None and (num_meta is not None or cell_had_gap_join):
+                        meta_rec: dict[str, Any] = dict(num_meta or {})
+                        if cell_had_gap_join:
+                            meta_rec["arabic_gap_joined"] = True
+                        cell_meta_out[(r_idx, ci)] = meta_rec
+
                     row_cells.append("\n".join(ln for ln in txt_lines if ln.strip()))
                 out_rows.append(row_cells)
             return out_rows
@@ -1075,6 +1633,7 @@ class PDFBOQParseResult(list):
         *,
         file_name: str = "",
         unverified_qty_rows: list[dict[str, Any]] | None = None,
+        reconstructed_qty_rows: list[dict[str, Any]] | None = None,
         multiline_split_rows_count: int = 0,
         continuation_merged_count: int = 0,
         font_encoding_corrupted_pages: list[int] | None = None,
@@ -1085,6 +1644,8 @@ class PDFBOQParseResult(list):
         self.file_name: str = file_name
         self.unverified_qty_rows: list[dict[str, Any]] = list(unverified_qty_rows or [])
         self.unverified_qty_rows_count: int = len(self.unverified_qty_rows)
+        self.reconstructed_qty_rows: list[dict[str, Any]] = list(reconstructed_qty_rows or [])
+        self.reconstructed_qty_rows_count: int = len(self.reconstructed_qty_rows)
         self.pricing_ready: bool = self.unverified_qty_rows_count == 0
         self.multiline_split_rows_count: int = multiline_split_rows_count
         self.continuation_merged_count: int = continuation_merged_count
@@ -1123,6 +1684,8 @@ class PDFBOQParseResult(list):
             "priced_items_count": self.priced_items_count,
             "unverified_qty_rows_count": self.unverified_qty_rows_count,
             "unverified_qty_rows": self.unverified_qty_rows,
+            "reconstructed_qty_rows_count": self.reconstructed_qty_rows_count,
+            "reconstructed_qty_rows": self.reconstructed_qty_rows,
             "font_encoding_corrupted_pages": self.font_encoding_corrupted_pages,
             "font_corruption_warning": self.font_corruption_warning,
             "font_repair_summary": self.font_repair_summary,
@@ -1160,14 +1723,34 @@ def summarize_pdf_boq_readiness(
                     "row_number": r.row_number,
                     "item_code": r.item_code,
                     "raw_description": r.raw_description,
+                    "raw_qty_fragments": list(getattr(r, "raw_qty_fragments", None) or []),
                     "anomalies": list(r.anomalies),
                 }
             )
+    reconstructed = [
+        {
+            "master_boq_id": r.master_boq_id,
+            "sheet_name": r.sheet_name,
+            "row_number": r.row_number,
+            "item_code": r.item_code,
+            "reconstructed_qty": r.quantity,
+            "raw_qty_fragments": list(r.raw_qty_fragments),
+        }
+        for r in rows
+        if getattr(r, "raw_qty_fragments", None)
+        and r.quantity is not None
+        and not any(
+            a in ("UNVERIFIED_PDF_QTY", "UNREADABLE_PDF_QTY", "MULTILINE_CELL_UNVERIFIED")
+            for a in (r.anomalies or [])
+        )
+    ]
     return {
         "file_name": file_name,
         "pricing_ready": len(unverified) == 0,
         "unverified_qty_rows_count": len(unverified),
         "unverified_qty_rows": unverified,
+        "reconstructed_qty_rows_count": len(reconstructed),
+        "reconstructed_qty_rows": reconstructed,
         "rows_count": len(rows),
         "header_rows_count": sum(1 for r in rows if r.row_kind == "HEADER"),
         "measured_items_count": sum(1 for r in rows if r.row_kind == "MEASURED_ITEM"),
@@ -1553,7 +2136,13 @@ def triage_and_extract_pdf(
                 orig_page = orig_doc[idx]
                 rep_page = repaired_doc[idx] if has_rep_doc else orig_page
                 raw_text = _normalize_arabic_text((orig_page.get_text("text") or "").strip())
-                rep_text = _normalize_arabic_text((rep_page.get_text("text") or "").strip()) if has_rep_doc else raw_text
+                rep_text_base = _normalize_arabic_text((rep_page.get_text("text") or "").strip()) if has_rep_doc else raw_text
+                page_gap_joined = False
+                if auto_repair_fonts and _ARABIC_LETTER_RE.search(rep_text_base):
+                    joined_txt, page_gap_joined = _extract_page_text_with_arabic_gap_join(rep_page)
+                    rep_text = joined_txt if (page_gap_joined and joined_txt) else rep_text_base
+                else:
+                    rep_text = rep_text_base
                 text = rep_text or raw_text
                 char_count = len(text)
                 t_count = 0
@@ -1567,9 +2156,15 @@ def triage_and_extract_pdf(
                     mode = "VECTOR_TEXT"
                     crop_path_str = ""
                     f_diag = _inspect_page_font_corruption(orig_doc, orig_page, raw_text, font_cache)
-                    if has_rep_doc and rep_text != raw_text:
+                    if rep_text != raw_text and (has_rep_doc or page_gap_joined):
                         page_repaired = True
-                        page_rep_method = rep_method
+                        has_base_m = bool(rep_method and rep_method != "none")
+                        if has_base_m and page_gap_joined:
+                            page_rep_method = f"{rep_method}+arabic_glyph_gap_join"
+                        elif has_base_m:
+                            page_rep_method = rep_method
+                        elif page_gap_joined:
+                            page_rep_method = "arabic_glyph_gap_join"
                         unrepaired_store = raw_text[:max_chars_per_page] if max_chars_per_page else raw_text
                         repaired_pages_count += 1
                     if f_diag["corrupted"]:
@@ -2160,6 +2755,7 @@ def parse_pdf_boq_with_schema(
 
     rows_out: list[ParsedBOQRow] = []
     unverified_qty_rows: list[dict[str, Any]] = []
+    reconstructed_qty_rows: list[dict[str, Any]] = []
     font_encoding_corrupted_pages: list[int] = []
     post_repair_corrupted_pages: list[int] = []
     font_cache: dict[int, dict[str, Any]] = {}
@@ -2208,11 +2804,23 @@ def parse_pdf_boq_with_schema(
             return True
         return to_decimal(token, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode) is not None
 
+    def _resolve_repair_method(desc_gap_joined: bool) -> str:
+        base_m = str(font_repair_report.get("method") or "")
+        has_base = bool(base_m and base_m != "none")
+        if has_base and desc_gap_joined:
+            return f"{base_m}+arabic_glyph_gap_join"
+        if has_base:
+            return base_m
+        if desc_gap_joined:
+            return "arabic_glyph_gap_join"
+        return ""
+
     def _merge_continuation(
         target: ParsedBOQRow,
         extra_desc: str,
         extra_ref: str = "",
         extra_orig_desc: str = "",
+        extra_gap_joined: bool = False,
     ) -> None:
         nonlocal continuation_merged_count
         prior_desc = target.raw_description
@@ -2222,8 +2830,11 @@ def parse_pdf_boq_with_schema(
                 target.unrepaired_raw_description = f"{target.unrepaired_raw_description} {extra_orig_desc}".strip()
             elif extra_orig_desc != extra_desc:
                 target.unrepaired_raw_description = f"{prior_desc} {extra_orig_desc}".strip()
-                if not target.font_repair_method and font_repair_report.get("method"):
-                    target.font_repair_method = str(font_repair_report["method"])
+            if target.unrepaired_raw_description:
+                if not target.font_repair_method:
+                    target.font_repair_method = _resolve_repair_method(extra_gap_joined)
+                elif extra_gap_joined and "arabic_glyph_gap_join" not in target.font_repair_method:
+                    target.font_repair_method = f"{target.font_repair_method}+arabic_glyph_gap_join"
         elif target.unrepaired_raw_description:
             target.unrepaired_raw_description = f"{target.unrepaired_raw_description} {extra_desc}".strip()
         if extra_ref and extra_ref not in target.preamble_context:
@@ -2256,12 +2867,16 @@ def parse_pdf_boq_with_schema(
         rate_raw: str,
         amt_raw: str,
         force_multiline_qty_unverified: bool = False,
+        force_qty_unreadable: bool = False,
         raw_qty_lines: list[str] | None = None,
+        raw_qty_fragments: list[str] | None = None,
+        qty_reconstructed_from_geometry: bool = False,
         extra_anomalies: list[str] | None = None,
         force_rate_none: bool = False,
         force_amt_none: bool = False,
         force_emit_missing_qty: bool = False,
         orig_desc_v: str = "",
+        desc_gap_joined: bool = False,
     ) -> ParsedBOQRow | None:
         item_code = _normalize_item_code(item_code)
         desc_v = _normalize_arabic_text(desc_v)
@@ -2269,24 +2884,22 @@ def parse_pdf_boq_with_schema(
         qty_low = qty_raw.strip().lower()
         rate_low = rate_raw.strip().lower()
 
-        is_explicit_ro = (not force_multiline_qty_unverified) and (
+        is_explicit_ro = (not force_multiline_qty_unverified) and (not force_qty_unreadable) and (
             (bool(qty_low) and qty_low in ro_tokens)
             or (bool(rate_low) and rate_low in ro_tokens and (not qty_raw.strip() or qty_low in null_tokens or qty_low in ro_tokens))
         )
-        is_null_qty = (not force_multiline_qty_unverified) and (
+        is_null_qty = (not force_multiline_qty_unverified) and (not force_qty_unreadable) and (
             (not qty_raw.strip()) or (qty_low in null_tokens)
         )
 
-        if force_multiline_qty_unverified or is_explicit_ro or is_null_qty:
+        if force_multiline_qty_unverified or force_qty_unreadable or is_explicit_ro or is_null_qty:
             qty_dec: Decimal | None = None
         else:
             qty_dec = to_decimal(qty_raw, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode)
 
-        is_unreadable_qty = (
-            (not force_multiline_qty_unverified)
-            and (not is_explicit_ro)
-            and (not is_null_qty)
-            and (qty_dec is None)
+        is_unreadable_qty = (not force_multiline_qty_unverified) and (
+            force_qty_unreadable
+            or ((not is_explicit_ro) and (not is_null_qty) and (qty_dec is None))
         )
 
         rate_dec = (
@@ -2380,7 +2993,13 @@ def parse_pdf_boq_with_schema(
         )
 
         eff_unrepaired = orig_desc_v if (orig_desc_v and orig_desc_v != desc_v) else ""
-        eff_rep_method = str(font_repair_report.get("method") or "") if eff_unrepaired else ""
+        eff_rep_method = _resolve_repair_method(desc_gap_joined) if eff_unrepaired else ""
+
+        eff_raw_qty_frags: list[str] = (
+            list(raw_qty_fragments)
+            if raw_qty_fragments
+            else (list(raw_qty_lines) if raw_qty_lines else [])
+        )
 
         row_obj = ParsedBOQRow(
             master_boq_id=boq_id,
@@ -2402,8 +3021,23 @@ def parse_pdf_boq_with_schema(
             anomalies=row_anomalies,
             unrepaired_raw_description=eff_unrepaired,
             font_repair_method=eff_rep_method,
+            raw_qty_fragments=eff_raw_qty_frags,
         )
         rows_out.append(row_obj)
+
+        if qty_reconstructed_from_geometry and qty_dec is not None and eff_raw_qty_frags:
+            reconstructed_qty_rows.append(
+                {
+                    "master_boq_id": boq_id,
+                    "sheet_name": zone,
+                    "page": pno,
+                    "row_index": r_counter,
+                    "item_code": item_code,
+                    "reconstructed_qty": str(qty_dec),
+                    "raw_qty_fragments": list(eff_raw_qty_frags),
+                    "method": "same_baseline_x_geometry",
+                }
+            )
 
         if force_multiline_qty_unverified or is_unreadable_qty:
             unverified_qty_rows.append(
@@ -2415,12 +3049,22 @@ def parse_pdf_boq_with_schema(
                     "item_code": item_code,
                     "raw_description": desc_v,
                     "raw_qty": "\n".join(raw_qty_lines) if raw_qty_lines else qty_raw,
-                    "raw_qty_lines": raw_qty_lines if raw_qty_lines is not None else ([qty_raw] if qty_raw else []),
+                    "raw_qty_lines": (
+                        list(eff_raw_qty_frags)
+                        if eff_raw_qty_frags
+                        else (list(raw_qty_lines) if raw_qty_lines is not None else ([qty_raw] if qty_raw else []))
+                    ),
+                    "raw_qty_fragments": list(eff_raw_qty_frags),
                     "anomalies": list(row_anomalies),
                     "reason": (
                         "Ambiguous/unaligned multi-line quantity cell; quantity nulled to prevent concatenation."
                         if force_multiline_qty_unverified
-                        else f"Unreadable PDF quantity token {qty_raw!r}; quantity nulled instead of misclassifying as RATE_ONLY."
+                        else (
+                            f"Unreadable PDF quantity token {qty_raw!r} (raw fragments: {eff_raw_qty_frags}); "
+                            "quantity nulled instead of misclassifying as RATE_ONLY."
+                            if eff_raw_qty_frags
+                            else f"Unreadable PDF quantity token {qty_raw!r}; quantity nulled instead of misclassifying as RATE_ONLY."
+                        )
                     ),
                 }
             )
@@ -2433,6 +3077,7 @@ def parse_pdf_boq_with_schema(
         *,
         prepare_section: Any | None = None,
         get_raw_page_tables: Any | None = None,
+        get_page_cell_meta: Any | None = None,
     ) -> None:
         nonlocal multiline_split_rows_count
         for sec in sections:
@@ -2501,6 +3146,7 @@ def parse_pdf_boq_with_schema(
                         if pat and pat in p_low:
                             cur_disc = str(dr.get("discipline") or cur_disc).strip()
                     pp_orig = str(pp.get("orig_desc") or "")
+                    pp_gap = bool(pp.get("gap_joined"))
                     rows_out.append(
                         ParsedBOQRow(
                             master_boq_id=f"PDFBOQ:{pdf_path.stem}:P{int(pp['pno'])}:R{int(pp['r_counter'])}",
@@ -2522,7 +3168,7 @@ def parse_pdf_boq_with_schema(
                             anomalies=[],
                             unrepaired_raw_description=pp_orig if (pp_orig and pp_orig != p_desc) else "",
                             font_repair_method=(
-                                str(font_repair_report.get("method") or "") if (pp_orig and pp_orig != p_desc) else ""
+                                _resolve_repair_method(pp_gap) if (pp_orig and pp_orig != p_desc) else ""
                             ),
                         )
                     )
@@ -2546,6 +3192,7 @@ def parse_pdf_boq_with_schema(
                     extra_anomalies=["MISSING_UNIT_AND_QTY_IN_PDF"],
                     force_emit_missing_qty=True,
                     orig_desc_v=str(pp.get("orig_desc") or ""),
+                    desc_gap_joined=bool(pp.get("gap_joined")),
                 )
                 if emitted_pp is not None:
                     last_item_row = emitted_pp
@@ -2559,9 +3206,11 @@ def parse_pdf_boq_with_schema(
             for pno in range(p_start, p_end + 1):
                 tables = get_page_tables(pno - 1) or []
                 raw_tables = get_raw_page_tables(pno - 1) if get_raw_page_tables is not None else []
+                cell_metas = get_page_cell_meta(pno - 1) if get_page_cell_meta is not None else []
                 r_counter = 0
                 for tbl_i, tbl in enumerate(tables):
                     raw_tbl = raw_tables[tbl_i] if (raw_tables and tbl_i < len(raw_tables)) else None
+                    tbl_meta = cell_metas[tbl_i] if (cell_metas and tbl_i < len(cell_metas)) else {}
                     spacer_cols = (
                         _detect_table_spacer_cols(tbl, sec_expected_cols)
                         if (compact_spacers and sec_expected_cols > 0)
@@ -2573,10 +3222,17 @@ def parse_pdf_boq_with_schema(
                         orig_r: list[Any] | None = (
                             list(raw_tbl[row_i]) if (raw_tbl is not None and row_i < len(raw_tbl)) else None
                         )
+                        col_map_inv: list[int] = list(range(len(r)))
                         if spacer_cols and len(r) > sec_expected_cols:
-                            r = [cell for c_idx, cell in enumerate(r) if c_idx not in spacer_cols]
+                            col_map_inv = [c_idx for c_idx in range(len(r)) if c_idx not in spacer_cols]
+                            r = [r[c_idx] for c_idx in col_map_inv]
                             if orig_r is not None and len(orig_r) > sec_expected_cols:
                                 orig_r = [cell for c_idx, cell in enumerate(orig_r) if c_idx not in spacer_cols]
+
+                        def _cell_meta(idx: int | None) -> dict[str, Any]:
+                            if not tbl_meta or idx is None or idx < 0 or idx >= len(col_map_inv):
+                                return {}
+                            return tbl_meta.get((row_i, col_map_inv[idx])) or {}
 
                         def _raw(idx: int | None) -> Any:
                             if idx is None or idx < 0 or idx >= len(r):
@@ -2585,6 +3241,10 @@ def parse_pdf_boq_with_schema(
 
                         def _orig_cell_str(idx: int | None) -> str:
                             if orig_r is None or idx is None or idx < 0 or idx >= len(orig_r):
+                                return ""
+                            # When ToUnicode CMap was NOT patched (healthy-font PDF), only report
+                            # unrepaired_raw_description on cells where Arabic glyph-gap joining actually fired!
+                            if font_repair_report.get("method") in ("", "none") and not _cell_meta(idx).get("arabic_gap_joined"):
                                 return ""
                             return " ".join(_split_raw_lines(orig_r[idx]))
 
@@ -2647,6 +3307,7 @@ def parse_pdf_boq_with_schema(
                             if row_sig:
                                 seen_header_sigs.add(row_sig)
                             hdr_orig = orig_desc_v if (orig_desc_v and orig_desc_v != desc_v) else ""
+                            hdr_gap = bool(_cell_meta(sec_desc_i).get("arabic_gap_joined"))
                             rows_out.append(
                                 ParsedBOQRow(
                                     master_boq_id=f"PDFBOQ:{pdf_path.stem}:P{pno}:R{r_counter}",
@@ -2668,7 +3329,7 @@ def parse_pdf_boq_with_schema(
                                     anomalies=[],
                                     unrepaired_raw_description=hdr_orig,
                                     font_repair_method=(
-                                        str(font_repair_report.get("method") or "") if hdr_orig else ""
+                                        _resolve_repair_method(hdr_gap) if hdr_orig else ""
                                     ),
                                 )
                             )
@@ -2733,13 +3394,21 @@ def parse_pdf_boq_with_schema(
                                 )
                             )
                             if is_continuation_candidate:
+                                only_gap = bool(_cell_meta(only_idx).get("arabic_gap_joined"))
                                 if last_item_row is not None and last_item_row.sheet_name == zone:
-                                    _merge_continuation(last_item_row, only_txt, extra_orig_desc=only_orig_txt)
+                                    _merge_continuation(
+                                        last_item_row,
+                                        only_txt,
+                                        extra_orig_desc=only_orig_txt,
+                                        extra_gap_joined=only_gap,
+                                    )
                                 else:
                                     prev_pp_desc = str(pending_parent.get("desc") or "") if pending_parent is not None else active_parent_desc
                                     active_parent_desc = f"{active_parent_desc} {only_txt}".strip()
                                     if pending_parent is not None:
                                         pending_parent["desc"] = active_parent_desc
+                                        if only_gap:
+                                            pending_parent["gap_joined"] = True
                                         if only_orig_txt:
                                             prior_po = str(pending_parent.get("orig_desc") or prev_pp_desc)
                                             pending_parent["orig_desc"] = f"{prior_po} {only_orig_txt}".strip()
@@ -2748,6 +3417,7 @@ def parse_pdf_boq_with_schema(
                                 continue
 
                             _flush_pending_parent()
+                            only_gap = bool(_cell_meta(only_idx).get("arabic_gap_joined"))
                             # Never allow a long narrative paragraph (>120 chars) to overwrite cur_heading
                             # and poison parent_heading / full_inherited_description of downstream items!
                             if len(only_txt) > 120:
@@ -2774,7 +3444,7 @@ def parse_pdf_boq_with_schema(
                                             only_orig_txt if (only_orig_txt and only_orig_txt != only_txt) else ""
                                         ),
                                         font_repair_method=(
-                                            str(font_repair_report.get("method") or "")
+                                            _resolve_repair_method(only_gap)
                                             if (only_orig_txt and only_orig_txt != only_txt)
                                             else ""
                                         ),
@@ -2813,7 +3483,7 @@ def parse_pdf_boq_with_schema(
                                         only_orig_txt if (only_orig_txt and only_orig_txt != only_txt) else ""
                                     ),
                                     font_repair_method=(
-                                        str(font_repair_report.get("method") or "")
+                                        _resolve_repair_method(only_gap)
                                         if (only_orig_txt and only_orig_txt != only_txt)
                                         else ""
                                     ),
@@ -2862,12 +3532,20 @@ def parse_pdf_boq_with_schema(
                                 last_item_row = None
                                 continue
                             if merge_continuations and last_item_row is not None and last_item_row.sheet_name == zone:
-                                _merge_continuation(last_item_row, desc_v, ref_v, extra_orig_desc=orig_desc_v)
+                                _merge_continuation(
+                                    last_item_row,
+                                    desc_v,
+                                    ref_v,
+                                    extra_orig_desc=orig_desc_v,
+                                    extra_gap_joined=bool(_cell_meta(sec_desc_i).get("arabic_gap_joined")),
+                                )
                             elif active_parent_desc:
                                 prev_pp_desc = str(pending_parent.get("desc") or "") if pending_parent is not None else active_parent_desc
                                 active_parent_desc = f"{active_parent_desc} {desc_v}".strip()
                                 if pending_parent is not None:
                                     pending_parent["desc"] = active_parent_desc
+                                    if _cell_meta(sec_desc_i).get("arabic_gap_joined"):
+                                        pending_parent["gap_joined"] = True
                                     if orig_desc_v:
                                         prior_po = str(pending_parent.get("orig_desc") or prev_pp_desc)
                                         pending_parent["orig_desc"] = f"{prior_po} {orig_desc_v}".strip()
@@ -2889,6 +3567,7 @@ def parse_pdf_boq_with_schema(
                                 "code": c0,
                                 "desc": desc_v,
                                 "orig_desc": orig_desc_v,
+                                "gap_joined": bool(_cell_meta(sec_desc_i).get("arabic_gap_joined")),
                                 "ref": ref_v,
                                 "pno": pno,
                                 "r_counter": r_counter,
@@ -2909,6 +3588,16 @@ def parse_pdf_boq_with_schema(
                                 active_parent_code = ""
                                 active_parent_desc = ""
 
+                        qty_meta = _cell_meta(sec_qty_i)
+                        rate_meta = _cell_meta(sec_rate_i)
+                        amt_meta = _cell_meta(sec_amt_i)
+                        desc_meta = _cell_meta(sec_desc_i)
+                        desc_gap_flag = bool(desc_meta.get("arabic_gap_joined"))
+
+                        has_ambig_same_baseline_num = any(
+                            m.get("status") in ("AMBIGUOUS_SPACED_FRAGMENTS", "AMBIGUOUS_FRAGMENTS")
+                            for m in (qty_meta, rate_meta, amt_meta)
+                        )
                         has_multiline_num = (
                             len(qty_lines) > 1 or len(rate_lines) > 1 or len(amt_lines) > 1
                         )
@@ -2921,7 +3610,9 @@ def parse_pdf_boq_with_schema(
                             lead_desc = ""
                             sub_descs: list[str] = []
 
-                            if len(multi_num_lens) == 1:
+                            # Never allow same-baseline ambiguous spaced/corrupted fragments (e.g. "12   34")
+                            # to be silently split across wrapped description lines into phantom BOQ items!
+                            if (not has_ambig_same_baseline_num) and len(multi_num_lens) == 1:
                                 n_sub = next(iter(multi_num_lens))
                                 nums_aligned = (
                                     len(qty_lines) in (0, n_sub)
@@ -2962,6 +3653,12 @@ def parse_pdf_boq_with_schema(
                                 else:
                                     parent_code_for_row = active_parent_code
 
+                                allow_orig_split = (
+                                    orig_r is not None
+                                    and 0 <= sec_desc_i < len(orig_r)
+                                    and (font_repair_report.get("method") not in ("", "none") or desc_gap_flag)
+                                )
+                                orig_sub_lines = _split_raw_lines(orig_r[sec_desc_i]) if allow_orig_split else []
                                 for k in range(n_sub):
                                     sub_code = (
                                         _normalize_item_code(code_lines[k])
@@ -2995,12 +3692,11 @@ def parse_pdf_boq_with_schema(
                                     sub_rate = rate_lines[k] if len(rate_lines) == n_sub else ""
                                     sub_amt = amt_lines[k] if len(amt_lines) == n_sub else ""
 
-                                    orig_sub_lines = _split_raw_lines(orig_r[sec_desc_i]) if (orig_r is not None and 0 <= sec_desc_i < len(orig_r)) else []
                                     orig_sub_desc = (
                                         orig_sub_lines[k]
                                         if len(orig_sub_lines) == n_sub
                                         else (
-                                            f"{orig_sub_lines[0]} - {orig_sub_lines[k + 1]}"
+                                            f"{orig_sub_lines[0]} {orig_sub_lines[k + 1]}".strip()
                                             if len(orig_sub_lines) == n_sub + 1
                                             else ""
                                         )
@@ -3023,6 +3719,7 @@ def parse_pdf_boq_with_schema(
                                         amt_raw=sub_amt,
                                         extra_anomalies=recovered_desc_anoms,
                                         orig_desc_v=orig_sub_desc,
+                                        desc_gap_joined=desc_gap_flag,
                                     )
                                     if emitted is not None:
                                         last_item_row = emitted
@@ -3040,12 +3737,15 @@ def parse_pdf_boq_with_schema(
 
                             extra_anoms: list[str] = list(recovered_desc_anoms)
                             force_qty_unv = len(qty_lines) > 1
-                            force_rate_none = len(rate_lines) > 1
-                            force_amt_none = len(amt_lines) > 1
+                            force_qty_unr = (not force_qty_unv) and (qty_meta.get("status") == "AMBIGUOUS_FRAGMENTS")
+                            force_rate_none = len(rate_lines) > 1 or rate_meta.get("status") == "AMBIGUOUS_FRAGMENTS"
+                            force_amt_none = len(amt_lines) > 1 or amt_meta.get("status") == "AMBIGUOUS_FRAGMENTS"
                             if force_rate_none:
-                                extra_anoms.extend(["MULTILINE_CELL_UNVERIFIED", "UNVERIFIED_PDF_RATE"])
+                                for tag in ("MULTILINE_CELL_UNVERIFIED" if len(rate_lines) > 1 else "UNVERIFIED_PDF_RATE", "UNVERIFIED_PDF_RATE"):
+                                    if tag not in extra_anoms:
+                                        extra_anoms.append(tag)
                             if force_amt_none:
-                                for tag in ("MULTILINE_CELL_UNVERIFIED", "UNVERIFIED_PDF_AMOUNT"):
+                                for tag in ("MULTILINE_CELL_UNVERIFIED" if len(amt_lines) > 1 else "UNVERIFIED_PDF_AMOUNT", "UNVERIFIED_PDF_AMOUNT"):
                                     if tag not in extra_anoms:
                                         extra_anoms.append(tag)
 
@@ -3066,11 +3766,15 @@ def parse_pdf_boq_with_schema(
                                 rate_raw="" if force_rate_none else (rate_lines[0] if rate_lines else ""),
                                 amt_raw="" if force_amt_none else (amt_lines[0] if amt_lines else ""),
                                 force_multiline_qty_unverified=force_qty_unv,
+                                force_qty_unreadable=force_qty_unr,
                                 raw_qty_lines=qty_lines if force_qty_unv else None,
+                                raw_qty_fragments=qty_meta.get("raw_fragments") or (qty_lines if force_qty_unv else None),
+                                qty_reconstructed_from_geometry=qty_meta.get("status") == "RECONSTRUCTED_FROM_GEOMETRY",
                                 extra_anomalies=extra_anoms,
                                 force_rate_none=force_rate_none,
                                 force_amt_none=force_amt_none,
                                 orig_desc_v=orig_desc_v,
+                                desc_gap_joined=desc_gap_flag,
                             )
                             if emitted is not None:
                                 last_item_row = emitted
@@ -3093,6 +3797,14 @@ def parse_pdf_boq_with_schema(
                             if "MISSING_UNIT_AND_QTY_IN_PDF" not in extra_null_qty_anoms:
                                 extra_null_qty_anoms.append("MISSING_UNIT_AND_QTY_IN_PDF")
 
+                        force_qty_unr_single = qty_meta.get("status") == "AMBIGUOUS_FRAGMENTS"
+                        force_rate_none_single = rate_meta.get("status") == "AMBIGUOUS_FRAGMENTS"
+                        force_amt_none_single = amt_meta.get("status") == "AMBIGUOUS_FRAGMENTS"
+                        if force_rate_none_single and "UNVERIFIED_PDF_RATE" not in extra_null_qty_anoms:
+                            extra_null_qty_anoms.append("UNVERIFIED_PDF_RATE")
+                        if force_amt_none_single and "UNVERIFIED_PDF_AMOUNT" not in extra_null_qty_anoms:
+                            extra_null_qty_anoms.append("UNVERIFIED_PDF_AMOUNT")
+
                         emitted = _emit_single_item(
                             pno=pno,
                             r_counter=r_counter,
@@ -3107,11 +3819,17 @@ def parse_pdf_boq_with_schema(
                             unit_v=unit_v,
                             ref_v=ref_v,
                             qty_raw=qty_lines[0] if qty_lines else "",
-                            rate_raw=rate_lines[0] if rate_lines else "",
-                            amt_raw=amt_lines[0] if amt_lines else "",
+                            rate_raw="" if force_rate_none_single else (rate_lines[0] if rate_lines else ""),
+                            amt_raw="" if force_amt_none_single else (amt_lines[0] if amt_lines else ""),
+                            force_qty_unreadable=force_qty_unr_single,
+                            force_rate_none=force_rate_none_single,
+                            force_amt_none=force_amt_none_single,
+                            raw_qty_fragments=qty_meta.get("raw_fragments"),
+                            qty_reconstructed_from_geometry=qty_meta.get("status") == "RECONSTRUCTED_FROM_GEOMETRY",
                             extra_anomalies=extra_null_qty_anoms,
                             force_emit_missing_qty=force_emit_null_qty,
                             orig_desc_v=orig_desc_v,
+                            desc_gap_joined=desc_gap_flag,
                         )
                         if emitted is not None:
                             last_item_row = emitted
@@ -3129,9 +3847,15 @@ def parse_pdf_boq_with_schema(
 
         if _pdfplumber is not None:
             with _pdfplumber.open(str(pdf_path)) as pdf:
-                page_words_cache: dict[int, list[Any]] = {}
-                orig_words_cache: dict[int, list[Any]] = {}
-                sec_state: dict[str, Any] = {"canon_grid": [], "page_tables": {}, "raw_tables_by_page": {}}
+                page_words_cache: dict[int, Any] = {}
+                orig_words_cache: dict[int, Any] = {}
+                sec_state: dict[str, Any] = {
+                    "canon_grid": [],
+                    "page_tables": {},
+                    "raw_tables_by_page": {},
+                    "cell_meta_by_page": {},
+                    "numeric_cols": set(),
+                }
 
                 def _prepare_section_plumber(p_start: int, p_end: int) -> dict[str, Any]:
                     grids: list[list[tuple[float, float]]] = []
@@ -3185,6 +3909,7 @@ def parse_pdf_boq_with_schema(
                     sec_state["canon_grid"] = canon_grid
                     sec_state["page_tables"] = page_tables
                     sec_state["raw_tables_by_page"] = {}
+                    sec_state["cell_meta_by_page"] = {}
 
                     # Backward-compatible legacy schema projection:
                     # If caller passed raw double-border indices (e.g. code=7, desc=5 on expected_cols=8,
@@ -3222,6 +3947,13 @@ def parse_pdf_boq_with_schema(
                             }
                     elif canon_grid and expected_cols > len(canon_grid):
                         remapped = {"expected_cols": len(canon_grid)}
+                    eff_qty_i = remapped.get("qty_idx", qty_i)
+                    eff_rate_i = remapped.get("rate_idx", rate_i)
+                    eff_amt_i = remapped.get("amount_idx", amt_i)
+                    sec_state["numeric_cols"] = {
+                        ci for ci in (eff_qty_i, eff_rate_i, eff_amt_i) if ci is not None
+                    }
+                    sec_state["eff_expected_cols"] = int(remapped.get("expected_cols", expected_cols))
                     return remapped
 
                 def _get_page_tables_plumber(idx: int) -> list[list[list[str]]]:
@@ -3230,10 +3962,12 @@ def parse_pdf_boq_with_schema(
                         top_tbls = _filter_nested_tables(pdf.pages[idx].find_tables() or [])
                         entries = [(t, *_compute_logical_col_spans(t)) for t in top_tbls]
                     canon_grid = sec_state["canon_grid"]
+                    num_cols = sec_state.get("numeric_cols") or set()
                     mu_p = mu_doc[idx] if (mu_doc is not None and idx < len(mu_doc)) else None
                     orig_p = orig_mu_doc[idx] if (has_repaired_doc and orig_mu_doc is not None and idx < len(orig_mu_doc)) else None
                     extracted: list[list[list[str]]] = []
                     extracted_raw: list[list[list[str]]] = []
+                    extracted_meta: list[dict[tuple[int, int], dict[str, Any]]] = []
                     for t_obj, sp, r2l in entries:
                         eff_sp = sp
                         eff_r2l = r2l
@@ -3256,24 +3990,58 @@ def parse_pdf_boq_with_schema(
                                     )
                                     for rc in raw_cols
                                 ]
-                        rows_tbl = _extract_table_rows_logical(t_obj, eff_sp, eff_r2l, mu_p, page_words_cache, idx)
+                        tbl_meta: dict[tuple[int, int], dict[str, Any]] = {}
+                        rows_tbl = _extract_table_rows_logical(
+                            t_obj,
+                            eff_sp,
+                            eff_r2l,
+                            mu_p,
+                            page_words_cache,
+                            idx,
+                            numeric_col_indices=num_cols,
+                            expected_cols_for_spacers=sec_state.get("eff_expected_cols", 0) if compact_spacers else 0,
+                            eff_null_tokens=eff_null_tokens,
+                            dec_comma_mode=dec_comma_mode,
+                            apply_arabic_gap_join=True,
+                            cell_meta_out=tbl_meta,
+                        )
                         if rows_tbl:
                             extracted.append(rows_tbl)
-                            if orig_p is not None:
-                                raw_tbl = _extract_table_rows_logical(t_obj, eff_sp, eff_r2l, orig_p, orig_words_cache, idx)
+                            extracted_meta.append(tbl_meta)
+                            has_gap_join = any(m.get("arabic_gap_joined") for m in tbl_meta.values())
+                            raw_src_p = orig_p if orig_p is not None else (mu_p if has_gap_join else None)
+                            if raw_src_p is not None:
+                                raw_cache = orig_words_cache if orig_p is not None else page_words_cache
+                                raw_tbl = _extract_table_rows_logical(
+                                    t_obj,
+                                    eff_sp,
+                                    eff_r2l,
+                                    raw_src_p,
+                                    raw_cache,
+                                    idx,
+                                    apply_arabic_gap_join=False,
+                                )
                                 extracted_raw.append(raw_tbl)
-                    if extracted_raw:
+                            else:
+                                extracted_raw.append([])
+                    if any(extracted_raw):
                         sec_state["raw_tables_by_page"][idx] = extracted_raw
+                    if extracted_meta:
+                        sec_state["cell_meta_by_page"][idx] = extracted_meta
                     return extracted
 
                 def _get_raw_page_tables_plumber(idx: int) -> list[list[list[str]]]:
                     return sec_state["raw_tables_by_page"].get(idx) or []
 
+                def _get_page_cell_meta_plumber(idx: int) -> list[dict[tuple[int, int], dict[str, Any]]]:
+                    return sec_state["cell_meta_by_page"].get(idx) or []
+
                 _run_sections_over_pages(
                     len(pdf.pages),
                     _get_page_tables_plumber,
                     prepare_section=_prepare_section_plumber,
-                    get_raw_page_tables=_get_raw_page_tables_plumber if has_repaired_doc else None,
+                    get_raw_page_tables=_get_raw_page_tables_plumber,
+                    get_page_cell_meta=_get_page_cell_meta_plumber,
                 )
         else:
             if mu_doc is None:
@@ -3375,6 +4143,11 @@ def parse_pdf_boq_with_schema(
         elif row.unrepaired_raw_description:
             repaired_items_cnt += 1
 
+    if repaired_items_cnt > 0 and not font_repair_report.get("repaired"):
+        font_repair_report["repaired"] = True
+        if font_repair_report.get("method") in ("", "none"):
+            font_repair_report["method"] = "arabic_glyph_gap_join"
+
     font_repair_report["corrupted_pages_before_repair"] = len(font_encoding_corrupted_pages)
     font_repair_report["corrupted_pages_after_repair"] = len(post_repair_corrupted_pages)
     font_repair_report["repaired_items_count"] = repaired_items_cnt
@@ -3399,6 +4172,7 @@ def parse_pdf_boq_with_schema(
         rows_out,
         file_name=pdf_path.name,
         unverified_qty_rows=unverified_qty_rows,
+        reconstructed_qty_rows=reconstructed_qty_rows,
         multiline_split_rows_count=multiline_split_rows_count,
         continuation_merged_count=continuation_merged_count,
         font_encoding_corrupted_pages=sorted(font_encoding_corrupted_pages),
