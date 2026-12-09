@@ -209,6 +209,24 @@ def main() -> None:
                 file=sys.stderr,
             )
 
+    # Guard against PyMuPDF 2.x C++ find_tables() segfaults on complex Arabic/RTL PDFs
+    try:
+        import pymupdf as _pymupdf  # type: ignore[import-not-found]
+
+        ver_str = str(getattr(_pymupdf, "__version__", "") or "")
+        try:
+            major = int(ver_str.split(".", 1)[0])
+        except (ValueError, IndexError):
+            major = 0
+        if major >= 2:
+            print(
+                f"[WARN] Incompatible PyMuPDF {ver_str} detected (PyMuPDF 2.x can segfault in find_tables() on complex PDFs). "
+                'Install the pinned 1.x release: pip install --upgrade "pymupdf>=1.24.0,<2.0.0"',
+                file=sys.stderr,
+            )
+    except ImportError:
+        pass
+
 
 if __name__ == "__main__":
     for _stream in (sys.stdout, sys.stderr):

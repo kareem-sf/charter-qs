@@ -1167,7 +1167,7 @@ def close_commercial_bid(
         (
             ui_labels.get("exec_5_ohp", "5. Head-Office Overhead & Profit (OH&P)"),
             f"=ROUND(SUM(B2:B5)*({ohp_pct_str}/100),{dp})",
-            f"{ohp_pct_str}% confirmed markup",
+            ui_labels.get("exec_5_note", f"{ohp_pct_str}% confirmed OH&P markup"),
         ),
         (
             ui_labels.get("exec_6_target", "6. Theoretical Target Selling Sum (Excl. PS)"),

@@ -70,7 +70,7 @@ When operating inside harnesses that support subagents (Antigravity, Claude Code
 - `bid-leveler`: Returned CharterQS or external vendor `.xlsx`/`.pdf` quote extractor, stealth tamper detector, FX/tax normalizer, Plug-Rates & `Bid_Comparison.xlsx`.
 - `dry-cost-builder`: Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Zero-Blank Gate, Pareto 80/20 & `Master_Dry_Cost_Workbook.xlsx`.
 - `commercial-closer`: Site Preliminaries, Logistic S-Curve Cash-Flow & Net Financing model, differential markup spreader & Zero-Mutation Client `.xlsx` BOQ rate write-back.
-- `qs-xlsx`, `qs-pdf`, `qs-docx`, `qs-pptx`, `company-branding` *(mirrored in `contractor/skills/` as `xlsx`, `pdf`, `docx`, `pptx`, `company-branding` for legacy role-pack compatibility)*: Construction spreadsheet formula verifier, 700+ page PDF/SOQ parser + 300-DPI Vision OCR math trap, OOXML Tracked-Changes redliner (`<w:bidi/>` RTL-aware), 16:9 adjudication slide deck & WCAG-safe corporate branding engines.
+- `qs-xlsx`, `qs-pdf`, `qs-docx`, `qs-pptx`, `company-branding` *(mirrored in `contractor/skills/` as `xlsx`, `pdf`, `docx`, `pptx`, `company-branding` for legacy role-pack compatibility)*: Construction spreadsheet formula verifier, 700+ page PDF/SOQ parser (logical RTL Arabic extraction, broken-font `ToUnicode` detection, `export_pdf_boq_to_xlsx.py`, `300-DPI` Vision OCR math trap), OOXML Tracked-Changes redliner (`<w:bidi/>` RTL-aware), 16:9 adjudication slide deck & WCAG-safe corporate branding engines.
 
 ### Consultant / PQS (`4` Skills)
 - `consultant-router`: Chartered PQS / Cost Consultant workflow router.

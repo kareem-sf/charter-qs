@@ -32,10 +32,12 @@ Read `references/tender-pdf-workflows.md`:
    <PY> "<SKILL_DIR>/scripts/pdf_triage_and_crop.py" triage --pdf "<document.pdf>" --crops-dir "<WORK_DIR>/.tender/crops" --dpi 300 --extract-tables
    ```
 
-2. **Schema-Bound PDF BOQ Extraction (For PDF-Only Schedules of Quantities):**
+2. **Schema-Bound PDF BOQ Extraction & Clean Excel BOQ Export (For PDF-Only Schedules of Quantities):**
    ```bash
    <PY> "<SKILL_DIR>/scripts/pdf_triage_and_crop.py" parse-boq --pdf "<SOQ.pdf>" --schema-json "<WORK_DIR>/.tender/pdf_boq_schema.json"
+   <PY> "<SKILL_DIR>/scripts/export_pdf_boq_to_xlsx.py" --pdf "<SOQ.pdf>" --schema-json "<WORK_DIR>/.tender/pdf_boq_schema.json" --out "<WORK_DIR>/Clean_BOQ_From_PDF.xlsx"
    ```
+   Check `font_encoding_corrupted_pages` and `boq_pricing_status` in the JSON output; when broken PDF ToUnicode/Arabic font encodings are detected, inspect the exported 300-DPI Vision crops rather than accepting corrupted glyphs silently.
 
 3. **Mandatory Post-Vision Decimal Math Trap (`verify-math`):**
    Save transcribed scanned quote rows to `<WORK_DIR>/.tender/ocr_quote.json`:

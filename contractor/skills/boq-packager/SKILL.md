@@ -23,9 +23,11 @@ Parses any Client Excel BOQ via Two-Pass Schema-Binding (preserving Preambles, p
 
 ## Steps
 
-1. **Pass 1 - Probe Client BOQ Structure:**
+1. **Pass 1 - Probe Client BOQ Structure (or Export Clean Excel BOQ from a PDF-Only SOQ):**
    ```bash
    <PY> "<SKILL_DIR>/scripts/parse_boq_hierarchy.py" --boq "<Client_BOQ.xlsx>" --probe-only
+   # If the tender BOQ was issued only as a PDF, convert it first to a clean formula-verified Excel BOQ:
+   <PY> "<SKILL_DIR>/scripts/export_pdf_boq_to_xlsx.py" --pdf "<Client_SOQ.pdf>" --schema-json "<WORK_DIR>/.tender/pdf_boq_schema.json" --out "<WORK_DIR>/Client_BOQ_From_PDF.xlsx"
    ```
 2. **Pass 2 - Synthesize `WorkbookSchemaContract` & Parse Hierarchy:**
    Consult `references/schema-contract-spec.md` and `references/smm-classification-guide.md`. Write `<WORK_DIR>/.tender/boq_schema.json` (1-based column indices) and run:

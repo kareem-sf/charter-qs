@@ -95,7 +95,7 @@ cd charter-qs
 uv sync
 uv run python scripts/install_local.py --target all --role all
 
-# Or standard Python user-space install:
+# Or standard Python user-space install (pins pymupdf>=1.24.0,<2.0.0 to avoid 2.x find_tables crashes):
 python -m pip install --user -e ".[dev]"
 python scripts/install_local.py --target all --role all
 ```
@@ -124,12 +124,12 @@ Generates:
 | `tender-brief` | Document completeness audit, Primavera/MSP DCMA-14 schedule summary, cited contract clauses & weighted `Go / No-Go` scorecard |
 | `tender-rfi-hunter` | Cross-discipline conflict hunter & dual zero-leak `Consultant_RFI_Log.xlsx` / `Internal_RFI_Risk_Tracker.xlsx` |
 | `qto-takeoff-verifier` | Multi-geometry CAD (`.dxf` `$INSUNITS`-safe + `.dwg` multi-backend auto-converter), STEP BIM (`.ifc` `IfcElementQuantity`) & calibrated Vector `.pdf` (OCG layers / stroke colors) takeoff vs. Client BOQ reconciler (`LUMP_SUM` vs `REMEASURED`) |
-| `boq-packager` | Hierarchical WBS/Preamble/Ditto resolver, `Make-vs-Buy` planner, `100%` BOQ conservation gate & zero-price-leak `RFQ_*.xlsx` generator |
+| `boq-packager` | Hierarchical WBS/Preamble/Ditto resolver, `Make-vs-Buy` planner, `100%` BOQ conservation gate, PDF-BOQ-to-Excel converter (`export_pdf_boq_to_xlsx.py`) & zero-price-leak `RFQ_*.xlsx` generator |
 | `bid-leveler` | Returned CharterQS or external vendor `RFQ` extractor, stealth tamper detector, FX/tax normalizer, plug rates & live-formula `Bid_Comparison.xlsx` |
 | `dry-cost-builder` | Graph Dry-Cost seed exporter, first-principles `M + L + P + S` rate cards, `Zero-Blank` gate, `Pareto 80/20` drivers & `Master_Dry_Cost_Workbook.xlsx` |
 | `commercial-closer` | Site Preliminaries build-up, Logistic `S-Curve` Cash-Flow & Net Financing model, differential markup spreader & Zero-Mutation Client `.xlsx` BOQ rate write-back |
 | `qs-xlsx` | Construction spreadsheet formula verifier (`LibreOffice` + OOXML static engine) & schema-bound BOQ extension auditor |
-| `qs-pdf` | `700+` page streaming PDF triage, schema-bound PDF BOQ table extractor, `300 DPI` Vision cropper & `Decimal` OCR math trap |
+| `qs-pdf` | `700+` page streaming PDF triage, logical RTL Arabic & multi-column schema-bound PDF BOQ table extractor, broken-font `ToUnicode` detector, clean PDF-to-Excel BOQ exporter (`export_pdf_boq_to_xlsx.py`), `300 DPI` Vision cropper & `Decimal` OCR math trap |
 | `qs-docx` | Genuine ECMA-376 OOXML `Track Changes` contract redliner (`<w:bidi/>` Arabic RTL-aware) & qualification report builder |
 | `qs-pptx` | Executive `16:9` Bid Review Board & Commercial Settlement slide deck builder with KPI metrics, tables & auto-pagination |
 | `company-branding` | WCAG-contrast-safe corporate identity, `&&`-escaped headers/footers & color palette standardizer |
@@ -191,7 +191,7 @@ uv run python skills/qto-takeoff-verifier/scripts/convert_dwg_to_dxf.py --measur
 
 Every push runs automated CI gates across Linux (with headless LibreOffice + Chromium) and Windows (`cp1252` console):
 - **Byte-Identical Sync & Repo Validator:** `24/24` self-contained skills, zero symlinks, AST zero-hardcode guard, CLI `--help` smoke tests (`0` errors).
-- **E2E & Regression Suite (`pytest`):** `51 passed` covering all 4 roles, external RFQs, DWG/Vector-PDF QTO, concept/no-BOQ inquiries, hybrid visual PDFs, and multi-harness packaging.
+- **E2E & Regression Suite (`pytest`):** `52 passed` covering all 4 roles, external RFQs, DWG/Vector-PDF QTO, concept/no-BOQ inquiries, RTL Arabic PDF BOQs & broken-font detection, PDF-to-Excel export, and multi-harness packaging.
 - **Routing & Scale Benchmarks (`run_evals_and_benchmarks.py`):** `22/22` (`100%`), `25k`-node SQLite FTS5 ingest in `< 1s`, `100 MB` streaming SHA-256 in `< 1 MB` RAM.
 - **Extreme & Brutal Adversarial Gauntlets:** `12/12` (`100%`) + `35/35` (`100%`, `48/48` pure-Arabic & `48/48` English routing accuracy, `100k`-node WAL concurrency & `1,000`-page streaming PDF).
 

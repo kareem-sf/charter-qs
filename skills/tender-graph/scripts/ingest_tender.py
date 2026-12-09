@@ -900,6 +900,7 @@ def ingest_path(
                 pdf_res = triage_and_extract_pdf(
                     fpath,
                     crops_dir=crops_root / pdf_id_stem,
+                    dpi=300,
                     max_scanned_crops=max_scanned_crops,
                     max_chars_per_page=None,
                 )
@@ -955,18 +956,41 @@ def ingest_path(
                         (ln.strip() for ln in p.extracted_text.splitlines() if ln.strip()),
                         f"Page {p.page_number}",
                     )
+                    font_corrupt = bool(getattr(p, "font_encoding_corrupted", False))
+                    if font_corrupt:
+                        manual_action_flags.append(
+                            {
+                                "file": file_key,
+                                "page": p.page_number,
+                                "flag": "PDF_FONT_ENCODING_CORRUPTED_VISION_RECOMMENDED",
+                                "detail": getattr(p, "font_corruption_note", ""),
+                                "crop_png": p.crop_image_path,
+                            }
+                        )
                     p_nodes.append(
                         GraphNode(
                             node_id=pid,
                             node_type="DOCUMENT_PAGE",
-                            title=f"{file_key} p.{p.page_number}: {first_line[:90]}",
+                            title=(
+                                f"{file_key} p.{p.page_number} [FONT CORRUPTED - VERIFY VISION]: {first_line[:70]}"
+                                if font_corrupt
+                                else f"{file_key} p.{p.page_number}: {first_line[:90]}"
+                            ),
                             body=p.extracted_text,  # FULL UNTRUNCATED PAGE TEXT!
-                            tracking_stage="VERIFIED",
+                            tracking_stage="PENDING_VISION" if font_corrupt else "VERIFIED",
                             first_seen_rev=eff_rev_code,
                             last_modified_rev=eff_rev_code,
+                            status_flag="OK",
                             source_file=file_key,
                             source_locator=f"Page {p.page_number}",
-                            metadata={"mode": "VECTOR_TEXT", "char_count": p.char_count, "page": p.page_number},
+                            metadata={
+                                "mode": p.mode,
+                                "char_count": p.char_count,
+                                "page": p.page_number,
+                                "font_encoding_corrupted": font_corrupt,
+                                "font_corruption_note": getattr(p, "font_corruption_note", ""),
+                                "crop_png": p.crop_image_path,
+                            },
                         )
                     )
                     p_edges.append(

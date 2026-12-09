@@ -1345,10 +1345,26 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
   }
 
   // ---------------- VIEW 1: OVERVIEW ----------------
+  function isValidPricedBoqItem(n) {
+    const hasPricedStage = ["SUBMITTED_SELLING_RATE", "PRICED_DRY_COST", "QUOTED", "PROVISIONAL_SUM"].includes(n.tracking_stage);
+    const rateNum = (n.unit_rate !== null && n.unit_rate !== undefined && String(n.unit_rate).trim() !== "") ? Number(n.unit_rate) : NaN;
+    const qtyNum = (n.quantity !== null && n.quantity !== undefined && String(n.quantity).trim() !== "") ? Number(n.quantity) : NaN;
+    const amtNum = (n.total_amount !== null && n.total_amount !== undefined && String(n.total_amount).trim() !== "") ? Number(n.total_amount) : NaN;
+    const hasNonZeroRate = Number.isFinite(rateNum) && rateNum !== 0;
+    const hasNonZeroQty = Number.isFinite(qtyNum) && qtyNum !== 0;
+    const hasNonZeroAmt = Number.isFinite(amtNum) && amtNum !== 0;
+    const meta = parseMeta(n);
+    const anoms = Array.isArray(meta.anomalies) ? meta.anomalies : [];
+    const hasNoQtyPriceAnom = anoms.some(a => String(a).includes("WITHOUT_QTY") || String(a).includes("SHIFTED_AMOUNT"));
+    if (hasNoQtyPriceAnom) return false;
+    return hasPricedStage || (hasNonZeroQty && (hasNonZeroRate || hasNonZeroAmt));
+  }
+
   function renderOverview() {
     const boqActive = nodes.filter(n => n.node_type === "BOQ_ITEM" && isVisibleAtSelectedRev(n));
-    const totalVal = sumAmounts(boqActive, "total_amount");
-    const hasClientPrices = totalVal > 0;
+    const validPricedBoq = boqActive.filter(isValidPricedBoqItem);
+    const totalVal = sumAmounts(validPricedBoq, "total_amount");
+    const hasClientPrices = validPricedBoq.length > 0 && totalVal !== 0;
     const pricedCnt = boqActive.filter(n => ["SUBMITTED_SELLING_RATE", "PRICED_DRY_COST", "QUOTED", "PROVISIONAL_SUM"].includes(n.tracking_stage)).length;
     const packagedCnt = boqActive.filter(n => ["SUBMITTED_SELLING_RATE", "PACKAGED_RFQ", "SELF_PERFORM_PENDING", "QUOTED", "PRICED_DRY_COST", "PROVISIONAL_SUM"].includes(n.tracking_stage)).length;
     const pctPkg = boqActive.length ? Math.round((packagedCnt / boqActive.length) * 100) : 0;
@@ -1486,10 +1502,11 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
     const sysTbody = document.getElementById("sys-readiness-tbody");
     sysTbody.innerHTML = Array.from(sysMap.values()).filter(g => g.boq.length > 0 || g.docs > 0).map(g => {
       const cnt = g.boq.length;
-      const val = sumAmounts(g.boq, "total_amount");
+      const validPricedSys = g.boq.filter(isValidPricedBoqItem);
+      const val = sumAmounts(validPricedSys, "total_amount");
       const tracked = g.boq.filter(x => x.tracking_stage !== "UNASSIGNED").length;
       const pct = cnt ? Math.round((tracked / cnt) * 100) : 0;
-      const amtCell = val > 0 ? fmtNum(val) : `<span style="color:var(--ink-3);font-weight:400">${esc(tr("lbl_unpriced_short"))}</span>`;
+      const amtCell = (validPricedSys.length > 0 && val !== 0) ? fmtNum(val) : `<span style="color:var(--ink-3);font-weight:400">${esc(tr("lbl_unpriced_short"))}</span>`;
       const linkedLbl = curLang === "ar" ? `${g.docs} مرتبط` : `${g.docs} linked`;
       const qaLbl = g.qa ? `<span class="text-neg tnum" style="font-weight:500">${g.qa} ${curLang === "ar" ? "مرصود" : "flagged"}</span>` : `<span style="color:var(--ink-3)">${esc(tr("lbl_clean"))}</span>`;
       const chgLbl = g.changes ? `<span class="text-mod tnum" style="font-weight:500">${g.changes} ${curLang === "ar" ? "معدل" : "modified"}</span>` : `<span style="color:var(--ink-3)">—</span>`;
@@ -1848,8 +1865,9 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
           const pkgEdges = (adjIn.get(p.node_id) || []).filter(e => e.edge_type === "BELONGS_TO_PACKAGE");
           const pkgNodes = pkgEdges.map(e => nodeById.get(e.source_id)).filter(n => n && isVisibleAtSelectedRev(n));
           const cnt = pkgNodes.length;
-          const pkgVal = sumAmounts(pkgNodes, "total_amount");
-          const pkgAmtCell = pkgVal > 0 ? fmtNum(pkgVal) : `<span style="color:var(--ink-3)">—</span>`;
+          const validPkgNodes = pkgNodes.filter(isValidPricedBoqItem);
+          const pkgVal = sumAmounts(validPkgNodes, "total_amount");
+          const pkgAmtCell = (validPkgNodes.length > 0 && pkgVal !== 0) ? fmtNum(pkgVal) : `<span style="color:var(--ink-3)">—</span>`;
           const vMatch = vendors.filter(v => v.package_code === p.package_code);
           const stale = p.status_flag === "STALE_PACKAGE";
           return `<tr class="row-link" data-id="${esc(p.node_id)}">

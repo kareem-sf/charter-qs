@@ -70,7 +70,7 @@ When operating inside harnesses that support subagents (Antigravity, Claude Code
 - `bid-leveler`: Returned CharterQS or external vendor `.xlsx`/`.pdf` quote extractor, stealth tamper detector, FX/tax normalizer, Plug-Rates & `Bid_Comparison.xlsx`.
 - `dry-cost-builder`: Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Zero-Blank Gate, Pareto 80/20 & `Master_Dry_Cost_Workbook.xlsx`.
 - `commercial-closer`: Site Preliminaries, Logistic S-Curve Cash-Flow & Net Financing model, differential markup spreader & Zero-Mutation Client `.xlsx` BOQ rate write-back.
-- `qs-xlsx`, `qs-pdf`, `qs-docx`, `qs-pptx`, `company-branding` *(mirrored in `contractor/skills/` as `xlsx`, `pdf`, `docx`, `pptx`, `company-branding` for legacy role-pack compatibility)*: Construction spreadsheet formula verifier, 700+ page PDF/SOQ parser + 300-DPI Vision OCR math trap, OOXML Tracked-Changes redliner (`<w:bidi/>` RTL-aware), 16:9 adjudication slide deck & WCAG-safe corporate branding engines.
+- `qs-xlsx`, `qs-pdf`, `qs-docx`, `qs-pptx`, `company-branding` *(mirrored in `contractor/skills/` as `xlsx`, `pdf`, `docx`, `pptx`, `company-branding` for legacy role-pack compatibility)*: Construction spreadsheet formula verifier, 700+ page PDF/SOQ parser (logical RTL Arabic extraction, broken-font `ToUnicode` detection, `export_pdf_boq_to_xlsx.py`, `300-DPI` Vision OCR math trap), OOXML Tracked-Changes redliner (`<w:bidi/>` RTL-aware), 16:9 adjudication slide deck & WCAG-safe corporate branding engines.
 
 ### Consultant / PQS (`4` Skills)
 - `consultant-router`: Chartered PQS / Cost Consultant workflow router.
@@ -104,12 +104,12 @@ When operating inside harnesses that support subagents (Antigravity, Claude Code
 - [tender-brief](skills/tender-brief/SKILL.md): Completeness gate, schedule DCMA-14 risk summary, citation-locked fact sheet & EITL Go/No-Go scorecard.
 - [tender-rfi-hunter](skills/tender-rfi-hunter/SKILL.md): Cross-discipline conflict hunter & separated zero-leak Consultant vs. Internal RFI logs.
 - [qto-takeoff-verifier](skills/qto-takeoff-verifier/SKILL.md): CAD `.dxf`/`.dwg` (`$INSUNITS`-safe + multi-backend DWG converter), BIM `.ifc` (`IfcElementQuantity`) & calibrated Vector `.pdf` (OCG layers / stroke colors) takeoff vs. Client BOQ variance reconciler (`REMEASURED` vs `LUMP_SUM`).
-- [boq-packager](skills/boq-packager/SKILL.md): Hierarchical BOQ parser (`Ditto`/Preambles), Make-vs-Buy planner, 100% conservation gate & sanitized zero-leak RFQ generator.
+- [boq-packager](skills/boq-packager/SKILL.md): Hierarchical BOQ parser (`Ditto`/Preambles), Make-vs-Buy planner, 100% conservation gate, PDF-to-Excel BOQ exporter (`export_pdf_boq_to_xlsx.py`) & sanitized zero-leak RFQ generator.
 - [bid-leveler](skills/bid-leveler/SKILL.md): Returned CharterQS or external vendor `RFQ` extractor, stealth tampering detector, FX/tax normalizer, Plug-Rates & live-formula Bid Comparison Matrix.
 - [dry-cost-builder](skills/dry-cost-builder/SKILL.md): Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Pareto 80/20 & `Master_Dry_Cost_Workbook.xlsx`.
 - [commercial-closer](skills/commercial-closer/SKILL.md): Site Preliminaries, Logistic S-Curve Financing Cost, differential markup spreader & Zero-Mutation Client `.xlsx` BOQ rate write-back.
 - [qs-xlsx](skills/qs-xlsx/SKILL.md): Construction QS spreadsheet formula verifier (`LibreOffice` + OOXML static engine) & schema-bound BOQ auditor.
-- [qs-pdf](skills/qs-pdf/SKILL.md): 700+ page streaming PDF triage, schema-bound PDF BOQ table extraction, 300-DPI Vision prep & OCR `Decimal` math verification.
+- [qs-pdf](skills/qs-pdf/SKILL.md): 700+ page streaming PDF triage, logical RTL Arabic & multi-column PDF BOQ table extraction, broken-font `ToUnicode` detection, clean PDF-to-Excel BOQ exporter (`export_pdf_boq_to_xlsx.py`), 300-DPI Vision prep & OCR `Decimal` math verification.
 - [qs-docx](skills/qs-docx/SKILL.md): Tender Briefs, Cover Letters & genuine OOXML Tracked-Change Contract Redlines (`<w:bidi/>` RTL-aware).
 - [qs-pptx](skills/qs-pptx/SKILL.md): Executive 16:9 Tender Adjudication slide deck builder with metrics, tables & overflow pagination.
 - [company-branding](skills/company-branding/SKILL.md): WCAG-safe corporate visual identity across tender deliverables.
@@ -293,9 +293,11 @@ Parses any Client Excel BOQ via Two-Pass Schema-Binding (preserving Preambles, p
 
 ## Steps
 
-1. **Pass 1 - Probe Client BOQ Structure:**
+1. **Pass 1 - Probe Client BOQ Structure (or Export Clean Excel BOQ from a PDF-Only SOQ):**
    ```bash
    <PY> "<SKILL_DIR>/scripts/parse_boq_hierarchy.py" --boq "<Client_BOQ.xlsx>" --probe-only
+   # If the tender BOQ was issued only as a PDF, convert it first to a clean formula-verified Excel BOQ:
+   <PY> "<SKILL_DIR>/scripts/export_pdf_boq_to_xlsx.py" --pdf "<Client_SOQ.pdf>" --schema-json "<WORK_DIR>/.tender/pdf_boq_schema.json" --out "<WORK_DIR>/Client_BOQ_From_PDF.xlsx"
    ```
 2. **Pass 2 - Synthesize `WorkbookSchemaContract` & Parse Hierarchy:**
    Consult `references/schema-contract-spec.md` and `references/smm-classification-guide.md`. Write `<WORK_DIR>/.tender/boq_schema.json` (1-based column indices) and run:
@@ -956,10 +958,12 @@ Read `references/tender-pdf-workflows.md`:
    <PY> "<SKILL_DIR>/scripts/pdf_triage_and_crop.py" triage --pdf "<document.pdf>" --crops-dir "<WORK_DIR>/.tender/crops" --dpi 300 --extract-tables
    ```
 
-2. **Schema-Bound PDF BOQ Extraction (For PDF-Only Schedules of Quantities):**
+2. **Schema-Bound PDF BOQ Extraction & Clean Excel BOQ Export (For PDF-Only Schedules of Quantities):**
    ```bash
    <PY> "<SKILL_DIR>/scripts/pdf_triage_and_crop.py" parse-boq --pdf "<SOQ.pdf>" --schema-json "<WORK_DIR>/.tender/pdf_boq_schema.json"
+   <PY> "<SKILL_DIR>/scripts/export_pdf_boq_to_xlsx.py" --pdf "<SOQ.pdf>" --schema-json "<WORK_DIR>/.tender/pdf_boq_schema.json" --out "<WORK_DIR>/Clean_BOQ_From_PDF.xlsx"
    ```
+   Check `font_encoding_corrupted_pages` and `boq_pricing_status` in the JSON output; when broken PDF ToUnicode/Arabic font encodings are detected, inspect the exported 300-DPI Vision crops rather than accepting corrupted glyphs silently.
 
 3. **Mandatory Post-Vision Decimal Math Trap (`verify-math`):**
    Save transcribed scanned quote rows to `<WORK_DIR>/.tender/ocr_quote.json`:

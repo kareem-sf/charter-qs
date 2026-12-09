@@ -1008,7 +1008,10 @@ def parse_boq_with_schema(
         )
         sheet_tol = max(Decimal("0.05"), (Decimal(10) ** (-sheet_amt_decimals)) * Decimal("5")) if sheet_amt_decimals > 0 else Decimal("1")
 
-        sem = s_spec.get("row_semantics") or {}
+        top_sem = schema.get("row_semantics") or {}
+        sheet_sem = s_spec.get("row_semantics") or {}
+        sem = {**top_sem, **sheet_sem}
+        row_overrides = s_spec.get("row_overrides") or {}
         dec_comma_mode = str(sem.get("decimal_comma_mode", "auto")).lower()
         cur_tokens = {str(t).strip().lower() for t in (sem.get("currency_tokens") or []) if str(t).strip()} or None
         null_tokens = {str(t).strip().lower() for t in (sem.get("null_tokens") or []) if str(t).strip()}
@@ -1305,11 +1308,16 @@ def parse_boq_with_schema(
 
                 parent_crumb = f"{section_heading} > {sub_heading}".strip(" >")
                 parent_low = parent_crumb.lower()
+                ov_entry = row_overrides.get(str(r)) or row_overrides.get(r) or {}
+                ov_kind = str(ov_entry.get("row_kind") or "").strip().upper() if isinstance(ov_entry, dict) else ""
                 is_prov = (
-                    (bool(unit_str) and unit_str.upper() in prov_unit_tokens)
+                    ov_kind == "PROVISIONAL_SUM"
+                    or (bool(unit_str) and unit_str.upper() in prov_unit_tokens)
                     or any(phr in desc_low for phr in prov_phrases)
                     or (bool(unit_str) and unit_str.upper() in lump_units and any(phr in parent_low for phr in prov_phrases))
                 )
+                if ov_kind == "RATE_ONLY":
+                    is_explicit_ro = True
                 if is_prov:
                     row_kind = "PROVISIONAL_SUM"
                     sheet_ps_cnt += 1
@@ -1317,6 +1325,7 @@ def parse_boq_with_schema(
                         row_anomalies.append("UNCACHED_QTY_FORMULA")
                     if amt_dec is not None:
                         sheet_computed_sum += amt_dec
+                    if (rate_dec is not None and rate_dec != Decimal("0")) or (amt_dec is not None and amt_dec != Decimal("0")):
                         sheet_priced_items_cnt += 1
                 elif is_explicit_ro:
                     row_kind = "RATE_ONLY"
@@ -1339,6 +1348,7 @@ def parse_boq_with_schema(
                         code_str = f"{cat_str[:10]}-{r}"
                     if amt_dec is not None:
                         sheet_computed_sum += amt_dec
+                    if (rate_dec is not None and rate_dec != Decimal("0")) or (amt_dec is not None and amt_dec != Decimal("0")):
                         sheet_priced_items_cnt += 1
                 elif qty_dec is None:
                     row_kind = "RATE_ONLY"
@@ -1354,6 +1364,7 @@ def parse_boq_with_schema(
                         code_str = f"{cat_str[:10]}-{r}"
                     if amt_dec is not None:
                         sheet_computed_sum += amt_dec
+                    if (rate_dec is not None and rate_dec != Decimal("0")) or (amt_dec is not None and amt_dec != Decimal("0")):
                         sheet_priced_items_cnt += 1
 
                 if ditto_phrases and last_full_item_desc and any(dp in desc_low for dp in ditto_phrases):
@@ -1440,7 +1451,11 @@ def parse_boq_with_schema(
 
         q_sum = quantize_dec(sheet_computed_sum, sheet_amt_decimals)
         rec_tol = max(Decimal("0.10"), (Decimal(10) ** (-sheet_amt_decimals)) * Decimal("10")) if sheet_amt_decimals > 0 else Decimal("1")
-        if sheet_priced_items_cnt == 0 and q_sum == Decimal("0"):
+        has_nonzero_subtotal = any(
+            quantize_dec(Decimal(s["value"]), sheet_amt_decimals) != Decimal("0")
+            for s in detected_subtotals
+        )
+        if sheet_priced_items_cnt == 0 and q_sum == Decimal("0") and not has_nonzero_subtotal:
             rec_status = "UNPRICED_TENDER_BOQ"
         else:
             rec_status = "PRICED_COMPUTED"

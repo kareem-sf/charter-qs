@@ -14,12 +14,12 @@
 - [tender-brief](skills/tender-brief/SKILL.md): Completeness gate, schedule DCMA-14 risk summary, citation-locked fact sheet & EITL Go/No-Go scorecard.
 - [tender-rfi-hunter](skills/tender-rfi-hunter/SKILL.md): Cross-discipline conflict hunter & separated zero-leak Consultant vs. Internal RFI logs.
 - [qto-takeoff-verifier](skills/qto-takeoff-verifier/SKILL.md): CAD `.dxf`/`.dwg` (`$INSUNITS`-safe + multi-backend DWG converter), BIM `.ifc` (`IfcElementQuantity`) & calibrated Vector `.pdf` (OCG layers / stroke colors) takeoff vs. Client BOQ variance reconciler (`REMEASURED` vs `LUMP_SUM`).
-- [boq-packager](skills/boq-packager/SKILL.md): Hierarchical BOQ parser (`Ditto`/Preambles), Make-vs-Buy planner, 100% conservation gate & sanitized zero-leak RFQ generator.
+- [boq-packager](skills/boq-packager/SKILL.md): Hierarchical BOQ parser (`Ditto`/Preambles), Make-vs-Buy planner, 100% conservation gate, PDF-to-Excel BOQ exporter (`export_pdf_boq_to_xlsx.py`) & sanitized zero-leak RFQ generator.
 - [bid-leveler](skills/bid-leveler/SKILL.md): Returned CharterQS or external vendor `RFQ` extractor, stealth tampering detector, FX/tax normalizer, Plug-Rates & live-formula Bid Comparison Matrix.
 - [dry-cost-builder](skills/dry-cost-builder/SKILL.md): Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Pareto 80/20 & `Master_Dry_Cost_Workbook.xlsx`.
 - [commercial-closer](skills/commercial-closer/SKILL.md): Site Preliminaries, Logistic S-Curve Financing Cost, differential markup spreader & Zero-Mutation Client `.xlsx` BOQ rate write-back.
 - [qs-xlsx](skills/qs-xlsx/SKILL.md): Construction QS spreadsheet formula verifier (`LibreOffice` + OOXML static engine) & schema-bound BOQ auditor.
-- [qs-pdf](skills/qs-pdf/SKILL.md): 700+ page streaming PDF triage, schema-bound PDF BOQ table extraction, 300-DPI Vision prep & OCR `Decimal` math verification.
+- [qs-pdf](skills/qs-pdf/SKILL.md): 700+ page streaming PDF triage, logical RTL Arabic & multi-column PDF BOQ table extraction, broken-font `ToUnicode` detection, clean PDF-to-Excel BOQ exporter (`export_pdf_boq_to_xlsx.py`), 300-DPI Vision prep & OCR `Decimal` math verification.
 - [qs-docx](skills/qs-docx/SKILL.md): Tender Briefs, Cover Letters & genuine OOXML Tracked-Change Contract Redlines (`<w:bidi/>` RTL-aware).
 - [qs-pptx](skills/qs-pptx/SKILL.md): Executive 16:9 Tender Adjudication slide deck builder with metrics, tables & overflow pagination.
 - [company-branding](skills/company-branding/SKILL.md): WCAG-safe corporate visual identity across tender deliverables.

@@ -1394,3 +1394,232 @@ def test_concept_inquiry_site_photos_empty_folders_and_hybrid_visual_pdf_guard(t
     assert vec["vector_qto_eligible_pages"] == 0
     assert vec["pages"][0]["hybrid_raster_drawing_detected"] is True
     assert vec["pages"][0]["vector_qto_eligible"] is False
+
+
+def test_egypt_ifad_9_bug_regressions_and_pdf_to_xlsx_exporter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+    import pymupdf
+    import qs_pdf_vision
+
+    # Bug 2a: _detect_table_spacer_cols must drop TRAILING empty cols first (not leading cols!)
+    spacer_tbl = [
+        ["", "Code", "Desc", "Qty", "", ""],
+        ["", "1", "Concrete", "50", "", ""],
+    ]
+    dropped = qs_pdf_vision._detect_table_spacer_cols(spacer_tbl, expected_cols=4)
+    assert dropped == {4, 5}, f"Expected trailing spacer cols {{4, 5}}, got {dropped}"
+
+    # EGM Blocker 1: _filter_nested_tables must NOT mutually annihilate tight <=3pt double-border tables
+    t_outer = types.SimpleNamespace(bbox=(10.0, 10.0, 500.0, 400.0))
+    t_inner = types.SimpleNamespace(bbox=(12.0, 12.0, 498.0, 398.0))
+    t_dup = types.SimpleNamespace(bbox=(10.0, 10.0, 500.0, 400.0))
+    kept_tables = qs_pdf_vision._filter_nested_tables([t_inner, t_outer, t_dup])
+    assert len(kept_tables) == 1 and kept_tables[0] is t_outer
+
+    # Bug 4a: Visual-reversed Arabic cell repair restores logical reading order ("ةناسرخ" -> "خرسانة")
+    # while NEVER false-reversing valid logical Arabic prose containing "2م" or "كاملا"
+    assert "خرسانة" in qs_pdf_vision._fix_visual_rtl_arabic_cell("ةيداع ةناسرخ")
+    assert qs_pdf_vision._fix_visual_rtl_arabic_cell("3م") == "م3"
+    assert qs_pdf_vision._fix_visual_rtl_arabic_cell("حفر بعمق 2م في تربة رملية") == "حفر بعمق 2م في تربة رملية"
+    assert qs_pdf_vision._fix_visual_rtl_arabic_cell("شاملا وعزلا وكاملا") == "شاملا وعزلا وكاملا"
+    assert qs_pdf_vision._normalize_item_code(".1") == "1."
+    assert qs_pdf_vision._normalize_item_code("12 .") == "12."
+
+    # Bug 4b: Broken Arabic font ToUnicode / orthographic impossibility detector
+    # Word/LibreOffice Symbol/Wingdings bullets (U+F0B7) MUST NOT trigger false-positive font corruption!
+    clean_diag = qs_pdf_vision._inspect_page_font_corruption(None, None, "بالمتر المكعب توريد وصب خرسانة عادية طبقاً للمواصفات", {})
+    assert clean_diag["corrupted"] is False
+    bullet_diag = qs_pdf_vision._inspect_page_font_corruption(None, None, "\uf0b7 Scope A \uf0b7 Scope B \uf0b7 Scope C", {})
+    assert bullet_diag["corrupted"] is False
+    corrupt_diag = qs_pdf_vision._inspect_page_font_corruption(
+        None, None, "بىالمتر المكعىب حفىر ةى تربة ابقا للمةاصفات ةةرغ حارث", {}
+    )
+    assert corrupt_diag["corrupted"] is True
+    assert corrupt_diag["arabic_ortho_anomalies"] >= 3
+
+    # Bug 1, Bug 2b, Bug 3, Bug 4, Bug 8: Synthetic multi-row PDF BOQ with:
+    # - Row 1: normal item with Qty
+    # - Row 2: item with blank unit/qty (must be flushed when Row 3 arrives, NOT silently lost like Lot 1 Item 197!)
+    # - Row 3: item with blank description cell + Qty (must NOT be silently dropped; flagged MISSING_PDF_DESCRIPTION)
+    # - Row 4: stray amount with NO qty on an unpriced BOQ (must be flagged RATE_OR_AMOUNT_WITHOUT_QTY + SUSPECT_SHIFTED_AMOUNT_NO_QTY)
+    pdf_p = tmp_path / "synthetic_boq_9bugs.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page(width=620, height=500)
+    xs = [30, 100, 170, 240, 310, 520, 580]  # 6 cols: Amt, Rate, Qty, Unit, Desc, Code
+    ys = [40, 70, 105, 140, 175, 210]
+    for y in ys:
+        page.draw_line((xs[0], y), (xs[-1], y))
+    for x in xs:
+        page.draw_line((x, ys[0]), (x, ys[-1]))
+
+    grid_rows = [
+        ["Amount", "Rate", "Qty", "Unit", "Description", "Code"],
+        ["", "", "500", "m3", "Excavation and concrete works", "1."],
+        ["", "", "", "", "One gang 16A light switch (omitted unit and qty)", "2."],
+        ["", "", "25", "No", "", "3."],
+        ["28050", "", "", "m2", "Stray shifted amount with no qty", "4."],
+    ]
+    for r_i, r_vals in enumerate(grid_rows):
+        for c_i, val in enumerate(r_vals):
+            if val:
+                page.insert_text((xs[c_i] + 4, ys[r_i] + 20), val, fontsize=9)
+    doc.save(str(pdf_p))
+    doc.close()
+
+    pdf_schema = {
+        "currency": "EGP",
+        "columns": {"amount_idx": 0, "rate_idx": 1, "qty_idx": 2, "unit_idx": 3, "description_idx": 4, "code_idx": 5},
+        "expected_cols": 6,
+        "skip_col0_tokens": ["code", "amount"],
+        "sections": [{"zone_name": "Lot_1", "start_page": 1, "end_page": 1, "default_discipline": "Civil"}],
+    }
+    schema_p = tmp_path / "pdf_schema.json"
+    schema_p.write_text(json.dumps(pdf_schema), encoding="utf-8")
+
+    rep = json.loads(
+        _run_py("skills/qs-pdf/scripts/pdf_triage_and_crop.py", ["parse-boq", "--pdf", str(pdf_p), "--schema-json", str(schema_p)]).stdout
+    )
+    items = [r for r in rep["rows"] if r["row_kind"] in ("MEASURED_ITEM", "RATE_ONLY", "PROVISIONAL_SUM")]
+    assert len(items) == 4, f"Expected all 4 items captured (zero silent drops), got {len(items)}: {items}"
+    by_code = {r["item_code"]: r for r in items}
+    assert by_code["1."]["quantity"] == "500"
+    assert "MISSING_UNIT_AND_QTY_IN_PDF" in by_code["2."]["anomalies"]
+    assert "MISSING_PDF_DESCRIPTION" in by_code["3."]["anomalies"]
+    assert by_code["3."]["quantity"] == "25"
+    assert "RATE_OR_AMOUNT_WITHOUT_QTY" in by_code["4."]["anomalies"]
+    assert "SUSPECT_SHIFTED_AMOUNT_NO_QTY" in by_code["4."]["anomalies"]
+    assert rep["boq_pricing_status"] == "UNPRICED_TENDER_BOQ"
+
+    # Bug 5: triage_and_extract_pdf defaults to 300 DPI for scanned pages
+    scan_pdf = tmp_path / "scanned_only.pdf"
+    sdoc = pymupdf.open()
+    sdoc.new_page(width=400, height=300)
+    sdoc.save(str(scan_pdf))
+    sdoc.close()
+    triage_res = qs_pdf_vision.triage_and_extract_pdf(scan_pdf, crops_dir=tmp_path / "crops_300")
+    assert triage_res.scanned_crops_for_llm_vision[0]["dpi"] == 300
+
+    # Bug 8 + Bug 6: Export parsed PDF BOQ to clean Excel BOQ -> parse_boq_hierarchy MUST report UNPRICED_TENDER_BOQ
+    # (not PRICED_COMPUTED!), capture exact 4 items (zero phantom TOTAL - rows), AND round-trip cleanly when priced!
+    out_xlsx = tmp_path / "Clean_From_PDF.xlsx"
+    exp_res = json.loads(
+        _run_py(
+            "skills/qs-pdf/scripts/export_pdf_boq_to_xlsx.py",
+            ["--pdf", str(pdf_p), "--schema-json", str(schema_p), "--out", str(out_xlsx), "--currency", "EGP", "--unpriced"],
+        ).stdout
+    )
+    assert exp_res["status"] == "ok"
+    assert exp_res["formula_verification"]["status"] == "ok"
+    assert exp_res["items_by_sheet"]["Lot_1"]["total_items"] == 4
+    wb_schema_p = tmp_path / "wb_schema.json"
+    wb_schema_p.write_text(json.dumps(exp_res["workbook_schema_contract"]), encoding="utf-8")
+    boq_aud = json.loads(
+        _run_py("skills/boq-packager/scripts/parse_boq_hierarchy.py", ["--boq", str(out_xlsx), "--schema-json", str(wb_schema_p)]).stdout
+    )
+    assert boq_aud["reconciliation_diagnostics"][0]["reconciliation_status"] == "UNPRICED_TENDER_BOQ"
+    assert len(boq_aud["rows"]) == 4, f"Expected exact 4 items (no phantom TOTAL row), got {len(boq_aud['rows'])}"
+
+    # Verify per-sheet row_semantics.subtotal_phrases filters TOTAL - Lot_1 even when data_end_row is omitted,
+    # AND verify PROVISIONAL_SUM row_overrides round-trip cleanly through export_pdf_boq_to_xlsx -> parse_boq_hierarchy!
+    wb_schema_no_end = json.loads(json.dumps(exp_res["workbook_schema_contract"]))
+    wb_schema_no_end["sheets"][0].pop("data_end_row", None)
+    wb_schema_no_end_p = tmp_path / "wb_schema_no_end.json"
+    wb_schema_no_end_p.write_text(json.dumps(wb_schema_no_end), encoding="utf-8")
+    boq_no_end = json.loads(
+        _run_py("skills/boq-packager/scripts/parse_boq_hierarchy.py", ["--boq", str(out_xlsx), "--schema-json", str(wb_schema_no_end_p)]).stdout
+    )
+    assert len(boq_no_end["rows"]) == 4, f"Subtotal row leaked without data_end_row: {boq_no_end['rows']}"
+
+    ps_parsed_p = tmp_path / "ps_parsed.json"
+    ps_parsed_p.write_text(
+        json.dumps({
+            "currency": "EGP",
+            "rows": [
+                {
+                    "sheet_name": "Lot_PS",
+                    "row_kind": "PROVISIONAL_SUM",
+                    "item_code": "PS-1",
+                    "raw_description": "Statutory Utility Connection Allowance",
+                    "unit": "L.S.",
+                    "quantity": "1",
+                    "rate": "50000",
+                    "amount": "50000",
+                    "discipline": "MEP",
+                    "anomalies": [],
+                }
+            ],
+        }),
+        encoding="utf-8",
+    )
+    ps_xlsx = tmp_path / "PS_RoundTrip.xlsx"
+    ps_exp = json.loads(
+        _run_py("skills/qs-pdf/scripts/export_pdf_boq_to_xlsx.py", ["--parsed-json", str(ps_parsed_p), "--out", str(ps_xlsx), "--currency", "EGP"]).stdout
+    )
+    ps_schema_p = tmp_path / "ps_schema.json"
+    ps_schema_p.write_text(json.dumps(ps_exp["workbook_schema_contract"]), encoding="utf-8")
+    ps_rt = json.loads(
+        _run_py("skills/boq-packager/scripts/parse_boq_hierarchy.py", ["--boq", str(ps_xlsx), "--schema-json", str(ps_schema_p)]).stdout
+    )
+    assert len(ps_rt["rows"]) == 1
+    assert ps_rt["rows"][0]["row_kind"] == "PROVISIONAL_SUM"
+
+    # Priced round-trip on exported Excel BOQ: fill rates (data_start_row=2) -> zero ZEROED_EXTENSION_ERROR & PRICED_COMPUTED
+    priced_xlsx = tmp_path / "Clean_From_PDF_Priced.xlsx"
+    wb_p = openpyxl.load_workbook(out_xlsx)
+    ws_p = wb_p["Lot_1"]
+    ws_p["E2"].value = 100.0  # Item 1 (qty 500 -> 50000)
+    ws_p["E4"].value = 20.0   # Item 3 (qty 25 -> 500)
+    wb_p.save(priced_xlsx)
+    wb_p.close()
+    boq_priced = json.loads(
+        _run_py("skills/boq-packager/scripts/parse_boq_hierarchy.py", ["--boq", str(priced_xlsx), "--schema-json", str(wb_schema_p)]).stdout
+    )
+    assert boq_priced["reconciliation_diagnostics"][0]["reconciliation_status"] == "PRICED_COMPUTED"
+    for prow in boq_priced["rows"]:
+        assert "ZEROED_EXTENSION_ERROR" not in (prow.get("anomalies") or [])
+
+    # Bug 3 Hub template check: isValidPricedBoqItem uses parseMeta(n), never stale n.metadata.*
+    hub_tpl = (REPO_ROOT / "skills/tender-graph/assets/tender_map_template.html").read_text(encoding="utf-8")
+    assert "function isValidPricedBoqItem(" in hub_tpl
+    assert "parseMeta(n)" in hub_tpl
+    assert "n.metadata." not in hub_tpl and "n.metadata ?" not in hub_tpl
+
+    # Bug 7: commercial-closer settlement text must reflect exact entered OH&P markup (never hardcoded 8%)
+    close_cfg_p = tmp_path / "close_145.json"
+    close_cfg_p.write_text(
+        json.dumps({
+            "currency": "EGP",
+            "duration_months": 6,
+            "risk_contingency_pct": "2.5",
+            "ohp_markup_pct": "14.5",
+            "cashflow_terms": {
+                "advance_payment_pct": "10.0",
+                "retention_pct": "10.0",
+                "payment_lag_months": 1,
+                "annual_cost_of_capital_pct": "12.0",
+            },
+            "preliminaries": [
+                {"code": "P-01", "description": "Site Supervision", "kind": "TIME_RELATED", "quantity": "6", "unit_rate": "5000.00"}
+            ],
+            "dry_cost_items": [
+                {"master_boq_id": "M-1", "item_code": "1.", "description": "Concrete", "discipline": "Civil", "row_kind": "MEASURED_ITEM", "unit": "m3", "quantity": "100", "dry_unit_rate": "1000.00"}
+            ],
+        }),
+        encoding="utf-8",
+    )
+    settle_xlsx = tmp_path / "Settlement_145.xlsx"
+    _run_py("skills/commercial-closer/scripts/close_tender_and_writeback.py", ["--config-json", str(close_cfg_p), "--out-settlement", str(settle_xlsx)])
+    wb_s = openpyxl.load_workbook(settle_xlsx, data_only=False)
+    ohp_note = str(wb_s.worksheets[0]["C6"].value or "")
+    wb_s.close()
+    assert "14.5%" in ohp_note and "8%" not in ohp_note, f"Unexpected OH&P note: {ohp_note!r}"
+
+    # Bug 9: PyMuPDF 2.x pin in pyproject.toml + runtime guard refuses find_tables() segfault path cleanly
+    pyproject_txt = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "pymupdf>=1.24.0,<2.0.0" in pyproject_txt
+    fake_v2 = types.SimpleNamespace(__version__="2.0.1", open=lambda *a, **k: types.SimpleNamespace(close=lambda: None))
+    assert qs_pdf_vision._is_pymupdf_v2(fake_v2) is True
+    monkeypatch.setitem(sys.modules, "pdfplumber", None)
+    monkeypatch.setattr(qs_pdf_vision, "_load_fitz", lambda: fake_v2)
+    with pytest.raises(RuntimeError, match="INCOMPATIBLE_PYMUPDF_2X"):
+        qs_pdf_vision.parse_pdf_boq_with_schema(pdf_p, pdf_schema)

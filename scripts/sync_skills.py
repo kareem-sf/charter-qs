@@ -70,9 +70,9 @@ SKILL_REGISTRY: dict[str, dict[str, object]] = {
     "boq-packager": {
         "role": "contractor",
         "legacy": "boq-packager",
-        "shared": ["qs_core_math.py", "qs_graph_db.py", "qs_excel_engine.py"],
+        "shared": ["qs_core_math.py", "qs_graph_db.py", "qs_excel_engine.py", "qs_pdf_vision.py"],
         "own_scripts": ["parse_boq_hierarchy.py", "generate_rfq_packages.py"],
-        "companions": [],
+        "companions": [("qs-pdf", "export_pdf_boq_to_xlsx.py")],
         "schema_ref": True,
     },
     "bid-leveler": {
@@ -111,7 +111,7 @@ SKILL_REGISTRY: dict[str, dict[str, object]] = {
         "role": "contractor",
         "legacy": "pdf",
         "shared": ["qs_core_math.py", "qs_excel_engine.py", "qs_pdf_vision.py", "qs_cad_converter.py", "qs_graph_db.py"],
-        "own_scripts": ["pdf_triage_and_crop.py"],
+        "own_scripts": ["pdf_triage_and_crop.py", "export_pdf_boq_to_xlsx.py"],
         "companions": [("qto-takeoff-verifier", "convert_dwg_to_dxf.py")],
         "schema_ref": True,
     },
