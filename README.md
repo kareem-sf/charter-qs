@@ -129,7 +129,7 @@ Generates:
 | `dry-cost-builder` | Graph Dry-Cost seed exporter, first-principles `M + L + P + S` rate cards, `Zero-Blank` gate, `Pareto 80/20` drivers & `Master_Dry_Cost_Workbook.xlsx` |
 | `commercial-closer` | Site Preliminaries build-up, Logistic `S-Curve` Cash-Flow & Net Financing model, differential markup spreader & Zero-Mutation Client `.xlsx` BOQ rate write-back |
 | `qs-xlsx` | Construction spreadsheet formula verifier (`LibreOffice` + OOXML static engine) & schema-bound BOQ extension auditor |
-| `qs-pdf` | `700+` page streaming PDF triage, logical RTL Arabic & multi-column schema-bound PDF BOQ table extractor, broken-font `ToUnicode` detector, clean PDF-to-Excel BOQ exporter (`export_pdf_boq_to_xlsx.py`), `300 DPI` Vision cropper & `Decimal` OCR math trap |
+| `qs-pdf` | `700+` page streaming PDF triage, logical RTL Arabic & multi-column schema-bound PDF BOQ table extractor, automatic embedded `FontFile2` `ToUnicode` CMap repair (`+` Vision `--ocr-repair-json` hook & raw provenance), clean PDF-to-Excel BOQ exporter (`export_pdf_boq_to_xlsx.py`), `300 DPI` Vision cropper & `Decimal` OCR math trap |
 | `qs-docx` | Genuine ECMA-376 OOXML `Track Changes` contract redliner (`<w:bidi/>` Arabic RTL-aware) & qualification report builder |
 | `qs-pptx` | Executive `16:9` Bid Review Board & Commercial Settlement slide deck builder with KPI metrics, tables & auto-pagination |
 | `company-branding` | WCAG-contrast-safe corporate identity, `&&`-escaped headers/footers & color palette standardizer |
@@ -191,7 +191,7 @@ uv run python skills/qto-takeoff-verifier/scripts/convert_dwg_to_dxf.py --measur
 
 Every push runs automated CI gates across Linux (with headless LibreOffice + Chromium) and Windows (`cp1252` console):
 - **Byte-Identical Sync & Repo Validator:** `24/24` self-contained skills, zero symlinks, AST zero-hardcode guard, CLI `--help` smoke tests (`0` errors).
-- **E2E & Regression Suite (`pytest`):** `52 passed` covering all 4 roles, external RFQs, DWG/Vector-PDF QTO, concept/no-BOQ inquiries, RTL Arabic PDF BOQs & broken-font detection, PDF-to-Excel export, and multi-harness packaging.
+- **E2E & Regression Suite (`pytest`):** `53 passed` covering all 4 roles, external RFQs, DWG/Vector-PDF QTO, concept/no-BOQ inquiries, RTL Arabic PDF BOQs & embedded `FontFile2` `ToUnicode` CMap repair, PDF-to-Excel export, and multi-harness packaging.
 - **Routing & Scale Benchmarks (`run_evals_and_benchmarks.py`):** `22/22` (`100%`), `25k`-node SQLite FTS5 ingest in `< 1s`, `100 MB` streaming SHA-256 in `< 1 MB` RAM.
 - **Extreme & Brutal Adversarial Gauntlets:** `12/12` (`100%`) + `35/35` (`100%`, `48/48` pure-Arabic & `48/48` English routing accuracy, `100k`-node WAL concurrency & `1,000`-page streaming PDF).
 

@@ -21,8 +21,10 @@ Zero hardcoded annex or language regexes, with cascading multi-backend resilienc
 
 from __future__ import annotations
 
+import io
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import unicodedata
@@ -86,11 +88,13 @@ def _load_fitz() -> Any | None:
 
 
 def _normalize_arabic_text(text: str) -> str:
-    """Normalize Arabic Presentation Forms (e.g., split/ligature lam-alef) without altering numbers/symbols."""
+    """Normalize Arabic Presentation Forms (e.g., atomic lam-alef) and strip justification tatweel without altering numbers/symbols."""
     if not text:
         return ""
     if _ARABIC_PRES_FORMS_RE.search(text):
         text = unicodedata.normalize("NFKC", text)
+    if "\u0640" in text:
+        text = text.replace("\u0640", "")
     return text
 
 
@@ -262,6 +266,442 @@ def _inspect_page_font_corruption(
         "pua_or_replacement_chars": pua_repl,
         "reason": "; ".join(reasons),
     }
+
+
+def _parse_pdf_tounicode_cmap(tu_bytes: bytes) -> dict[int, str]:
+    """Parse PDF /ToUnicode CMap stream (beginbfchar + beginbfrange scalar and array forms) into {cid: text}."""
+    tu_txt = (tu_bytes or b"").decode("latin-1", errors="replace")
+    cmap: dict[int, str] = {}
+
+    def _decode_u16_hex(h: str) -> str:
+        h_clean = h.strip()
+        if len(h_clean) % 2 == 1:
+            h_clean = "0" + h_clean
+        try:
+            return bytes.fromhex(h_clean).decode("utf-16-be", errors="replace")
+        except Exception:
+            return ""
+
+    for blk in re.findall(r"beginbfchar(.*?)endbfchar", tu_txt, flags=re.DOTALL):
+        for s_hex, d_hex in re.findall(r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", blk):
+            val = _decode_u16_hex(d_hex)
+            if val:
+                cmap[int(s_hex, 16)] = val
+
+    for blk in re.findall(r"beginbfrange(.*?)endbfrange", tu_txt, flags=re.DOTALL):
+        # Array form: <srcLo> <srcHi> [<dst1> <dst2> ...]
+        for s_hex, e_hex, arr_txt in re.findall(
+            r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[([^\]]+)\]", blk, flags=re.DOTALL
+        ):
+            s_cid = int(s_hex, 16)
+            e_cid = int(e_hex, 16)
+            dsts = re.findall(r"<([0-9A-Fa-f]+)>", arr_txt)
+            for off, d_hex in enumerate(dsts):
+                if s_cid + off > e_cid:
+                    break
+                val = _decode_u16_hex(d_hex)
+                if val:
+                    cmap[s_cid + off] = val
+        # Scalar form: <srcLo> <srcHi> <dstStart>
+        blk_no_arr = re.sub(r"<[0-9A-Fa-f]+>\s*<[0-9A-Fa-f]+>\s*\[[^\]]+\]", " ", blk, flags=re.DOTALL)
+        for s_hex, e_hex, d_hex in re.findall(
+            r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", blk_no_arr
+        ):
+            s_cid = int(s_hex, 16)
+            e_cid = int(e_hex, 16)
+            if e_cid - s_cid > 4096:
+                continue
+            if len(d_hex) <= 4:
+                base_cp = int(d_hex, 16)
+                for off in range(e_cid - s_cid + 1):
+                    cp = base_cp + off
+                    if 0 <= cp <= 0x10FFFF and not (0xD800 <= cp <= 0xDFFF):
+                        cmap[s_cid + off] = chr(cp)
+            else:
+                base_val = _decode_u16_hex(d_hex)
+                if base_val:
+                    prefix, last_cp = base_val[:-1], ord(base_val[-1])
+                    for off in range(e_cid - s_cid + 1):
+                        cp = last_cp + off
+                        if 0 <= cp <= 0x10FFFF and not (0xD800 <= cp <= 0xDFFF):
+                            cmap[s_cid + off] = prefix + chr(cp)
+    return cmap
+
+
+def _extract_sfnt_cmap_stdlib(raw_ff2: bytes) -> dict[int, list[int]]:
+    """Pure-stdlib SFNT TrueType `cmap` parser (Format 4 + Format 12) returning {gid: [codepoints]}."""
+    gid_to_cps: dict[int, list[int]] = {}
+    if len(raw_ff2) < 12:
+        return gid_to_cps
+    num_tables = struct.unpack_from(">H", raw_ff2, 4)[0]
+    cmap_off = cmap_len = 0
+    for i in range(min(num_tables, 64)):
+        rec = 12 + i * 16
+        if rec + 16 > len(raw_ff2):
+            break
+        if raw_ff2[rec : rec + 4] == b"cmap":
+            cmap_off, cmap_len = struct.unpack_from(">II", raw_ff2, rec + 8)
+            break
+    if not cmap_off or cmap_off + 4 > len(raw_ff2):
+        return gid_to_cps
+    sub_count = struct.unpack_from(">H", raw_ff2, cmap_off + 2)[0]
+    chosen_subs: list[tuple[int, int]] = []
+    for i in range(min(sub_count, 32)):
+        srec = cmap_off + 4 + i * 8
+        if srec + 8 > len(raw_ff2):
+            break
+        plat, enc, rel_off = struct.unpack_from(">HHI", raw_ff2, srec)
+        if (plat == 3 and enc in (1, 10)) or plat == 0:
+            prio = 0 if (plat == 3 and enc == 10) else (1 if (plat == 3 and enc == 1) else 2)
+            chosen_subs.append((prio, cmap_off + rel_off))
+    chosen_subs.sort()
+    for _, sub_off in chosen_subs:
+        if sub_off + 2 > len(raw_ff2):
+            continue
+        fmt = struct.unpack_from(">H", raw_ff2, sub_off)[0]
+        if fmt == 4 and sub_off + 14 <= len(raw_ff2):
+            seg_count = struct.unpack_from(">H", raw_ff2, sub_off + 6)[0] // 2
+            end_base = sub_off + 14
+            start_base = end_base + seg_count * 2 + 2
+            delta_base = start_base + seg_count * 2
+            ro_base = delta_base + seg_count * 2
+            if ro_base + seg_count * 2 > len(raw_ff2):
+                continue
+            for si in range(seg_count):
+                end_c = struct.unpack_from(">H", raw_ff2, end_base + si * 2)[0]
+                start_c = struct.unpack_from(">H", raw_ff2, start_base + si * 2)[0]
+                delta = struct.unpack_from(">h", raw_ff2, delta_base + si * 2)[0]
+                ro_pos = ro_base + si * 2
+                ro = struct.unpack_from(">H", raw_ff2, ro_pos)[0]
+                if start_c == 0xFFFF and end_c == 0xFFFF:
+                    break
+                for cp in range(start_c, end_c + 1):
+                    if ro == 0:
+                        gid = (cp + delta) & 0xFFFF
+                    else:
+                        g_addr = ro_pos + ro + (cp - start_c) * 2
+                        if g_addr + 2 > len(raw_ff2):
+                            continue
+                        raw_gid = struct.unpack_from(">H", raw_ff2, g_addr)[0]
+                        gid = ((raw_gid + delta) & 0xFFFF) if raw_gid else 0
+                    if gid > 0:
+                        gid_to_cps.setdefault(gid, []).append(cp)
+            if gid_to_cps:
+                break
+        elif fmt == 12 and sub_off + 16 <= len(raw_ff2):
+            n_groups = struct.unpack_from(">I", raw_ff2, sub_off + 12)[0]
+            g_base = sub_off + 16
+            for gi in range(min(n_groups, 65536)):
+                goff = g_base + gi * 12
+                if goff + 12 > len(raw_ff2):
+                    break
+                sc, ec, sg = struct.unpack_from(">III", raw_ff2, goff)
+                if ec - sc > 4096:
+                    continue
+                for off in range(ec - sc + 1):
+                    cp = sc + off
+                    if cp > 0x10FFFF:
+                        break
+                    gid = sg + off
+                    if gid > 0:
+                        gid_to_cps.setdefault(gid, []).append(cp)
+            if gid_to_cps:
+                break
+    return gid_to_cps
+
+
+def _is_safe_unicode_scalar(cp: int) -> bool:
+    return (
+        (cp >= 0x20 or cp in (0x09, 0x0A, 0x0D))
+        and cp <= 0x10FFFF
+        and not (0xD800 <= cp <= 0xDFFF)
+        and not (0xE000 <= cp <= 0xF8FF)
+        and cp != 0xFFFD
+    )
+
+
+def _pick_best_unicode_for_gid(cps: list[int], gname: str = "") -> str | None:
+    """Select the cleanest PDF /ToUnicode target string for a TrueType GID from its SFNT `cmap`/`post` entries."""
+    clean = [c for c in cps if _is_safe_unicode_scalar(c)]
+    # 1. Arabic-Indic / Extended Arabic-Indic digits & decimal separator -> ASCII so MuPDF keeps LTR numbers intact
+    for c in clean:
+        if 0x0660 <= c <= 0x0669:
+            return chr(0x30 + (c - 0x0660))
+        if 0x06F0 <= c <= 0x06F9:
+            return chr(0x30 + (c - 0x06F0))
+        if c == 0x066B:
+            return "."
+    # 2. Arabic Lam-Alef ligatures (U+FEF5..U+FEFC): keep atomic Presentation Form in /ToUnicode so MuPDF BiDi
+    # never splits and reverses 'لا' into 'ال'; post-extraction NFKC expands 'ﻻ' -> 'لا' in logical order!
+    for c in clean:
+        if 0xFEF5 <= c <= 0xFEFC:
+            return chr(c)
+    # 3. Prefer standard Arabic block (U+0621..U+064A) & tatweel (U+0640) over shared Urdu/Farsi codepoints
+    for c in clean:
+        if 0x0621 <= c <= 0x064A or c == 0x0640:
+            return chr(c)
+    for c in clean:
+        if 0xFE80 <= c <= 0xFEF4:
+            return unicodedata.normalize("NFKC", chr(c))
+    if clean:
+        c = min(clean)
+        # Map shared Farsi/Urdu presentation variants to standard Arabic equivalents
+        if c == 0x06CC or c in (0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF):
+            return "\u064a"
+        if c == 0x06A9 or c in (0xFB8E, 0xFB8F, 0xFB90, 0xFB91):
+            return "\u0643"
+        if c == 0x06BE or c in (0xFBAA, 0xFBAB, 0xFBAC, 0xFBAD):
+            return "\u0647"
+        nfkc = unicodedata.normalize("NFKC", chr(c))
+        # Preserve atomic Presentation Form for any multi-char Arabic ligature so BiDi does not reverse it
+        if len(nfkc) > 1 and any("\u0600" <= ch <= "\u06FF" for ch in nfkc):
+            return chr(c)
+        return nfkc
+    if gname:
+        m_u = re.fullmatch(r"uni([0-9A-Fa-f]{4})", gname)
+        if m_u:
+            cp = int(m_u.group(1), 16)
+            if _is_safe_unicode_scalar(cp):
+                if 0xFEF5 <= cp <= 0xFEFC:
+                    return chr(cp)
+                if 0x0660 <= cp <= 0x0669:
+                    return chr(0x30 + (cp - 0x0660))
+                if 0x06F0 <= cp <= 0x06F9:
+                    return chr(0x30 + (cp - 0x06F0))
+                return unicodedata.normalize("NFKC", chr(cp))
+    return None
+
+
+def _extract_sfnt_gid_unicode_map(raw_ff2: bytes) -> dict[int, str]:
+    """Build `{gid: unicode_str}` from an embedded TrueType/OpenType `FontFile2` stream."""
+    gid_map: dict[int, str] = {}
+    if not raw_ff2:
+        return gid_map
+    try:
+        from fontTools.ttLib import TTFont  # type: ignore[import-not-found]
+
+        tt = TTFont(io.BytesIO(raw_ff2))
+        try:
+            gorder = tt.getGlyphOrder() or []
+            cmap = tt.getBestCmap() or {}
+            name_to_gid = {gn: i for i, gn in enumerate(gorder)}
+            gid_to_cps: dict[int, list[int]] = {}
+            for cp, gn in cmap.items():
+                g = name_to_gid.get(gn)
+                if g is not None:
+                    gid_to_cps.setdefault(g, []).append(cp)
+            for gid, gn in enumerate(gorder):
+                if gid == 0:
+                    continue
+                s = _pick_best_unicode_for_gid(gid_to_cps.get(gid, []), gn)
+                if s:
+                    gid_map[gid] = s
+            return gid_map
+        finally:
+            tt.close()
+    except Exception:
+        pass
+
+    gid_to_cps = _extract_sfnt_cmap_stdlib(raw_ff2)
+    for gid, cps in gid_to_cps.items():
+        s = _pick_best_unicode_for_gid(cps, "")
+        if s:
+            gid_map[gid] = s
+    return gid_map
+
+
+def _repair_corrupted_pdf_fonts_in_memory(orig_doc: Any, fitz_mod: Any) -> tuple[Any, dict[str, Any]]:
+    """Deterministically repair broken Type0 `/ToUnicode` CMaps in memory from embedded TrueType `FontFile2` tables.
+
+    Never modifies the source PDF on disk. Skips healthy fonts and Symbol/Wingdings fonts cleanly.
+    Returns `(working_doc, repair_report)` where `working_doc` is either a newly opened in-memory repaired
+    `pymupdf.Document` or `orig_doc` unchanged if no repairable corrupted fonts were found.
+    """
+    report: dict[str, Any] = {
+        "repaired": False,
+        "method": "none",
+        "repaired_fonts_count": 0,
+        "repaired_fonts": [],
+        "unrepaired_corrupted_fonts": [],
+    }
+    if orig_doc is None or fitz_mod is None or not hasattr(orig_doc, "xref_length"):
+        return orig_doc, report
+
+    paired_brackets = set("()[]{}")
+    patches: list[tuple[int, bytes, dict[str, Any]]] = []
+    unrepaired: list[dict[str, Any]] = []
+
+    try:
+        xref_len = int(orig_doc.xref_length())
+    except Exception:
+        return orig_doc, report
+
+    _HARMLESS_EQ_TRANS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫یکھ", "01234567890123456789.يكه")
+
+    for xref in range(1, xref_len):
+        try:
+            obj = orig_doc.xref_object(xref)
+        except Exception:
+            continue
+        if "/Subtype /Type0" not in obj or "/ToUnicode" not in obj:
+            continue
+        m_tu = re.search(r"/ToUnicode\s+(\d+)\s+0\s+R", obj)
+        if not m_tu:
+            continue
+        tu_xr = int(m_tu.group(1))
+        m_bf = re.search(r"/BaseFont\s+/(\S+)", obj)
+        base_font = m_bf.group(1) if m_bf else f"xref_{xref}"
+
+        try:
+            tu_bytes = orig_doc.xref_stream(tu_xr) or b""
+            orig_tu = _parse_pdf_tounicode_cmap(tu_bytes)
+        except Exception:
+            continue
+        if not orig_tu:
+            continue
+
+        # Resolve DescendantFonts (inline `[ 15 0 R ]` or indirect `14 0 R`)
+        desc_xr: int | None = None
+        m_desc = re.search(r"/DescendantFonts\s*\[\s*(\d+)\s+0\s+R", obj)
+        if m_desc:
+            desc_xr = int(m_desc.group(1))
+        else:
+            m_da = re.search(r"/DescendantFonts\s+(\d+)\s+0\s+R", obj)
+            if m_da:
+                try:
+                    da_obj = orig_doc.xref_object(int(m_da.group(1)))
+                    m_di = re.search(r"(\d+)\s+0\s+R", da_obj)
+                    if m_di:
+                        desc_xr = int(m_di.group(1))
+                except Exception:
+                    desc_xr = None
+
+        space_in_tu = sum(1 for v in orig_tu.values() if v == " ")
+        if desc_xr is None:
+            if space_in_tu >= 3:
+                unrepaired.append({"xref": xref, "base_font": base_font, "reason": "missing_descendant_font"})
+            continue
+
+        try:
+            dobj = orig_doc.xref_object(desc_xr)
+        except Exception:
+            continue
+        if not re.search(r"/CIDToGIDMap\s*/Identity\b", dobj):
+            if space_in_tu >= 3:
+                unrepaired.append({"xref": xref, "base_font": base_font, "reason": "non_identity_cid_to_gid_map"})
+            continue
+        m_fd = re.search(r"/FontDescriptor\s+(\d+)\s+0\s+R", dobj)
+        if not m_fd:
+            continue
+        try:
+            fd_obj = orig_doc.xref_object(int(m_fd.group(1)))
+        except Exception:
+            continue
+        m_ff = re.search(r"/FontFile2\s+(\d+)\s+0\s+R", fd_obj)
+        if not m_ff:
+            if space_in_tu >= 3:
+                unrepaired.append({"xref": xref, "base_font": base_font, "reason": "missing_embedded_fontfile2"})
+            continue
+        try:
+            raw_ff = orig_doc.xref_stream(int(m_ff.group(1))) or b""
+            sfnt_map = _extract_sfnt_gid_unicode_map(raw_ff)
+        except Exception:
+            if space_in_tu >= 3:
+                unrepaired.append({"xref": xref, "base_font": base_font, "reason": "unreadable_fontfile2_stream"})
+            continue
+        if not sfnt_map:
+            if space_in_tu >= 3:
+                unrepaired.append({"xref": xref, "base_font": base_font, "reason": "empty_sfnt_cmap"})
+            continue
+
+        # Measure real corruption / BiDi-splitting ligature mismatches between orig_tu and FontFile2 cmap
+        # Ignore harmless Arabic-Indic <-> ASCII digit or Farsi <-> Arabic presentation equivalences so healthy
+        # Arabic-Indic/Farsi PDFs never trigger unnecessary full-PDF cloning or spurious Font_Repair_Audit tabs!
+        mismatches = 0
+        for cid, orig_s in orig_tu.items():
+            ff_s = sfnt_map.get(cid)
+            if not ff_s:
+                continue
+            if orig_s in paired_brackets and ff_s in paired_brackets:
+                continue
+            orig_norm = unicodedata.normalize("NFKC", orig_s).translate(_HARMLESS_EQ_TRANS)
+            ff_norm = unicodedata.normalize("NFKC", ff_s).translate(_HARMLESS_EQ_TRANS)
+            if orig_norm != ff_norm:
+                mismatches += 1
+            elif len(orig_s) > 1 and len(ff_s) == 1 and (0xFEF5 <= ord(ff_s) <= 0xFEFC):
+                # Multi-char 'لا'/'لأ' in ToUnicode gets reversed by MuPDF BiDi; atomic Presentation Form fixes it
+                mismatches += 1
+
+        if mismatches == 0:
+            continue
+
+        # Merge: keep valid orig_tu entries (and RTL paired brackets), overwrite corrupted/missing/ligature GIDs
+        merged = dict(orig_tu)
+        for gid, ff_s in sfnt_map.items():
+            if gid > 0xFFFF:
+                continue
+            if gid in orig_tu and orig_tu[gid] in paired_brackets and ff_s in paired_brackets:
+                continue
+            merged[gid] = ff_s
+
+        entries: list[str] = []
+        for gid, s in sorted(merged.items()):
+            if not (0 < gid <= 0xFFFF) or not s:
+                continue
+            try:
+                u16_hex = s.encode("utf-16-be").hex().upper()
+            except UnicodeEncodeError:
+                continue
+            entries.append(f"<{gid:04X}> <{u16_hex}>")
+        if not entries:
+            continue
+        blocks = [
+            f"{len(entries[i:i+100])} beginbfchar\n" + "\n".join(entries[i : i + 100]) + "\nendbfchar"
+            for i in range(0, len(entries), 100)
+        ]
+        new_cmap = (
+            "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+            "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+            "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
+            "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
+            + "\n".join(blocks)
+            + "\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+        ).encode("ascii")
+        patches.append(
+            (
+                tu_xr,
+                new_cmap,
+                {
+                    "xref": xref,
+                    "base_font": base_font,
+                    "mapped_gids": len(merged),
+                    "fixed_mismatches": mismatches,
+                },
+            )
+        )
+
+    report["unrepaired_corrupted_fonts"] = unrepaired
+    if not patches:
+        return orig_doc, report
+
+    try:
+        # Clone into a scratch in-memory document so orig_doc stays untouched for raw text capture
+        clone_doc = fitz_mod.open(stream=orig_doc.tobytes(), filetype="pdf")
+        try:
+            for tu_xr, new_cmap, _ in patches:
+                clone_doc.update_stream(tu_xr, new_cmap)
+            repaired_bytes = clone_doc.tobytes()
+        finally:
+            clone_doc.close()
+        repaired_doc = fitz_mod.open(stream=repaired_bytes, filetype="pdf")
+    except Exception:
+        return orig_doc, report
+
+    report["repaired"] = True
+    report["method"] = "embedded_fontfile2_tounicode_cmap"
+    report["repaired_fonts_count"] = len(patches)
+    report["repaired_fonts"] = [info for _, _, info in patches]
+    return repaired_doc, report
 
 
 def _filter_nested_tables(tables: list[Any]) -> list[Any]:
@@ -545,10 +985,37 @@ def _extract_table_rows_logical(
                         lines_map.values(),
                         key=lambda grp: (min(float(x[1]) for x in grp), int(grp[0][5]), int(grp[0][6])),
                     )
-                    txt_lines = [
-                        _normalize_arabic_text(" ".join(str(x[4]) for x in sorted(grp, key=lambda x: int(x[7]))))
-                        for grp in ordered_lines
-                    ]
+                    def _join_line_words(grp: list[Any]) -> str:
+                        ordered = sorted(grp, key=lambda x: int(x[7]))
+                        if not ordered:
+                            return ""
+                        parts: list[str] = [_normalize_arabic_text(str(ordered[0][4]))]
+                        span_x0 = float(ordered[0][0])
+                        span_x1 = float(ordered[0][2])
+                        prev_ar = bool(_ARABIC_LETTER_RE.search(parts[0]))
+                        for w in ordered[1:]:
+                            cur_txt = _normalize_arabic_text(str(w[4]))
+                            if not cur_txt:
+                                continue
+                            cx0 = float(w[0])
+                            cx1 = float(w[2])
+                            cur_ar = bool(_ARABIC_LETTER_RE.search(cur_txt))
+                            rtl_gap = span_x0 - cx1  # cur immediately to the left of prev (normal RTL continuation)
+                            ltr_gap = cx0 - span_x1  # cur immediately to the right of prev (swapped stream order)
+                            if prev_ar and cur_ar and (-1.0 <= rtl_gap <= 0.8):
+                                parts[-1] += cur_txt
+                                span_x0 = min(span_x0, cx0)
+                                span_x1 = max(span_x1, cx1)
+                            elif prev_ar and cur_ar and (-1.0 <= ltr_gap <= 0.8):
+                                parts[-1] = cur_txt + parts[-1]
+                                span_x0 = min(span_x0, cx0)
+                                span_x1 = max(span_x1, cx1)
+                            else:
+                                parts.append(cur_txt)
+                                span_x0, span_x1, prev_ar = cx0, cx1, cur_ar
+                        return " ".join(p for p in parts if p)
+
+                    txt_lines = [_join_line_words(grp) for grp in ordered_lines]
                     row_cells.append("\n".join(ln for ln in txt_lines if ln.strip()))
                 out_rows.append(row_cells)
             return out_rows
@@ -592,7 +1059,11 @@ def _to_single_line_decimal(
 
 
 def _is_caps_banner(text: str) -> bool:
-    return is_caps_banner(text)
+    """Concise PDF section-banner check (rejects long technical spec continuations > 115 chars / > 16 words)."""
+    t = " ".join((text or "").split())
+    if len(t) > 115 or len(t.split()) > 16:
+        return False
+    return is_caps_banner(t)
 
 
 class PDFBOQParseResult(list):
@@ -608,6 +1079,7 @@ class PDFBOQParseResult(list):
         continuation_merged_count: int = 0,
         font_encoding_corrupted_pages: list[int] | None = None,
         font_corruption_warning: str = "",
+        font_repair_summary: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(rows)
         self.file_name: str = file_name
@@ -618,6 +1090,7 @@ class PDFBOQParseResult(list):
         self.continuation_merged_count: int = continuation_merged_count
         self.font_encoding_corrupted_pages: list[int] = list(font_encoding_corrupted_pages or [])
         self.font_corruption_warning: str = font_corruption_warning
+        self.font_repair_summary: dict[str, Any] = dict(font_repair_summary or {})
         self.priced_items_count: int = sum(
             1
             for r in self
@@ -652,6 +1125,7 @@ class PDFBOQParseResult(list):
             "unverified_qty_rows": self.unverified_qty_rows,
             "font_encoding_corrupted_pages": self.font_encoding_corrupted_pages,
             "font_corruption_warning": self.font_corruption_warning,
+            "font_repair_summary": self.font_repair_summary,
             "rows_count": len(self),
             "measured_items_count": sum(1 for r in self if r.row_kind == "MEASURED_ITEM"),
             "provisional_sums_count": sum(1 for r in self if r.row_kind == "PROVISIONAL_SUM"),
@@ -710,6 +1184,9 @@ class PageTriageInfo:
     tables_count: int = 0
     font_encoding_corrupted: bool = False
     font_corruption_note: str = ""
+    font_repaired: bool = False
+    font_repair_method: str = ""
+    unrepaired_raw_text: str = ""
 
 
 @dataclass
@@ -723,6 +1200,7 @@ class PDFTriageResult:
     pages: list[PageTriageInfo]
     extracted_tables: list[dict[str, Any]]
     font_encoding_corrupted_pages: list[int] | None = None
+    font_repair_summary: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -797,10 +1275,10 @@ def probe_pdf_structure(
 
     if fitz is not None:
         doc = fitz.open(str(pdf_path))
-        total = len(doc)
-        toc = doc.get_toc()
-        step = max(1, total // max(1, sampled_headers_limit))
         try:
+            total = len(doc)
+            toc = doc.get_toc()
+            step = max(1, total // max(1, sampled_headers_limit))
             for idx in range(total):
                 pnum = idx + 1
                 page = doc[idx]
@@ -947,8 +1425,11 @@ def probe_pdf_structure(
             import pdfplumber
 
             scanned_preview_pages: set[int] = set()
-            mu_preview_doc = fitz.open(str(pdf_path)) if fitz is not None else None
+            mu_preview_orig = fitz.open(str(pdf_path)) if fitz is not None else None
+            mu_preview_doc = mu_preview_orig
             try:
+                if mu_preview_orig is not None and font_encoding_corrupted_pages:
+                    mu_preview_doc, _ = _repair_corrupted_pdf_fonts_in_memory(mu_preview_orig, fitz)
                 with pdfplumber.open(str(pdf_path)) as pl_pdf:
                     if cand_pages:
                         _extract_previews_for_pages(pl_pdf, cand_pages[:16], scanned_preview_pages, mu_preview_doc)
@@ -956,8 +1437,10 @@ def probe_pdf_structure(
                         rem = [p for p in fallback_pages if p not in scanned_preview_pages][:16]
                         _extract_previews_for_pages(pl_pdf, rem, scanned_preview_pages, mu_preview_doc)
             finally:
-                if mu_preview_doc is not None:
+                if mu_preview_doc is not None and mu_preview_doc is not mu_preview_orig:
                     mu_preview_doc.close()
+                if mu_preview_orig is not None:
+                    mu_preview_orig.close()
     except Exception:
         pass
 
@@ -1011,8 +1494,10 @@ def triage_and_extract_pdf(
     max_chars_per_page: int | None = None,
     export_corrupted_font_crops: bool = True,
     max_corrupted_font_crops: int = 12,
+    auto_repair_fonts: bool = True,
 ) -> PDFTriageResult:
-    """Stream through massive PDFs; preserve FULL vector text for 100% FTS5 indexing."""
+    """Stream through massive PDFs; preserve FULL vector text for 100% FTS5 indexing,
+    auto-repairing broken Type0 ToUnicode CMaps from embedded TrueType FontFile2 tables when available."""
     pdf_path = Path(pdf_path)
     if crops_dir is None:
         crops_dir = pdf_path.parent / "_vision_crops" / pdf_path.stem
@@ -1024,7 +1509,20 @@ def triage_and_extract_pdf(
     corrupted_font_crops_count = 0
     extracted_tables: list[dict[str, Any]] = []
     font_encoding_corrupted_pages: list[int] = []
+    post_repair_corrupted_pages: list[int] = []
+    repaired_pages_count = 0
     font_cache: dict[int, dict[str, Any]] = {}
+    post_font_cache: dict[int, dict[str, Any]] = {}
+    font_repair_summary: dict[str, Any] = {
+        "repaired": False,
+        "method": "none",
+        "repaired_fonts_count": 0,
+        "repaired_fonts": [],
+        "unrepaired_corrupted_fonts": [],
+        "corrupted_pages_before_repair": 0,
+        "corrupted_pages_after_repair": 0,
+        "repaired_pages_count": 0,
+    }
 
     plumber_doc = None
     if extract_ruled_tables:
@@ -1036,53 +1534,82 @@ def triage_and_extract_pdf(
             plumber_doc = None
 
     if fitz is not None:
-        doc = fitz.open(str(pdf_path))
-        toc = doc.get_toc()
+        orig_doc = None
+        repaired_doc = None
         try:
-            for idx in range(len(doc)):
+            orig_doc = fitz.open(str(pdf_path))
+            repaired_doc = orig_doc
+            toc = orig_doc.get_toc()
+            if auto_repair_fonts:
+                repaired_doc, rep_meta = _repair_corrupted_pdf_fonts_in_memory(orig_doc, fitz)
+                font_repair_summary.update(rep_meta)
+            has_rep_doc = repaired_doc is not orig_doc
+            rep_method = str(font_repair_summary.get("method") or "")
+
+            for idx in range(len(orig_doc)):
                 pnum = idx + 1
-                page = doc[idx]
-                text = _normalize_arabic_text((page.get_text("text") or "").strip())
+                orig_page = orig_doc[idx]
+                rep_page = repaired_doc[idx] if has_rep_doc else orig_page
+                raw_text = _normalize_arabic_text((orig_page.get_text("text") or "").strip())
+                rep_text = _normalize_arabic_text((rep_page.get_text("text") or "").strip()) if has_rep_doc else raw_text
+                text = rep_text or raw_text
                 char_count = len(text)
                 t_count = 0
                 font_corrupt = False
                 font_note = ""
+                page_repaired = False
+                page_rep_method = ""
+                unrepaired_store = ""
 
                 if char_count >= min_chars_for_text:
                     mode = "VECTOR_TEXT"
                     crop_path_str = ""
-                    f_diag = _inspect_page_font_corruption(doc, page, text, font_cache)
+                    f_diag = _inspect_page_font_corruption(orig_doc, orig_page, raw_text, font_cache)
+                    if has_rep_doc and rep_text != raw_text:
+                        page_repaired = True
+                        page_rep_method = rep_method
+                        unrepaired_store = raw_text[:max_chars_per_page] if max_chars_per_page else raw_text
+                        repaired_pages_count += 1
                     if f_diag["corrupted"]:
-                        font_corrupt = True
-                        font_note = f_diag["reason"]
                         font_encoding_corrupted_pages.append(pnum)
-                        if export_corrupted_font_crops and corrupted_font_crops_count < max_corrupted_font_crops:
-                            crops_dir.mkdir(parents=True, exist_ok=True)
-                            rect = page.rect
-                            max_dim = max(rect.width, rect.height)
-                            eff_dpi = min(dpi, max(120, int(3600 * 72 / max(1.0, max_dim))))
-                            crop_file = crops_dir / f"page_{pnum:04d}_{eff_dpi}dpi_font_corrupt.png"
-                            pix = page.get_pixmap(dpi=eff_dpi, alpha=False)
-                            pix.save(str(crop_file))
-                            crop_path_str = str(crop_file)
-                            corrupted_font_crops_count += 1
-                            scanned_crops.append(
-                                {
-                                    "page": pnum,
-                                    "image_path": crop_path_str,
-                                    "width_px": pix.width,
-                                    "height_px": pix.height,
-                                    "dpi": eff_dpi,
-                                    "reason": f"FONT_ENCODING_CORRUPTED: {font_note}",
-                                }
-                            )
+                        post_diag = (
+                            _inspect_page_font_corruption(repaired_doc, rep_page, rep_text, post_font_cache)
+                            if has_rep_doc
+                            else f_diag
+                        )
+                        if post_diag["corrupted"]:
+                            font_corrupt = True
+                            font_note = post_diag["reason"] or f_diag["reason"]
+                            post_repair_corrupted_pages.append(pnum)
+                            if export_corrupted_font_crops and corrupted_font_crops_count < max_corrupted_font_crops:
+                                crops_dir.mkdir(parents=True, exist_ok=True)
+                                rect = orig_page.rect
+                                max_dim = max(rect.width, rect.height)
+                                eff_dpi = min(dpi, max(120, int(3600 * 72 / max(1.0, max_dim))))
+                                crop_file = crops_dir / f"page_{pnum:04d}_{eff_dpi}dpi_font_corrupt.png"
+                                pix = orig_page.get_pixmap(dpi=eff_dpi, alpha=False)
+                                pix.save(str(crop_file))
+                                crop_path_str = str(crop_file)
+                                corrupted_font_crops_count += 1
+                                scanned_crops.append(
+                                    {
+                                        "page": pnum,
+                                        "image_path": crop_path_str,
+                                        "width_px": pix.width,
+                                        "height_px": pix.height,
+                                        "dpi": eff_dpi,
+                                        "reason": f"FONT_ENCODING_CORRUPTED: {font_note}",
+                                    }
+                                )
+                        else:
+                            font_note = f"Auto-repaired ({rep_method}); original: {f_diag['reason']}"
                     if plumber_doc is not None and idx < len(plumber_doc.pages):
                         pl_tbls = _filter_nested_tables(plumber_doc.pages[idx].find_tables() or [])
                         t_count = len(pl_tbls)
                         w_cache: dict[int, list[Any]] = {}
                         for t_i, t_obj in enumerate(pl_tbls):
                             c_spans, r_to_l = _compute_logical_col_spans(t_obj)
-                            logical = _extract_table_rows_logical(t_obj, c_spans, r_to_l, page, w_cache, idx)
+                            logical = _extract_table_rows_logical(t_obj, c_spans, r_to_l, rep_page, w_cache, idx)
                             cleaned = [[(c or "").strip() for c in row] for row in logical if row and any(c for c in row)]
                             if cleaned:
                                 extracted_tables.append(
@@ -1100,11 +1627,11 @@ def triage_and_extract_pdf(
                     crop_path_str = ""
                     if pure_scanned_crops_count < max_scanned_crops:
                         crops_dir.mkdir(parents=True, exist_ok=True)
-                        rect = page.rect
+                        rect = orig_page.rect
                         max_dim = max(rect.width, rect.height)
                         eff_dpi = min(dpi, max(120, int(3600 * 72 / max(1.0, max_dim))))
                         crop_file = crops_dir / f"page_{pnum:04d}_{eff_dpi}dpi.png"
-                        pix = page.get_pixmap(dpi=eff_dpi, alpha=False)
+                        pix = orig_page.get_pixmap(dpi=eff_dpi, alpha=False)
                         pix.save(str(crop_file))
                         crop_path_str = str(crop_file)
                         pure_scanned_crops_count += 1
@@ -1128,12 +1655,21 @@ def triage_and_extract_pdf(
                         tables_count=t_count,
                         font_encoding_corrupted=font_corrupt,
                         font_corruption_note=font_note,
+                        font_repaired=page_repaired,
+                        font_repair_method=page_rep_method,
+                        unrepaired_raw_text=unrepaired_store,
                     )
                 )
         finally:
             if plumber_doc is not None:
                 plumber_doc.close()
-            doc.close()
+            if repaired_doc is not None and repaired_doc is not orig_doc:
+                repaired_doc.close()
+            if orig_doc is not None:
+                orig_doc.close()
+        font_repair_summary["corrupted_pages_before_repair"] = len(font_encoding_corrupted_pages)
+        font_repair_summary["corrupted_pages_after_repair"] = len(post_repair_corrupted_pages)
+        font_repair_summary["repaired_pages_count"] = repaired_pages_count
     else:
         try:
             _, toc, all_texts = _iter_pdf_pages_fallback(pdf_path)
@@ -1195,6 +1731,7 @@ def triage_and_extract_pdf(
         pages=pages_info,
         extracted_tables=extracted_tables,
         font_encoding_corrupted_pages=font_encoding_corrupted_pages,
+        font_repair_summary=font_repair_summary,
     )
 
 
@@ -1403,13 +1940,60 @@ def _detect_table_spacer_cols(tbl: list[list[Any]], expected_cols: int) -> set[i
     return set(chosen)
 
 
+_LEADING_AUTO_CODE_RE = re.compile(r"^\s*\d+(?:\.\d+)*\s*[.\-–—:)]\s*")
+_UNIVERSAL_SUMMARY_PREFIXES: tuple[str, ...] = (
+    "grand total",
+    "sub-total",
+    "subtotal",
+    "total carried forward",
+    "total brought forward",
+    "total carried to summary",
+    "total amount",
+    "summary total",
+    "lot total",
+    "bill total",
+    "section total",
+    "page total",
+    "المجموع",
+    "الإجمالي",
+    "الإجمالى",
+    "الاجمالي",
+    "الاجمالى",
+    "إجمالي",
+    "إجمالى",
+    "اجمالي",
+    "اجمالى",
+    "مجموع",
+    "جملة",
+)
+
+
 def _matches_pdf_subtotal_banner(cells_text_low: str, subtotal_phrases: list[str], has_amount: bool) -> bool:
+    s = " ".join((cells_text_low or "").split()).strip()
+    if not s:
+        return False
+    s_no_code = _LEADING_AUTO_CODE_RE.sub("", s).strip()
     for sp in subtotal_phrases:
         if not sp:
             continue
-        if cells_text_low.startswith(sp) or cells_text_low.endswith(sp):
+        if s.startswith(sp) or s.endswith(sp) or s_no_code.startswith(sp) or s_no_code.endswith(sp):
             return True
-        if has_amount and len(cells_text_low) <= 100 and re.search(rf"(?:^|[\s\-:/(]){re.escape(sp)}(?:$|[\s\-:/)])", cells_text_low):
+        if has_amount and len(s) <= 100 and re.search(rf"(?:^|[\s\-:/(]){re.escape(sp)}(?:$|[\s\-:/)])", s):
+            return True
+    return False
+
+
+def _is_pdf_total_summary_row(cells_text_low: str, subtotal_phrases: list[str], has_amount: bool) -> bool:
+    """Detect Lot/Bill/Grand Total summary rows (with or without explicit schema subtotal_phrases)
+    so unquantified summary lines never leak into the preceding BOQ item's description."""
+    if subtotal_phrases and _matches_pdf_subtotal_banner(cells_text_low, subtotal_phrases, has_amount=has_amount):
+        return True
+    s = " ".join((cells_text_low or "").split()).strip()
+    if not s or len(s) > 120:
+        return False
+    s_no_code = _LEADING_AUTO_CODE_RE.sub("", s).strip()
+    for pfx in _UNIVERSAL_SUMMARY_PREFIXES:
+        if s_no_code == pfx or s_no_code.startswith(pfx + " ") or s_no_code.startswith(pfx + ":") or s_no_code.startswith(pfx + "-"):
             return True
     return False
 
@@ -1419,6 +2003,8 @@ def parse_pdf_boq_with_schema(
     pdf_schema: dict[str, Any],
     *,
     return_report: bool = False,
+    auto_repair_fonts: bool = True,
+    ocr_repair_overrides: dict[str, Any] | None = None,
 ) -> PDFBOQParseResult | dict[str, Any]:
     """Pass 2: Zero-Hardcode Schema-Bound PDF Schedule of Quantities / BOQ Table Extractor."""
     try:
@@ -1480,7 +2066,19 @@ def parse_pdf_boq_with_schema(
     rows_out: list[ParsedBOQRow] = []
     unverified_qty_rows: list[dict[str, Any]] = []
     font_encoding_corrupted_pages: list[int] = []
+    post_repair_corrupted_pages: list[int] = []
     font_cache: dict[int, dict[str, Any]] = {}
+    post_font_cache: dict[int, dict[str, Any]] = {}
+    font_repair_report: dict[str, Any] = {
+        "repaired": False,
+        "method": "none",
+        "repaired_fonts_count": 0,
+        "repaired_fonts": [],
+        "unrepaired_corrupted_fonts": [],
+        "corrupted_pages_before_repair": 0,
+        "corrupted_pages_after_repair": 0,
+        "repaired_items_count": 0,
+    }
     multiline_split_rows_count = 0
     continuation_merged_count = 0
 
@@ -1515,9 +2113,24 @@ def parse_pdf_boq_with_schema(
             return True
         return to_decimal(token, null_tokens=eff_null_tokens, decimal_comma_mode=dec_comma_mode) is not None
 
-    def _merge_continuation(target: ParsedBOQRow, extra_desc: str, extra_ref: str = "") -> None:
+    def _merge_continuation(
+        target: ParsedBOQRow,
+        extra_desc: str,
+        extra_ref: str = "",
+        extra_orig_desc: str = "",
+    ) -> None:
         nonlocal continuation_merged_count
-        target.raw_description = f"{target.raw_description} {extra_desc}".strip()
+        prior_desc = target.raw_description
+        target.raw_description = f"{prior_desc} {extra_desc}".strip()
+        if extra_orig_desc:
+            if target.unrepaired_raw_description:
+                target.unrepaired_raw_description = f"{target.unrepaired_raw_description} {extra_orig_desc}".strip()
+            elif extra_orig_desc != extra_desc:
+                target.unrepaired_raw_description = f"{prior_desc} {extra_orig_desc}".strip()
+                if not target.font_repair_method and font_repair_report.get("method"):
+                    target.font_repair_method = str(font_repair_report["method"])
+        elif target.unrepaired_raw_description:
+            target.unrepaired_raw_description = f"{target.unrepaired_raw_description} {extra_desc}".strip()
         if extra_ref and extra_ref not in target.preamble_context:
             target.preamble_context = (
                 f"{target.preamble_context} | Spec Ref: {extra_ref}".strip(" |")
@@ -1553,6 +2166,7 @@ def parse_pdf_boq_with_schema(
         force_rate_none: bool = False,
         force_amt_none: bool = False,
         force_emit_missing_qty: bool = False,
+        orig_desc_v: str = "",
     ) -> ParsedBOQRow | None:
         item_code = _normalize_item_code(item_code)
         desc_v = _normalize_arabic_text(desc_v)
@@ -1670,6 +2284,9 @@ def parse_pdf_boq_with_schema(
             else pno * 1000 + r_counter
         )
 
+        eff_unrepaired = orig_desc_v if (orig_desc_v and orig_desc_v != desc_v) else ""
+        eff_rep_method = str(font_repair_report.get("method") or "") if eff_unrepaired else ""
+
         row_obj = ParsedBOQRow(
             master_boq_id=boq_id,
             sheet_name=zone,
@@ -1688,6 +2305,8 @@ def parse_pdf_boq_with_schema(
             formula_str="",
             is_hidden_row=False,
             anomalies=row_anomalies,
+            unrepaired_raw_description=eff_unrepaired,
+            font_repair_method=eff_rep_method,
         )
         rows_out.append(row_obj)
 
@@ -1718,6 +2337,7 @@ def parse_pdf_boq_with_schema(
         get_page_tables: Any,
         *,
         prepare_section: Any | None = None,
+        get_raw_page_tables: Any | None = None,
     ) -> None:
         nonlocal multiline_split_rows_count
         for sec in sections:
@@ -1763,7 +2383,7 @@ def parse_pdf_boq_with_schema(
                     return
                 p_desc = str(pp.get("desc") or "").strip()
                 p_low = p_desc.lower()
-                if subtotal_phrases and _matches_pdf_subtotal_banner(p_low, subtotal_phrases, has_amount=False):
+                if _is_pdf_total_summary_row(p_low, subtotal_phrases, has_amount=False):
                     return
                 matches_disc = any(
                     str(dr.get("heading_contains") or "").strip().lower() in p_low
@@ -1771,9 +2391,12 @@ def parse_pdf_boq_with_schema(
                     if str(dr.get("heading_contains") or "").strip()
                 )
                 is_coded_heading = (
-                    _is_caps_banner(p_desc)
-                    or matches_disc
-                    or bool(re.match(r"^(?:[IVXLCDM]+|[\u0621-\u065F]{2,10})\s*[:\-–—]", p_desc))
+                    len(p_desc) <= 120
+                    and (
+                        _is_caps_banner(p_desc)
+                        or matches_disc
+                        or bool(re.match(r"^(?:[IVXLCDM]+|[\u0621-\u065F]{2,10})\s*[:\-–—]", p_desc))
+                    )
                 )
                 if is_coded_heading:
                     cur_heading = p_desc
@@ -1781,6 +2404,7 @@ def parse_pdf_boq_with_schema(
                         pat = str(dr.get("heading_contains") or "").strip().lower()
                         if pat and pat in p_low:
                             cur_disc = str(dr.get("discipline") or cur_disc).strip()
+                    pp_orig = str(pp.get("orig_desc") or "")
                     rows_out.append(
                         ParsedBOQRow(
                             master_boq_id=f"PDFBOQ:{pdf_path.stem}:P{int(pp['pno'])}:R{int(pp['r_counter'])}",
@@ -1800,6 +2424,10 @@ def parse_pdf_boq_with_schema(
                             formula_str="",
                             is_hidden_row=False,
                             anomalies=[],
+                            unrepaired_raw_description=pp_orig if (pp_orig and pp_orig != p_desc) else "",
+                            font_repair_method=(
+                                str(font_repair_report.get("method") or "") if (pp_orig and pp_orig != p_desc) else ""
+                            ),
                         )
                     )
                     return
@@ -1821,6 +2449,7 @@ def parse_pdf_boq_with_schema(
                     amt_raw="",
                     extra_anomalies=["MISSING_UNIT_AND_QTY_IN_PDF"],
                     force_emit_missing_qty=True,
+                    orig_desc_v=str(pp.get("orig_desc") or ""),
                 )
                 if emitted_pp is not None:
                     last_item_row = emitted_pp
@@ -1833,23 +2462,35 @@ def parse_pdf_boq_with_schema(
 
             for pno in range(p_start, p_end + 1):
                 tables = get_page_tables(pno - 1) or []
+                raw_tables = get_raw_page_tables(pno - 1) if get_raw_page_tables is not None else []
                 r_counter = 0
-                for tbl in tables:
+                for tbl_i, tbl in enumerate(tables):
+                    raw_tbl = raw_tables[tbl_i] if (raw_tables and tbl_i < len(raw_tables)) else None
                     spacer_cols = (
                         _detect_table_spacer_cols(tbl, sec_expected_cols)
                         if (compact_spacers and sec_expected_cols > 0)
                         else set()
                     )
-                    for raw_r in tbl:
+                    for row_i, raw_r in enumerate(tbl):
                         r_counter += 1
                         r = list(raw_r)
+                        orig_r: list[Any] | None = (
+                            list(raw_tbl[row_i]) if (raw_tbl is not None and row_i < len(raw_tbl)) else None
+                        )
                         if spacer_cols and len(r) > sec_expected_cols:
                             r = [cell for c_idx, cell in enumerate(r) if c_idx not in spacer_cols]
+                            if orig_r is not None and len(orig_r) > sec_expected_cols:
+                                orig_r = [cell for c_idx, cell in enumerate(orig_r) if c_idx not in spacer_cols]
 
                         def _raw(idx: int | None) -> Any:
                             if idx is None or idx < 0 or idx >= len(r):
                                 return None
                             return r[idx]
+
+                        def _orig_cell_str(idx: int | None) -> str:
+                            if orig_r is None or idx is None or idx < 0 or idx >= len(orig_r):
+                                return ""
+                            return " ".join(_split_raw_lines(orig_r[idx]))
 
                         def _lines(idx: int | None) -> list[str]:
                             return _split_raw_lines(_raw(idx))
@@ -1878,13 +2519,18 @@ def parse_pdf_boq_with_schema(
                         ref_lines = _lines(sec_ref_i)
 
                         desc_v = " ".join(desc_lines)
+                        orig_desc_v = _orig_cell_str(sec_desc_i)
                         unit_v = " ".join(unit_lines)
                         ref_v = " ".join(ref_lines)
 
-                        # Safe subtotal banner filter (also handles auto-numbered Grand Total rows with blank unit/qty/rate)
-                        if subtotal_phrases and not qty_lines and not rate_lines and not unit_lines:
+                        # Safe subtotal/summary banner filter (handles both explicit schema subtotal_phrases AND
+                        # universal unquantified Lot/Grand Total rows, including priced RTL rows where Amount sits in col 0!)
+                        if not qty_lines and not rate_lines and not unit_lines:
                             all_cells_low = " ".join(_clean_cell(r[i]).lower() for i in non_empty_indices)
-                            if _matches_pdf_subtotal_banner(all_cells_low, subtotal_phrases, has_amount=bool(amt_lines)):
+                            if _is_pdf_total_summary_row(all_cells_low, subtotal_phrases, has_amount=bool(amt_lines)) or (
+                                bool(desc_v)
+                                and _is_pdf_total_summary_row(desc_v.lower(), subtotal_phrases, has_amount=bool(amt_lines))
+                            ):
                                 _flush_pending_parent()
                                 last_item_row = None
                                 continue
@@ -1892,19 +2538,37 @@ def parse_pdf_boq_with_schema(
                         if len(non_empty_indices) == 1:
                             only_idx = non_empty_indices[0]
                             only_txt = _clean_cell(r[only_idx])
+                            only_orig_txt = _orig_cell_str(only_idx)
                             h_low = only_txt.lower()
-                            if subtotal_phrases and _matches_pdf_subtotal_banner(h_low, subtotal_phrases, has_amount=False):
+                            if _is_pdf_total_summary_row(h_low, subtotal_phrases, has_amount=False):
                                 _flush_pending_parent()
                                 last_item_row = None
                                 continue
-                            matches_disc_rule = any(
+                            matches_disc_rule = len(only_txt) <= 120 and any(
                                 str(dr.get("heading_contains") or "").strip().lower() in h_low
                                 for dr in disc_rules
                                 if str(dr.get("heading_contains") or "").strip()
                             )
-                            # Unicameral section-heading structural cues (e.g. "أولاً:", "ثانياً -", "1.0 - ...")
-                            looks_like_section_title = bool(
-                                re.match(r"^(?:[IVXLCDM]+|\d+(?:\.\d+)?|[\u0621-\u065F]{2,10})\s*[:\-–—]", only_txt)
+                            # Unicameral section-heading structural cues (concise <=100 chars; reject multi-clause
+                            # numbered spec bullet lists like '1 - ... 2 - ...', while keeping short numbered
+                            # section titles like '2 - Masonry Works' intact when prior item has no sub-bullets!)
+                            has_inline_subbullets = bool(re.search(r"\s[2-9]\s*[-–—]\s", only_txt))
+                            prev_desc_tail = (last_item_row.raw_description.rstrip() if last_item_row is not None else "")
+                            is_bare_numbered_bullet_after_item = bool(
+                                last_item_row is not None
+                                and last_item_row.sheet_name == zone
+                                and re.match(r"^[1-9]\s*[-–—]\s", only_txt)
+                                and (
+                                    len(only_txt) > 70
+                                    or bool(re.search(r"(?:^|\s)[1-9]\s*[-–—]\s", last_item_row.raw_description))
+                                    or prev_desc_tail.endswith((":", ":-", "،", ","))
+                                )
+                            )
+                            looks_like_section_title = (
+                                len(only_txt) <= 100
+                                and not has_inline_subbullets
+                                and not is_bare_numbered_bullet_after_item
+                                and bool(re.match(r"^(?:[IVXLCDM]+|\d+(?:\.\d+)?|[\u0621-\u065F]{2,10})\s*[:\-–—]", only_txt))
                             )
                             is_continuation_candidate = (
                                 merge_continuations
@@ -1919,14 +2583,54 @@ def parse_pdf_boq_with_schema(
                             )
                             if is_continuation_candidate:
                                 if last_item_row is not None and last_item_row.sheet_name == zone:
-                                    _merge_continuation(last_item_row, only_txt)
+                                    _merge_continuation(last_item_row, only_txt, extra_orig_desc=only_orig_txt)
                                 else:
+                                    prev_pp_desc = str(pending_parent.get("desc") or "") if pending_parent is not None else active_parent_desc
                                     active_parent_desc = f"{active_parent_desc} {only_txt}".strip()
                                     if pending_parent is not None:
                                         pending_parent["desc"] = active_parent_desc
+                                        if only_orig_txt:
+                                            prior_po = str(pending_parent.get("orig_desc") or prev_pp_desc)
+                                            pending_parent["orig_desc"] = f"{prior_po} {only_orig_txt}".strip()
+                                        elif pending_parent.get("orig_desc"):
+                                            pending_parent["orig_desc"] = f"{pending_parent['orig_desc']} {only_txt}".strip()
                                 continue
 
                             _flush_pending_parent()
+                            # Never allow a long narrative paragraph (>120 chars) to overwrite cur_heading
+                            # and poison parent_heading / full_inherited_description of downstream items!
+                            if len(only_txt) > 120:
+                                rows_out.append(
+                                    ParsedBOQRow(
+                                        master_boq_id=f"PDFBOQ:{pdf_path.stem}:P{pno}:R{r_counter}",
+                                        sheet_name=zone,
+                                        row_number=pno * 1000 + r_counter,
+                                        row_kind="PREAMBLE",
+                                        item_code="",
+                                        raw_description=only_txt,
+                                        full_inherited_description=only_txt,
+                                        parent_heading=cur_heading,
+                                        preamble_context="",
+                                        discipline=cur_disc,
+                                        unit="",
+                                        quantity=None,
+                                        rate=None,
+                                        amount=None,
+                                        formula_str="",
+                                        is_hidden_row=False,
+                                        anomalies=[],
+                                        unrepaired_raw_description=(
+                                            only_orig_txt if (only_orig_txt and only_orig_txt != only_txt) else ""
+                                        ),
+                                        font_repair_method=(
+                                            str(font_repair_report.get("method") or "")
+                                            if (only_orig_txt and only_orig_txt != only_txt)
+                                            else ""
+                                        ),
+                                    )
+                                )
+                                continue
+
                             cur_heading = only_txt
                             active_parent_code = ""
                             active_parent_desc = ""
@@ -1954,6 +2658,14 @@ def parse_pdf_boq_with_schema(
                                     formula_str="",
                                     is_hidden_row=False,
                                     anomalies=[],
+                                    unrepaired_raw_description=(
+                                        only_orig_txt if (only_orig_txt and only_orig_txt != only_txt) else ""
+                                    ),
+                                    font_repair_method=(
+                                        str(font_repair_report.get("method") or "")
+                                        if (only_orig_txt and only_orig_txt != only_txt)
+                                        else ""
+                                    ),
                                 )
                             )
                             continue
@@ -1994,12 +2706,22 @@ def parse_pdf_boq_with_schema(
                             and not rate_lines
                             and not amt_lines
                         ):
+                            if _is_pdf_total_summary_row(desc_v.lower(), subtotal_phrases, has_amount=False):
+                                _flush_pending_parent()
+                                last_item_row = None
+                                continue
                             if merge_continuations and last_item_row is not None and last_item_row.sheet_name == zone:
-                                _merge_continuation(last_item_row, desc_v, ref_v)
+                                _merge_continuation(last_item_row, desc_v, ref_v, extra_orig_desc=orig_desc_v)
                             elif active_parent_desc:
+                                prev_pp_desc = str(pending_parent.get("desc") or "") if pending_parent is not None else active_parent_desc
                                 active_parent_desc = f"{active_parent_desc} {desc_v}".strip()
                                 if pending_parent is not None:
                                     pending_parent["desc"] = active_parent_desc
+                                    if orig_desc_v:
+                                        prior_po = str(pending_parent.get("orig_desc") or prev_pp_desc)
+                                        pending_parent["orig_desc"] = f"{prior_po} {orig_desc_v}".strip()
+                                    elif pending_parent.get("orig_desc"):
+                                        pending_parent["orig_desc"] = f"{pending_parent['orig_desc']} {desc_v}".strip()
                             continue
 
                         if (
@@ -2015,6 +2737,7 @@ def parse_pdf_boq_with_schema(
                             pending_parent = {
                                 "code": c0,
                                 "desc": desc_v,
+                                "orig_desc": orig_desc_v,
                                 "ref": ref_v,
                                 "pno": pno,
                                 "r_counter": r_counter,
@@ -2121,6 +2844,16 @@ def parse_pdf_boq_with_schema(
                                     sub_rate = rate_lines[k] if len(rate_lines) == n_sub else ""
                                     sub_amt = amt_lines[k] if len(amt_lines) == n_sub else ""
 
+                                    orig_sub_lines = _split_raw_lines(orig_r[sec_desc_i]) if (orig_r is not None and 0 <= sec_desc_i < len(orig_r)) else []
+                                    orig_sub_desc = (
+                                        orig_sub_lines[k]
+                                        if len(orig_sub_lines) == n_sub
+                                        else (
+                                            f"{orig_sub_lines[0]} - {orig_sub_lines[k + 1]}"
+                                            if len(orig_sub_lines) == n_sub + 1
+                                            else ""
+                                        )
+                                    )
                                     emitted = _emit_single_item(
                                         pno=pno,
                                         r_counter=r_counter,
@@ -2138,6 +2871,7 @@ def parse_pdf_boq_with_schema(
                                         rate_raw=sub_rate,
                                         amt_raw=sub_amt,
                                         extra_anomalies=recovered_desc_anoms,
+                                        orig_desc_v=orig_sub_desc,
                                     )
                                     if emitted is not None:
                                         last_item_row = emitted
@@ -2185,6 +2919,7 @@ def parse_pdf_boq_with_schema(
                                 extra_anomalies=extra_anoms,
                                 force_rate_none=force_rate_none,
                                 force_amt_none=force_amt_none,
+                                orig_desc_v=orig_desc_v,
                             )
                             if emitted is not None:
                                 last_item_row = emitted
@@ -2225,6 +2960,7 @@ def parse_pdf_boq_with_schema(
                             amt_raw=amt_lines[0] if amt_lines else "",
                             extra_anomalies=extra_null_qty_anoms,
                             force_emit_missing_qty=force_emit_null_qty,
+                            orig_desc_v=orig_desc_v,
                         )
                         if emitted is not None:
                             last_item_row = emitted
@@ -2232,12 +2968,19 @@ def parse_pdf_boq_with_schema(
             _flush_pending_parent()
 
     fitz_mod = _load_fitz()
-    mu_doc = fitz_mod.open(str(pdf_path)) if fitz_mod is not None else None
+    orig_mu_doc = fitz_mod.open(str(pdf_path)) if fitz_mod is not None else None
+    mu_doc = orig_mu_doc
     try:
+        if orig_mu_doc is not None and auto_repair_fonts:
+            mu_doc, rep_meta = _repair_corrupted_pdf_fonts_in_memory(orig_mu_doc, fitz_mod)
+            font_repair_report.update(rep_meta)
+        has_repaired_doc = mu_doc is not None and orig_mu_doc is not None and mu_doc is not orig_mu_doc
+
         if _pdfplumber is not None:
             with _pdfplumber.open(str(pdf_path)) as pdf:
                 page_words_cache: dict[int, list[Any]] = {}
-                sec_state: dict[str, Any] = {"canon_grid": [], "page_tables": {}}
+                orig_words_cache: dict[int, list[Any]] = {}
+                sec_state: dict[str, Any] = {"canon_grid": [], "page_tables": {}, "raw_tables_by_page": {}}
 
                 def _prepare_section_plumber(p_start: int, p_end: int) -> dict[str, Any]:
                     grids: list[list[tuple[float, float]]] = []
@@ -2250,12 +2993,20 @@ def parse_pdf_boq_with_schema(
 
                     for pno in range(p_start, p_end + 1):
                         idx = pno - 1
-                        if mu_doc is not None and idx < len(mu_doc):
-                            mu_p = mu_doc[idx]
-                            p_txt = (mu_p.get_text("text") or "").strip()
-                            f_diag = _inspect_page_font_corruption(mu_doc, mu_p, p_txt, font_cache)
+                        if orig_mu_doc is not None and idx < len(orig_mu_doc):
+                            orig_p = orig_mu_doc[idx]
+                            p_txt = (orig_p.get_text("text") or "").strip()
+                            f_diag = _inspect_page_font_corruption(orig_mu_doc, orig_p, p_txt, font_cache)
                             if f_diag["corrupted"] and pno not in font_encoding_corrupted_pages:
                                 font_encoding_corrupted_pages.append(pno)
+                                if has_repaired_doc and mu_doc is not None:
+                                    rep_p = mu_doc[idx]
+                                    rep_txt = _normalize_arabic_text((rep_p.get_text("text") or "").strip())
+                                    post_d = _inspect_page_font_corruption(mu_doc, rep_p, rep_txt, post_font_cache)
+                                    if post_d["corrupted"] and pno not in post_repair_corrupted_pages:
+                                        post_repair_corrupted_pages.append(pno)
+                                elif pno not in post_repair_corrupted_pages:
+                                    post_repair_corrupted_pages.append(pno)
                         top_tbls = _filter_nested_tables(pdf.pages[idx].find_tables() or [])
                         entries: list[tuple[Any, list[tuple[float, float]], list[int]]] = []
                         for t in top_tbls:
@@ -2282,6 +3033,7 @@ def parse_pdf_boq_with_schema(
 
                     sec_state["canon_grid"] = canon_grid
                     sec_state["page_tables"] = page_tables
+                    sec_state["raw_tables_by_page"] = {}
 
                     # Backward-compatible legacy schema projection:
                     # If caller passed raw double-border indices (e.g. code=7, desc=5 on expected_cols=8,
@@ -2328,7 +3080,9 @@ def parse_pdf_boq_with_schema(
                         entries = [(t, *_compute_logical_col_spans(t)) for t in top_tbls]
                     canon_grid = sec_state["canon_grid"]
                     mu_p = mu_doc[idx] if (mu_doc is not None and idx < len(mu_doc)) else None
+                    orig_p = orig_mu_doc[idx] if (has_repaired_doc and orig_mu_doc is not None and idx < len(orig_mu_doc)) else None
                     extracted: list[list[list[str]]] = []
+                    extracted_raw: list[list[list[str]]] = []
                     for t_obj, sp, r2l in entries:
                         eff_sp = sp
                         eff_r2l = r2l
@@ -2354,12 +3108,21 @@ def parse_pdf_boq_with_schema(
                         rows_tbl = _extract_table_rows_logical(t_obj, eff_sp, eff_r2l, mu_p, page_words_cache, idx)
                         if rows_tbl:
                             extracted.append(rows_tbl)
+                            if orig_p is not None:
+                                raw_tbl = _extract_table_rows_logical(t_obj, eff_sp, eff_r2l, orig_p, orig_words_cache, idx)
+                                extracted_raw.append(raw_tbl)
+                    if extracted_raw:
+                        sec_state["raw_tables_by_page"][idx] = extracted_raw
                     return extracted
+
+                def _get_raw_page_tables_plumber(idx: int) -> list[list[list[str]]]:
+                    return sec_state["raw_tables_by_page"].get(idx) or []
 
                 _run_sections_over_pages(
                     len(pdf.pages),
                     _get_page_tables_plumber,
                     prepare_section=_prepare_section_plumber,
+                    get_raw_page_tables=_get_raw_page_tables_plumber if has_repaired_doc else None,
                 )
         else:
             if mu_doc is None:
@@ -2372,14 +3135,23 @@ def parse_pdf_boq_with_schema(
                     'on complex RTL PDFs. Install `pdfplumber` and pinned `pymupdf>=1.24.0,<2.0.0`.'
                 )
             import contextlib
-            import io
 
             def _fitz_tables(idx: int) -> list[list[list[Any]]]:
+                if orig_mu_doc is not None and idx < len(orig_mu_doc):
+                    orig_p = orig_mu_doc[idx]
+                    p_txt = (orig_p.get_text("text") or "").strip()
+                    f_diag = _inspect_page_font_corruption(orig_mu_doc, orig_p, p_txt, font_cache)
+                    if f_diag["corrupted"] and (idx + 1) not in font_encoding_corrupted_pages:
+                        font_encoding_corrupted_pages.append(idx + 1)
+                        if has_repaired_doc and mu_doc is not None:
+                            rep_p = mu_doc[idx]
+                            rep_txt = _normalize_arabic_text((rep_p.get_text("text") or "").strip())
+                            post_d = _inspect_page_font_corruption(mu_doc, rep_p, rep_txt, post_font_cache)
+                            if post_d["corrupted"] and (idx + 1) not in post_repair_corrupted_pages:
+                                post_repair_corrupted_pages.append(idx + 1)
+                        elif (idx + 1) not in post_repair_corrupted_pages:
+                            post_repair_corrupted_pages.append(idx + 1)
                 mu_p = mu_doc[idx]
-                p_txt = (mu_p.get_text("text") or "").strip()
-                f_diag = _inspect_page_font_corruption(mu_doc, mu_p, p_txt, font_cache)
-                if f_diag["corrupted"] and (idx + 1) not in font_encoding_corrupted_pages:
-                    font_encoding_corrupted_pages.append(idx + 1)
                 ft = getattr(mu_p, "find_tables", None)
                 if ft is None:
                     return []
@@ -2398,15 +3170,79 @@ def parse_pdf_boq_with_schema(
 
             _run_sections_over_pages(len(mu_doc), _fitz_tables)
     finally:
-        if mu_doc is not None:
+        if mu_doc is not None and mu_doc is not orig_mu_doc:
             mu_doc.close()
+        if orig_mu_doc is not None:
+            orig_mu_doc.close()
 
-    font_warn = (
-        f"Broken PDF font ToUnicode/Arabic glyph encoding detected on {len(font_encoding_corrupted_pages)} BOQ page(s) "
-        f"(e.g. pages {font_encoding_corrupted_pages[:8]}). Verify extracted Arabic descriptions against 300-DPI Vision crops."
-        if font_encoding_corrupted_pages
-        else ""
-    )
+    # Optional Vision/OCR override merge (for PDFs whose broken fonts lack embedded FontFile2 cmaps)
+    if isinstance(ocr_repair_overrides, dict):
+        item_ovs = ocr_repair_overrides.get("items") or ocr_repair_overrides
+        if isinstance(item_ovs, dict):
+            ocr_applied = 0
+            for row in rows_out:
+                ov = (
+                    item_ovs.get(row.master_boq_id)
+                    or (item_ovs.get(f"{row.sheet_name}::{row.item_code}") if row.item_code else None)
+                    or (item_ovs.get(row.item_code) if row.item_code else None)
+                )
+                if not isinstance(ov, dict):
+                    continue
+                new_desc = str(ov.get("raw_description") or ov.get("description") or "").strip()
+                new_unit = str(ov.get("unit") or "").strip()
+                changed_row = False
+                if new_desc and new_desc != row.raw_description:
+                    if not row.unrepaired_raw_description:
+                        row.unrepaired_raw_description = row.raw_description
+                    old_desc = row.raw_description
+                    row.raw_description = new_desc
+                    if old_desc and row.full_inherited_description.endswith(old_desc):
+                        row.full_inherited_description = row.full_inherited_description[: -len(old_desc)] + new_desc
+                    else:
+                        row.full_inherited_description = f"[{row.sheet_name} > {row.parent_heading}] {new_desc}"
+                    row.font_repair_method = "ocr_override"
+                    changed_row = True
+                if new_unit and new_unit != row.unit:
+                    row.unit = new_unit
+                    if not row.font_repair_method:
+                        row.font_repair_method = "ocr_override"
+                    changed_row = True
+                if changed_row:
+                    ocr_applied += 1
+            if ocr_applied:
+                font_repair_report["repaired"] = True
+                font_repair_report["ocr_override_items_count"] = ocr_applied
+                if font_repair_report.get("method") in ("", "none"):
+                    font_repair_report["method"] = "ocr_override"
+
+    # Normalize repair provenance (clear unrepaired_raw_description if identical to final repaired text)
+    repaired_items_cnt = 0
+    for row in rows_out:
+        if row.unrepaired_raw_description and row.unrepaired_raw_description == row.raw_description:
+            row.unrepaired_raw_description = ""
+            row.font_repair_method = ""
+        elif row.unrepaired_raw_description:
+            repaired_items_cnt += 1
+
+    font_repair_report["corrupted_pages_before_repair"] = len(font_encoding_corrupted_pages)
+    font_repair_report["corrupted_pages_after_repair"] = len(post_repair_corrupted_pages)
+    font_repair_report["repaired_items_count"] = repaired_items_cnt
+
+    if font_encoding_corrupted_pages:
+        if font_repair_report.get("repaired") and not post_repair_corrupted_pages:
+            font_warn = (
+                f"Detected broken PDF font ToUnicode/Arabic glyph encoding on {len(font_encoding_corrupted_pages)} BOQ page(s); "
+                f"auto-repaired {repaired_items_cnt} item(s) via {font_repair_report['method']} "
+                f"(unrepaired raw text preserved in `unrepaired_raw_description`)."
+            )
+        else:
+            font_warn = (
+                f"Broken PDF font ToUnicode/Arabic glyph encoding detected on {len(font_encoding_corrupted_pages)} BOQ page(s) "
+                f"({len(post_repair_corrupted_pages)} still require 300-DPI Vision/OCR verification, e.g. pages "
+                f"{(post_repair_corrupted_pages or font_encoding_corrupted_pages)[:8]})."
+            )
+    else:
+        font_warn = ""
 
     result = PDFBOQParseResult(
         rows_out,
@@ -2416,5 +3252,6 @@ def parse_pdf_boq_with_schema(
         continuation_merged_count=continuation_merged_count,
         font_encoding_corrupted_pages=sorted(font_encoding_corrupted_pages),
         font_corruption_warning=font_warn,
+        font_repair_summary=font_repair_report,
     )
     return result.to_dict() if return_report else result

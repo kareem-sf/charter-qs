@@ -963,7 +963,7 @@ Read `references/tender-pdf-workflows.md`:
    <PY> "<SKILL_DIR>/scripts/pdf_triage_and_crop.py" parse-boq --pdf "<SOQ.pdf>" --schema-json "<WORK_DIR>/.tender/pdf_boq_schema.json"
    <PY> "<SKILL_DIR>/scripts/export_pdf_boq_to_xlsx.py" --pdf "<SOQ.pdf>" --schema-json "<WORK_DIR>/.tender/pdf_boq_schema.json" --out "<WORK_DIR>/Clean_BOQ_From_PDF.xlsx"
    ```
-   Check `font_encoding_corrupted_pages` and `boq_pricing_status` in the JSON output; when broken PDF ToUnicode/Arabic font encodings are detected, inspect the exported 300-DPI Vision crops rather than accepting corrupted glyphs silently.
+   When broken PDF Type0 `ToUnicode` CMaps are detected, CharterQS automatically repairs them in memory from embedded TrueType `FontFile2` `cmap`/`post` tables, stores the clean repaired text as primary descriptions, and preserves the original text in `unrepaired_raw_description` (and in the Excel `Font_Repair_Audit` tab). For PDFs whose broken fonts lack embedded `FontFile2` tables, check `font_repair_summary.corrupted_pages_after_repair`, inspect the exported `300 DPI` Vision crops, and pass `--ocr-repair-json <overrides.json>` to inject verified Vision/OCR corrections while preserving raw provenance.
 
 3. **Mandatory Post-Vision Decimal Math Trap (`verify-math`):**
    Save transcribed scanned quote rows to `<WORK_DIR>/.tender/ocr_quote.json`:

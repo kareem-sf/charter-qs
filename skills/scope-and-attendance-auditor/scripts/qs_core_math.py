@@ -389,3 +389,5 @@ class ParsedBOQRow:
     is_hidden_row: bool = False
     discipline: str = "General"
     anomalies: list[str] = field(default_factory=list)
+    unrepaired_raw_description: str = ""
+    font_repair_method: str = ""

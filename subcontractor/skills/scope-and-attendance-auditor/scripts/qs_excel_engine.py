@@ -1244,13 +1244,29 @@ def parse_boq_with_schema(
 
             if unit_str and unit_str.upper() in skip_unit_tokens:
                 continue
-            if unit_str and unit_str.upper() in preamble_unit_tokens:
+            ov_entry = row_overrides.get(str(r)) or row_overrides.get(r) or {}
+            ov_kind = str(ov_entry.get("row_kind") or "").strip().upper() if isinstance(ov_entry, dict) else ""
+            if ov_kind == "RATE_ONLY":
+                is_explicit_ro = True
+            if ov_kind == "PREAMBLE" or (unit_str and unit_str.upper() in preamble_unit_tokens):
                 row_kind = "PREAMBLE"
                 current_preamble = (current_preamble + " | " + desc_str[:220]).strip(" |")[-450:]
                 full_desc = desc_str
                 parent_crumb = section_heading
+            elif ov_kind == "HEADING":
+                last_clause_text = desc_str
+                caps_banner = is_caps_banner(desc_str)
+                if caps_banner or (not code_str and desc_str.rstrip().endswith(":")) or not sub_heading:
+                    section_heading = desc_str
+                    sub_heading = ""
+                else:
+                    sub_heading = desc_str
+                row_kind = "HEADING"
+                full_desc = desc_str
+                parent_crumb = f"{section_heading} > {sub_heading}".strip(" >")
             elif (
-                qty_dec is None
+                ov_kind not in ("PROVISIONAL_SUM", "RATE_ONLY", "MEASURED_ITEM")
+                and qty_dec is None
                 and not qty_has_formula
                 and not unit_str
                 and rate_dec is None
@@ -1308,16 +1324,12 @@ def parse_boq_with_schema(
 
                 parent_crumb = f"{section_heading} > {sub_heading}".strip(" >")
                 parent_low = parent_crumb.lower()
-                ov_entry = row_overrides.get(str(r)) or row_overrides.get(r) or {}
-                ov_kind = str(ov_entry.get("row_kind") or "").strip().upper() if isinstance(ov_entry, dict) else ""
                 is_prov = (
                     ov_kind == "PROVISIONAL_SUM"
                     or (bool(unit_str) and unit_str.upper() in prov_unit_tokens)
                     or any(phr in desc_low for phr in prov_phrases)
                     or (bool(unit_str) and unit_str.upper() in lump_units and any(phr in parent_low for phr in prov_phrases))
                 )
-                if ov_kind == "RATE_ONLY":
-                    is_explicit_ro = True
                 if is_prov:
                     row_kind = "PROVISIONAL_SUM"
                     sheet_ps_cnt += 1

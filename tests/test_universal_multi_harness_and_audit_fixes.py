@@ -1623,3 +1623,144 @@ def test_egypt_ifad_9_bug_regressions_and_pdf_to_xlsx_exporter(tmp_path: Path, m
     monkeypatch.setattr(qs_pdf_vision, "_load_fitz", lambda: fake_v2)
     with pytest.raises(RuntimeError, match="INCOMPATIBLE_PYMUPDF_2X"):
         qs_pdf_vision.parse_pdf_boq_with_schema(pdf_p, pdf_schema)
+
+
+def test_pdf_boq_heading_guard_total_strip_and_font_cmap_repair(tmp_path: Path) -> None:
+    import pymupdf
+    import qs_pdf_vision
+
+    # 1. Unit tests for FontFile2 ToUnicode CMap repair helpers & Arabic ligature / digit preservation
+    tu_sample = (
+        b"3 beginbfchar\n<0012> <0020>\n<03C1> <0627>\n<03FB> <06440627>\nendbfchar\n"
+        b"1 beginbfrange\n<0030> <0032> <0030>\nendbfrange\n"
+        b"1 beginbfrange\n<0041> <0042> [<0041> <0042>]\nendbfrange\n"
+    )
+    parsed_tu = qs_pdf_vision._parse_pdf_tounicode_cmap(tu_sample)
+    assert parsed_tu[0x0012] == " "
+    assert parsed_tu[0x03C1] == "ا"
+    assert parsed_tu[0x03FB] == "لا"
+    assert parsed_tu[0x0031] == "1"
+    assert parsed_tu[0x0042] == "B"
+
+    # Arabic-Indic digits -> ASCII, Arabic decimal -> '.', Lam-Alef kept atomic in /ToUnicode, Farsi Yeh/Heh -> Arabic
+    assert qs_pdf_vision._pick_best_unicode_for_gid([0x0665, 0x06F5]) == "5"
+    assert qs_pdf_vision._pick_best_unicode_for_gid([0x066B]) == "."
+    assert qs_pdf_vision._pick_best_unicode_for_gid([0xFEFB]) == "\ufefb"
+    assert qs_pdf_vision._pick_best_unicode_for_gid([0x06BE, 0xFBAA, 0xFEEB]) == "ه"
+    assert qs_pdf_vision._pick_best_unicode_for_gid([0x06CC, 0xFBFC]) == "ي"
+    # Surrogates, NUL/C0 controls, and out-of-range codepoints must be rejected safely
+    assert qs_pdf_vision._pick_best_unicode_for_gid([0x0000, 0xD800, 0xDFFF, 0x110000]) is None
+    assert qs_pdf_vision._normalize_arabic_text("كاب\ufefbت ب\u0640المتر") == "كابلات بالمتر"
+
+    # Concise _is_caps_banner rejects long >115-char ALL-CAPS spec continuations while accepting real short banners
+    assert qs_pdf_vision._is_caps_banner("SECTION 03 - CONCRETE WORKS") is True
+    assert qs_pdf_vision._is_caps_banner(
+        "WITH TERMINATION UPVC CONDUIT CO-AXIAL CABLE RG6 TO ACHIEVE 75 OHM AT OUTLETS AND ALL NECESSARY ACCESSORIES TO FINISH WORKS COMPLETE AS SPECIFIED"
+    ) is False
+
+    # 2. End-to-end PDF BOQ regression for:
+    #    - Issue 1: Long numbered sub-bullet continuation ("1 - Electric pump ... 2 - Diesel pump ...") and
+    #               long ALL-CAPS spec continuation MUST merge into Item 1 and NEVER become parent_heading of Item 2!
+    #    - Issue 2: Unquantified Lot/Grand Total summary row ("368 . Grand Total Inclusive of VAT") MUST be stripped
+    #               even when caller omits subtotal_phrases from the schema!
+    #    - Issue 3: --ocr-repair-json override path updates raw_description & full_inherited_description while
+    #               preserving original text in unrepaired_raw_description & Excel Font_Repair_Audit tab!
+    pdf_p = tmp_path / "heading_total_ocr_regression.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page(width=640, height=620)
+    xs = [25, 85, 145, 205, 265, 555, 615]  # Amt, Rate, Qty, Unit, Desc, Code
+    ys = [30, 60, 125, 225, 315, 365, 415]
+    for y in ys:
+        page.draw_line((xs[0], y), (xs[-1], y))
+    for x in xs:
+        page.draw_line((x, ys[0]), (x, ys[-1]))
+
+    long_pump_cont = (
+        "1 - Electric fire pump 250 GPM at 8 bar 380V 50Hz UL/FM listed with OS&Y gate valve "
+        "2 - Diesel fire pump 250 GPM at 8 bar complete with fuel tank and controller "
+        "3 - Jockey pump 25 GPM complete with pressure switch and accessories"
+    )
+    long_caps_cont = (
+        "WITH TERMINATION UPVC CONDUIT CO-AXIAL CABLE RG6 TO ACHIEVE 75 OHM AT OUTLETS AND ALL "
+        "NECESSARY ACCESSORIES TO FINISH WORKS COMPLETE IN ACCORDANCE WITH SPECIFICATIONS"
+    )
+    grid = [
+        ["Amount", "Rate", "Qty", "Unit", "Description", "Code"],
+        ["", "", "1", "LS", "Fire fighting pump set factory assembled consisting of:", "1."],
+        ["", "", "", "", long_pump_cont, ""],
+        ["", "", "", "", long_caps_cont, ""],
+        ["", "", "5", "No", "XLPE 3x10mm2 low voltage power cable corruped_glyph", "2."],
+        ["", "", "", "", "368 . Grand Total Inclusive of VAT", ""],
+    ]
+    for r_i, r_vals in enumerate(grid):
+        for c_i, val in enumerate(r_vals):
+            if val:
+                rect = pymupdf.Rect(xs[c_i] + 3, ys[r_i] + 3, xs[c_i + 1] - 3, ys[r_i + 1] - 3)
+                page.insert_textbox(rect, val, fontsize=7.5)
+    doc.save(str(pdf_p))
+    doc.close()
+
+    # Deliberately OMIT subtotal_phrases to prove universal summary-row stripping works out of the box!
+    schema_p = tmp_path / "min_schema.json"
+    schema_p.write_text(
+        json.dumps({
+            "currency": "EGP",
+            "expected_cols": 6,
+            "columns": {"amount_idx": 0, "rate_idx": 1, "qty_idx": 2, "unit_idx": 3, "description_idx": 4, "code_idx": 5},
+            "skip_col0_tokens": ["code", "amount"],
+            "sections": [{"zone_name": "Lot_2", "start_page": 1, "end_page": 1, "default_discipline": "MEP"}],
+        }),
+        encoding="utf-8",
+    )
+    ocr_p = tmp_path / "ocr_overrides.json"
+    ocr_p.write_text(
+        json.dumps({
+            "items": {
+                "Lot_2::2.": {"raw_description": "XLPE 3x10mm2 low voltage power cable repaired_text"}
+            }
+        }),
+        encoding="utf-8",
+    )
+
+    rep = json.loads(
+        _run_py(
+            "skills/qs-pdf/scripts/pdf_triage_and_crop.py",
+            ["parse-boq", "--pdf", str(pdf_p), "--schema-json", str(schema_p), "--ocr-repair-json", str(ocr_p)],
+        ).stdout
+    )
+    items = [r for r in rep["rows"] if r["row_kind"] in ("MEASURED_ITEM", "RATE_ONLY", "PROVISIONAL_SUM")]
+    assert len(items) == 2
+    by_code = {r["item_code"]: r for r in items}
+
+    # Issue 1: Item 1 absorbed both long continuations; Item 2 parent_heading is strictly "Lot_2" (never fire-pump text!)
+    assert "Electric fire pump" in by_code["1."]["raw_description"]
+    assert "UPVC CONDUIT" in by_code["1."]["raw_description"]
+    assert by_code["2."]["parent_heading"] == "Lot_2"
+    assert "Electric fire pump" not in by_code["2."]["full_inherited_description"]
+
+    # Issue 2: Total line stripped cleanly from Item 2 even with no subtotal_phrases in schema
+    assert "Grand Total" not in by_code["2."]["raw_description"]
+    assert "368" not in by_code["2."]["raw_description"]
+
+    # Issue 3: Repaired text stored in raw_description; original preserved in unrepaired_raw_description
+    assert by_code["2."]["raw_description"] == "XLPE 3x10mm2 low voltage power cable repaired_text"
+    assert "corruped_glyph" in by_code["2."]["unrepaired_raw_description"]
+    assert by_code["2."]["font_repair_method"] == "ocr_override"
+    assert rep["font_repair_summary"]["repaired"] is True
+    assert rep["font_repair_summary"]["repaired_items_count"] == 1
+
+    # Excel export stores repaired text in Lot_2 and preserves original raw text in Font_Repair_Audit tab
+    exp_xlsx = tmp_path / "Repaired_BOQ.xlsx"
+    exp_res = json.loads(
+        _run_py(
+            "skills/qs-pdf/scripts/export_pdf_boq_to_xlsx.py",
+            ["--pdf", str(pdf_p), "--schema-json", str(schema_p), "--ocr-repair-json", str(ocr_p), "--out", str(exp_xlsx), "--currency", "EGP", "--unpriced"],
+        ).stdout
+    )
+    assert exp_res["status"] == "ok"
+    assert exp_res["font_repaired_items_count"] == 1
+    wb_e = openpyxl.load_workbook(exp_xlsx, data_only=False)
+    assert "Font_Repair_Audit" in wb_e.sheetnames
+    assert "repaired_text" in str(wb_e["Lot_2"]["B3"].value)
+    assert "corruped_glyph" in str(wb_e["Font_Repair_Audit"]["D2"].value)
+    wb_e.close()

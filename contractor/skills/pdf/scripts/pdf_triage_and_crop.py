@@ -69,6 +69,16 @@ def main() -> None:
     p_boq.add_argument("--pdf", required=True, help="Input PDF path")
     p_boq.add_argument("--schema-json", required=True, help="PDF BOQ schema JSON path")
     p_boq.add_argument(
+        "--ocr-repair-json",
+        default=None,
+        help="Optional JSON with Vision/OCR item overrides ({items: {master_boq_id_or_code: {raw_description, unit}}})",
+    )
+    p_boq.add_argument(
+        "--no-auto-repair-fonts",
+        action="store_true",
+        help="Disable automatic in-memory Type0 ToUnicode repair from embedded TrueType FontFile2 tables",
+    )
+    p_boq.add_argument(
         "--strict-pricing-ready",
         action="store_true",
         help="Exit with code 3 when pricing_ready is False (unverified multiline/unreadable quantities)",
@@ -117,7 +127,20 @@ def main() -> None:
             sys.exit(2)
         raw_schema = json.loads(sp.read_text(encoding="utf-8-sig"))
         pdf_schema = _resolve_pdf_boq_schema(raw_schema, p)
-        rep = parse_pdf_boq_with_schema(p, pdf_schema, return_report=True)
+        ocr_overrides = None
+        if args.ocr_repair_json:
+            op = Path(args.ocr_repair_json)
+            if not op.exists():
+                print(f"[FAIL] OCR repair JSON not found: {op}", file=sys.stderr)
+                sys.exit(2)
+            ocr_overrides = json.loads(op.read_text(encoding="utf-8-sig"))
+        rep = parse_pdf_boq_with_schema(
+            p,
+            pdf_schema,
+            return_report=True,
+            auto_repair_fonts=not bool(args.no_auto_repair_fonts),
+            ocr_repair_overrides=ocr_overrides,
+        )
         assert isinstance(rep, dict)
         print(json.dumps(rep, ensure_ascii=False, indent=2))
         if args.strict_pricing_ready and not rep.get("pricing_ready", False):

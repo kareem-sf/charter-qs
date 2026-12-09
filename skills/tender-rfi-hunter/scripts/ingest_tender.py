@@ -957,6 +957,9 @@ def ingest_path(
                         f"Page {p.page_number}",
                     )
                     font_corrupt = bool(getattr(p, "font_encoding_corrupted", False))
+                    font_repaired = bool(getattr(p, "font_repaired", False))
+                    font_rep_method = str(getattr(p, "font_repair_method", "") or "")
+                    unrep_raw_txt = str(getattr(p, "unrepaired_raw_text", "") or "")
                     if font_corrupt:
                         manual_action_flags.append(
                             {
@@ -967,6 +970,18 @@ def ingest_path(
                                 "crop_png": p.crop_image_path,
                             }
                         )
+                    page_meta: dict[str, Any] = {
+                        "mode": p.mode,
+                        "char_count": p.char_count,
+                        "page": p.page_number,
+                        "font_encoding_corrupted": font_corrupt,
+                        "font_repaired": font_repaired,
+                        "font_repair_method": font_rep_method,
+                        "font_corruption_note": getattr(p, "font_corruption_note", ""),
+                        "crop_png": p.crop_image_path,
+                    }
+                    if unrep_raw_txt:
+                        page_meta["unrepaired_raw_text_preview"] = unrep_raw_txt[:500]
                     p_nodes.append(
                         GraphNode(
                             node_id=pid,
@@ -976,21 +991,14 @@ def ingest_path(
                                 if font_corrupt
                                 else f"{file_key} p.{p.page_number}: {first_line[:90]}"
                             ),
-                            body=p.extracted_text,  # FULL UNTRUNCATED PAGE TEXT!
+                            body=p.extracted_text,  # FULL UNTRUNCATED PAGE TEXT (repaired when FontFile2 cmap available)!
                             tracking_stage="PENDING_VISION" if font_corrupt else "VERIFIED",
                             first_seen_rev=eff_rev_code,
                             last_modified_rev=eff_rev_code,
                             status_flag="OK",
                             source_file=file_key,
                             source_locator=f"Page {p.page_number}",
-                            metadata={
-                                "mode": p.mode,
-                                "char_count": p.char_count,
-                                "page": p.page_number,
-                                "font_encoding_corrupted": font_corrupt,
-                                "font_corruption_note": getattr(p, "font_corruption_note", ""),
-                                "crop_png": p.crop_image_path,
-                            },
+                            metadata=page_meta,
                         )
                     )
                     p_edges.append(
@@ -1311,6 +1319,20 @@ def ingest_path(
                                     gov_p.append(cp_id)
                             p_gov_by_id[lkey_p] = (sec_id, gov_p)
 
+                            boq_meta: dict[str, Any] = {
+                                "row_kind": row.row_kind,
+                                "item_code": row.item_code,
+                                "spec_ref": row.preamble_context,
+                                "raw_description": row.raw_description,
+                                "parent_heading": row.parent_heading,
+                                "preamble": row.preamble_context,
+                                "formula_str": "",
+                                "anomalies": row_anoms,
+                            }
+                            if getattr(row, "unrepaired_raw_description", ""):
+                                boq_meta["unrepaired_raw_description"] = row.unrepaired_raw_description
+                                boq_meta["font_repaired"] = True
+                                boq_meta["font_repair_method"] = getattr(row, "font_repair_method", "")
                             pdf_boq_nodes.append(
                                 GraphNode(
                                     node_id=row.master_boq_id,
@@ -1332,16 +1354,7 @@ def ingest_path(
                                     status_flag=row_status,
                                     source_file=file_key,
                                     source_locator=pno_loc,
-                                    metadata={
-                                        "row_kind": row.row_kind,
-                                        "item_code": row.item_code,
-                                        "spec_ref": row.preamble_context,
-                                        "raw_description": row.raw_description,
-                                        "parent_heading": row.parent_heading,
-                                        "preamble": row.preamble_context,
-                                        "formula_str": "",
-                                        "anomalies": row_anoms,
-                                    },
+                                    metadata=boq_meta,
                                 )
                             )
                     prior_p_files: list[str] = []

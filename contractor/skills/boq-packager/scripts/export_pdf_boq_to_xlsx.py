@@ -142,7 +142,7 @@ def export_parsed_pdf_boq_to_xlsx(
     ws_sum = wb.active
     ws_sum.title = "BOQ_Summary"
 
-    used_names: set[str] = {"boq_summary", "qa_audit_notes"}
+    used_names: set[str] = {"boq_summary", "qa_audit_notes", "font_repair_audit"}
     cur_suf = f" ({cur})" if cur else ""
     schema_sheets_out: list[dict[str, Any]] = []
     summary_links: list[tuple[str, str, int, int, int, int]] = []
@@ -159,6 +159,8 @@ def export_parsed_pdf_boq_to_xlsx(
                 or f"Broken ToUnicode/Arabic glyph encoding detected on {len(font_corrupt_pages)} page(s); verify against 300-DPI Vision crops.",
             ]
         )
+
+    font_repair_rows: list[list[Any]] = []
 
     for zone_name, z_rows in grouped.items():
         sname = _safe_sheet_name(zone_name, used_names)
@@ -194,11 +196,18 @@ def export_parsed_pdf_boq_to_xlsx(
             anoms = [str(a) for a in (r.get("anomalies") or []) if str(a).strip()]
             anom_str = "; ".join(anoms)
 
-            if rk == "HEADING":
-                r_idx = _append_row_safe_text(ws, ["", desc, "", None, None, None, "HEADING", disc, ""])
-                ws.cell(r_idx, 2).font = FONT_FORMULA_BOLD
-                for cc in range(1, 10):
-                    ws.cell(r_idx, cc).fill = FILL_SECTION
+            unrep_desc = str(r.get("unrepaired_raw_description") or "").strip()
+            rep_method = str(r.get("font_repair_method") or "").strip()
+            if unrep_desc and unrep_desc != desc:
+                font_repair_rows.append([sname, code or f"Row {ws.max_row + 1}", desc, unrep_desc, rep_method or "font_repair"])
+
+            if rk in ("HEADING", "PREAMBLE"):
+                r_idx = _append_row_safe_text(ws, ["", desc, "", None, None, None, rk, disc, ""])
+                sheet_row_overrides[str(r_idx)] = {"row_kind": rk}
+                if rk == "HEADING":
+                    ws.cell(r_idx, 2).font = FONT_FORMULA_BOLD
+                    for cc in range(1, 10):
+                        ws.cell(r_idx, cc).fill = FILL_SECTION
                 continue
 
             q_dec = to_decimal(r.get("quantity"))
@@ -211,6 +220,8 @@ def export_parsed_pdf_boq_to_xlsx(
                 sheet_row_overrides[str(r_idx)] = {"row_kind": "PROVISIONAL_SUM"}
             elif rk == "RATE_ONLY":
                 ro_cnt += 1
+                if not unit and q_dec is None and r_dec is None and a_dec is None:
+                    sheet_row_overrides[str(r_idx)] = {"row_kind": "RATE_ONLY"}
             else:
                 meas_cnt += 1
 
@@ -282,7 +293,10 @@ def export_parsed_pdf_boq_to_xlsx(
             "sheet_role": "BOQ_BILL",
             "data_start_row": 2,
             "data_end_row": last_data_r,
-            "row_semantics": {"subtotal_phrases": ["total -"]},
+            "row_semantics": {
+                "subtotal_phrases": ["total -"],
+                "min_unquantified_preamble_len": 121,
+            },
             "columns": {
                 "code_col": 1,
                 "description_col": 2,
@@ -360,6 +374,19 @@ def export_parsed_pdf_boq_to_xlsx(
             _append_row_safe_text(ws_qa, qr)
         auto_fit_columns(ws_qa, rtl=rtl)
 
+    if font_repair_rows:
+        ws_fr = wb.create_sheet("Font_Repair_Audit")
+        _append_row_safe_text(
+            ws_fr,
+            ["Worksheet", "Item Code", "Repaired Description", "Unrepaired Raw Description", "Repair Method"],
+        )
+        for c in range(1, 6):
+            ws_fr.cell(1, c).font = FONT_HEADER
+            ws_fr.cell(1, c).fill = FILL_NAVY
+        for fr in font_repair_rows:
+            _append_row_safe_text(ws_fr, fr)
+        auto_fit_columns(ws_fr, rtl=rtl)
+
     # Atomic staged write + formula verification
     with tempfile.TemporaryDirectory() as tmp_dir:
         staged = Path(tmp_dir) / out_xlsx.name
@@ -395,6 +422,8 @@ def export_parsed_pdf_boq_to_xlsx(
             for s in summary_links
         },
         "qa_notes_count": len(qa_rows),
+        "font_repaired_items_count": len(font_repair_rows),
+        "font_repair_summary": report.get("font_repair_summary") or {},
         "formula_verification": recalc,
         "workbook_schema_contract": {
             "currency": cur,
@@ -421,6 +450,16 @@ def main() -> None:
         action="store_true",
         help="Ensure Rate/Amount columns remain cleanly blank (Unpriced Client BOQ)",
     )
+    parser.add_argument(
+        "--ocr-repair-json",
+        default=None,
+        help="Optional JSON with Vision/OCR item overrides when using --pdf",
+    )
+    parser.add_argument(
+        "--no-auto-repair-fonts",
+        action="store_true",
+        help="Disable automatic embedded FontFile2 ToUnicode repair when using --pdf",
+    )
     args = parser.parse_args()
 
     if args.rtl and args.ltr:
@@ -440,7 +479,20 @@ def main() -> None:
             sys.exit(2)
         raw_schema = json.loads(sp.read_text(encoding="utf-8-sig"))
         pdf_schema = _resolve_pdf_boq_schema(raw_schema, pdf_p)
-        report = parse_pdf_boq_with_schema(pdf_p, pdf_schema, return_report=True)
+        ocr_overrides = None
+        if args.ocr_repair_json:
+            op = Path(args.ocr_repair_json)
+            if not op.exists():
+                print(f"[FAIL] OCR repair JSON not found: {op}", file=sys.stderr)
+                sys.exit(2)
+            ocr_overrides = json.loads(op.read_text(encoding="utf-8-sig"))
+        report = parse_pdf_boq_with_schema(
+            pdf_p,
+            pdf_schema,
+            return_report=True,
+            auto_repair_fonts=not bool(args.no_auto_repair_fonts),
+            ocr_repair_overrides=ocr_overrides,
+        )
         assert isinstance(report, dict)
     else:
         parser.error("Provide either --parsed-json <file.json> OR both --pdf <file.pdf> and --schema-json <schema.json>.")
