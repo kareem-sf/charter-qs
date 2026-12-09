@@ -1,6 +1,13 @@
 {
-  "name": "charter-qs-contractor",
+  "name": "charter-qs",
+  "displayName": "CharterQS",
   "version": "0.0.1",
-  "description": "Main Contractor Tendering & Quantity Surveying Skills Suite",
-  "license": "PolyForm-Noncommercial-1.0.0"
+  "description": "Zero-hardcode Quantity Surveying and Construction Tendering ecosystem across Main Contractor, Consultant/PQS, Subcontractor, and Client.",
+  "author": {
+    "name": "Kareem Safwat",
+    "url": "https://kareemsafwat.com"
+  },
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "logo": "assets/icon.svg",
+  "skills": "./skills/"
 }

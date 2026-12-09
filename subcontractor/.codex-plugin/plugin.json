@@ -1,0 +1,42 @@
+{
+  "name": "charter-qs-subcontractor",
+  "version": "0.0.1",
+  "description": "Zero-hardcode Specialist Trade Subcontractor suite: Main Contractor RFQ Attendance & Risk Auditor and Non-Destructive Supply/Install RFQ Quotation Builder.",
+  "author": {
+    "name": "Kareem Safwat",
+    "url": "https://kareemsafwat.com"
+  },
+  "homepage": "https://github.com/kareem-sf/charter-qs",
+  "repository": "https://github.com/kareem-sf/charter-qs",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "keywords": [
+    "quantity-surveying",
+    "construction",
+    "subcontractor",
+    "rfq",
+    "quotation"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "CharterQS (Subcontractor)",
+    "shortDescription": "Zero-hardcode QS & Tendering",
+    "longDescription": "Chartered-grade Quantity Surveying and Construction Tendering ecosystem across Main Contractor, Consultant/PQS, Trade Subcontractor, and Client/Employer roles. Uses a Two-Pass Zero-Hardcode Schema-Binding architecture over Excel BOQs, PDF Schedules of Quantities, CAD DXF drawings, BIM IFC models, Primavera P6 (.xer) and MS Project (.xml) schedules, and Word contracts with exact Decimal arithmetic and strict Engineer-in-the-Loop governance.",
+    "developerName": "Kareem Safwat",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/kareem-sf/charter-qs",
+    "privacyPolicyURL": "https://github.com/kareem-sf/charter-qs/blob/main/LICENSE",
+    "termsOfServiceURL": "https://github.com/kareem-sf/charter-qs/blob/main/LICENSE",
+    "defaultPrompt": [
+      "Probe our uploaded tender documents and synthesize a zero-assumption Go/No-Go brief.",
+      "Audit and sanitize an unpriced BOQ workbook before tender publication.",
+      "Level subcontractor RFQ quotations, build Dry Cost rates, and close the tender."
+    ],
+    "brandColor": "#18181B",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/icon.svg"
+  }
+}

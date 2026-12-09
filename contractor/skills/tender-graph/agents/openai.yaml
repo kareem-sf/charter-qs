@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Tender Graph
+  short_description: Multi-format tender knowledge graph, addendum diff & HTML hub
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $tender-graph to probe our tender folder, index the BOQ/specs/drawings/schedule
+    into SQLite FTS5, and render tender-map.html.
+policy:
+  allow_implicit_invocation: true

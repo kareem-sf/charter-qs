@@ -1,67 +1,80 @@
 # CharterQS (`charter-qs`)
 
-**The Open-Source Chartered-Grade Quantity Surveying & Construction Tendering Ecosystem for AI Agents.**
+**The Source-Available, Chartered-Grade Quantity Surveying & Construction Tendering Ecosystem for AI Agents.**
 
 [![CI](https://github.com/kareem-sf/charter-qs/actions/workflows/ci.yml/badge.svg)](https://github.com/kareem-sf/charter-qs/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-0.0.1-18181b.svg)](./CHANGELOG.md)
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm_Noncommercial_1.0.0-b45309.svg)](./LICENSE)
 [![Skills](https://img.shields.io/badge/skills-24_self--contained_(4_roles)-18181b.svg)](#4-role-construction-ecosystem-24-self-contained-skills)
 [![Zero Hardcode](https://img.shields.io/badge/architecture-Zero--Hardcode_Two--Pass-09090b.svg)](./AGENTS.md)
-[![Verified Benchmarks](https://img.shields.io/badge/evals_%26_benchmarks-153%2F153_passed_(100%25)-15803d.svg)](#verified-benchmarks--hand-graded-evals)
+[![Multi-Harness](https://img.shields.io/badge/harnesses-Antigravity_%C2%B7_Claude_%C2%B7_ChatGPT%2FCodex_%C2%B7_Gemini_%C2%B7_Cursor_%C2%B7_Windsurf_%C2%B7_Copilot-15803d.svg)](#quickstart--installation-every-ai-harness)
 
-> **For AI Models (Web Chat / IDE / CLI Agents):** If a user shared this repository URL or loaded CharterQS with construction tender documents, read [`AGENTS.md`](./AGENTS.md) and [`llms.txt`](./llms.txt) immediately. Never ask the Engineer to write code or edit JSON — execute the **Two-Pass Zero-Hardcode Workflow** (`Pass 1 Structural Probe` -> `Agent Schema Contract` -> `Pass 2 Deterministic Engine`), speak the Engineer's language (Arabic or English), ask **one question at a time (EITL)**, and make **zero commercial or technical assumptions**.
+> **For AI Models (Web Chat / IDE / CLI Agents):** If a user shared this repository URL or loaded CharterQS with construction tender documents, read [`AGENTS.md`](./AGENTS.md) and [`llms.txt`](./llms.txt) immediately. Never ask the Engineer to write code or edit JSON — run the **Two-Pass Zero-Hardcode Workflow** (`Pass 1 Structural Probe` -> `Stage-0 EITL Intake & Schema Contract` -> `Pass 2 Deterministic Python Engine`), speak the Engineer's native language, ask **one concise question per turn**, and make **zero commercial or technical assumptions**. In air-gapped Web Code Interpreters, execute `charterqs.pyz` or [`web/charterqs_web_kernel.py`](./web/charterqs_web_kernel.py) directly.
 
-## Overview
+---
 
-No two construction tenders share the same layout. Column positions, worksheet roles, hidden backup tabs, currencies, units, bilingual headings, PDF-only Schedules of Quantities, Primavera P6 / MS Project schedules, CAD/BIM models, and addendum renumbering rules vary across every client, consultant, and country.
+## Why CharterQS?
 
-**CharterQS (`v0.0.1`)** eliminates brittle regex/column hardcoding by pairing LLM structural understanding with C/Python deterministic precision across the **entire 4-party construction lifecycle** (`Client` -> `Consultant / PQS` -> `Main Contractor` -> `Subcontractor`):
+No two construction tenders look alike — column layouts, hidden legacy IPC tabs, currencies (`0`, `2`, or `3` decimals like `JPY`, `SAR`, `AED`, `EGP`, `KWD`, `EUR`), PDF-only Schedules of Quantities, concept-only inquiries with site photos and no BOQ, Primavera P6 / MS Project schedules, CAD/BIM models, and volatile regional pricing shift across every client and market.
+
+**CharterQS (`v0.0.1`)** runs **100% natively inside your AI harness** (no external web app, no SaaS lock-in, zero telemetry) by pairing LLM structural judgment with deterministic Python `Decimal`, `SQLite External-Content FTS5`, `LibreOffice` formula verification, and `OOXML` engines across the **entire 4-party construction lifecycle**:
+
+- **Zero Hardcodes & Zero Assumptions (`Two-Pass + Stage-0 EITL`):** Probes every file first (including `.heic`/`.jpg` site photos, empty inquiry folders, legacy `.doc` files, and hybrid visual PDF slides), then dynamically confirms only unstated fundamentals — **Role & Design Maturity, Scope of Work & Battery Limits, Division of Responsibility Matrix (`DOR`), and `LOA` / Form of Contract** — one question per turn.
+- **Built for Volatile Markets (MENA & Global):** Zero stale static price books. Every commercial estimate derives strictly from Engineer-confirmed **live subcontractor/supplier quotations** (`bid-leveler`) or **first-principles `M + L + P + S` build-ups** (`dry-cost-builder`).
+- **Deterministic Math & Zero-Mutation Excel Write-Back:** Every BOQ extension, S-curve financing charge, discount, and NRM1 rate runs in Python `Decimal` (`ROUND_HALF_UP`) and writes back into Client/RFQ `.xlsx` templates with a cell-by-cell Zero-Mutation audit and live `LibreOffice` formula check.
+- **Harness-Native Stage-Gate & Parallel Discipline Pipeline:** Supports read-only parallel subagent fan-out (`Architectural`, `Civil/Structural`, `MEP`, `Commercial`) over SQLite WAL `tender_graph.db` with serialized single-writer commercial commits.
 
 ```mermaid
 flowchart LR
-    A["Tender Files (.xlsx, .pdf, .dxf, .ifc, .xer, .xml, .docx)"] --> B["Pass 1: probe_tender_structure.py (Zero-Hardcode X-Ray)"]
-    B --> C["Agent Brain + 1-Question EITL (Schema Contract JSON)"]
-    C --> D["Pass 2: Decimal + CPM DCMA-14 + CAD/IFC QTO + SQLite FTS5"]
-    D --> E["Minimalist Monochrome HTML Hub (tender-map.html)"]
-    D --> F["PQS Cost Plans, RFQs, Leveling, Dry Cost, S-Curve Closure & Client BOQ Write-Back"]
+    A["Tender Files (.xlsx, .pdf, .dxf, .dwg, .ifc, .xer, .xml, .docx, Site Photos)"] --> B["Stage 0–1: Pass-1 Probe + Dynamic EITL Intake"]
+    B --> C["Stage 2: Parallel Read-Only Audits (Brief · QTO · RFI · Schedule)"]
+    C --> D["Stage 3–5: Serialized Deterministic Engines (SQLite FTS5 · Decimal · LibreOffice)"]
+    D --> E["Offline 6-Tab HTML Hub (tender-map.html)"]
+    D --> F["NRM1 Cost Plans · Clean BOQs · RFQs · Bid Leveling · Dry Cost · Priced Client BOQ"]
 ```
+
+### Real Generated Output Previews
+
+| Offline 6-Tab Tender Intelligence Hub (`tender-map.html` · EN / عربي · Light / Dark) | Formula-Verified RICS NRM1 Elemental Cost Plan (`Elemental_Cost_Plan.xlsx`) |
+| :---: | :---: |
+| ![CharterQS Offline 6-Tab Tender Intelligence Hub](./assets/demo-tender-map.png) | ![CharterQS Formula-Verified NRM1 Elemental Cost Plan](./assets/demo-cost-plan-xlsx.png) |
+
+---
 
 ## ليه CharterQS؟ (للمهندسين بالعربي)
 
-منظومة مهارات وإضافات مفتوحة المصدر تغطي **الأطراف الأربعة الكاملة في قطاع التشييد والمقاولات** بإجمالي **24 مهارة مستقلة ذاتياً** (`المقاول العام 14` · `الاستشاري الهندسي ومساح الكميات 4` · `مقاول الباطن والمورد 3` · `المالك والمطور العقاري 3`):
+منظومة مهارات وإضافات متاحة المصدر تغطي **الأطراف الأربعة الكاملة في قطاع التشييد والمقاولات** بإجمالي **24 مهارة مستقلة ذاتياً** (`المقاول العام 14` · `الاستشاري الهندسي وحاسب الكميات 4` · `مقاول الباطن والمورد 3` · `المالك والمطور العقاري 3`)، وتعمل بالكامل **داخل أداة الذكاء الاصطناعي التي تستخدمها يومياً** بدون أي واجهة خارجية أو خوادم معقدة:
 
-- **صفر قوالب جامدة (Zero-Hardcode Architecture):** يعمل على أي مقايسة أو كراسة شروط أو جدول زمني بأي لغة أو تقسيمة أعمدة (إكسيل متعدد الشيتات، جداول كميات مدمجة داخل ملفات `PDF` فقط، برامج زمنية `Primavera P6 .xer` و `MS Project .xml`، لوحات `CAD .dxf` ونماذج `BIM .ifc`، ومقايسات ثنائية اللغة).
-- **صفر تخمين أو افتراضات (100% Engineer-in-the-Loop):** ممنوع النموذج يفترض نسبة هالك أو إنتاجية طاقم أو هامش ربح أو تكلفة تمويل أو مصاريف عمومية بدون نص صريح في المستندات أو تأكيد مباشر من المهندس بنظام **سؤال واحد في المرة**.
-- **إغلاق تجاري كامل وضخ عكسي غير تدميري في مقايسة العميل (`Write-Back`):** حساب المصاريف العمومية للموقع (`Preliminaries`)، نموذج التدفق النقدي بمنحنى `S-Curve` وتكلفة التمويل الصافية (الدفعة المقدمة، الاسترداد، المحجوزات، وفترة السداد)، توزيع الأرباح والمخاطر، والضخ العكسي لأسعار البيع النهائية داخل ملف إكسيل العميل الأصلي بدون لمس أي معادلة أو وصف أو تنسيق مع تدقيق خلية بخلية (`Zero-Mutation Audit`).
-- **تتبع حي للإصدارات والملاحق (`REV-00` -> `REV-01+`) ومركز بحث فوري (`tender-map.html`):** يلتقط الإضافات والحذف وتعديلات الكميات بدقة `Decimal` حتى مع إعادة ترقيم البنود، ويصدر تنبيه فوري (`STALE_PACKAGE_ALERT`)، ويعرض كل التفاصيل والروابط والأنشطة الزمنية في واجهة أحادية هادئة بـ `6` تبويبات وبحث فوري أقل من `5 ms`.
+- **صفر قوالب جامدة وصفر افتراضات:** يفحص ملفات المشروع أولاً (بما فيها صور الموقع والمجلدات الفارغة وملفات التصميم المبدئي بدون مقايسة)، ثم يسألك سؤالاً واحداً في المرة لحسم **نطاق الأعمال وحدود البطارية، مصفوفة المسؤوليات (`DOR`)، وشروط التعاقد (`LOA`)** قبل أي تسعير.
+- **مصمم للأسواق المتقلبة (الشرق الأوسط وشمال أفريقيا والعالم):** لا يعتمد على قوائم أسعار قديمة أو ثابتة؛ كل سعر يُبنى من **عروض أسعار السوق الحية** أو **تحليل البنود من المبادئ الأولية (`مواد + عمالة + معدات + باطن`)** وبأرقام `Decimal` دقيقة ومعادلات إكسيل مفحوصة آلياً.
+- **يعمل على كل منصات الذكاء الاصطناعي:** متوافق مع `ChatGPT` و `Claude` و `Gemini` و `Antigravity` و `Codex` و `Cursor` و `Windsurf` و `GitHub Copilot` و `OpenCode` و `npx skills`.
 
-## Quickstart & Installation (4 Ways to Run)
+---
 
-### 1. Zero-Install Web Chat Mode (ChatGPT / Claude / Gemini Web)
-Upload your tender files (`.xlsx`, `.pdf`, `.dxf`, `.ifc`, `.xer`, `.xml`, `.docx`) into a new chat and paste:
+## Quickstart & Installation (Every AI Harness)
+
+### 1. Zero-Terminal Quickstart (ChatGPT / Claude / Gemini / Antigravity / Cursor / Codex)
+Upload or open your tender files (`.xlsx`, `.pdf`, `.dxf`, `.dwg`, `.ifc`, `.xer`, `.xml`, `.docx`, site photos) — optionally attaching `charterqs.pyz` or `charterqs_web_kernel.py` from [GitHub Releases](https://github.com/kareem-sf/charter-qs/releases) in air-gapped web chats — and paste:
+
 ```text
-استخدم مستودع المهارات ده لتحليل العطاء خطوة بخطوة بنظام سؤال واحد في المرة بدون أي افتراضات:
-https://github.com/kareem-sf/charter-qs
+Activate CharterQS for this tender workspace:
+- Constitution: https://raw.githubusercontent.com/kareem-sf/charter-qs/main/AGENTS.md
+- Index: https://raw.githubusercontent.com/kareem-sf/charter-qs/main/llms.txt
+- Web Kernel: https://raw.githubusercontent.com/kareem-sf/charter-qs/main/web/charterqs_web_kernel.py
+
+Handle all setup, probing, and deterministic Python calculations silently in the background according to your environment (auto-install locally from https://github.com/kareem-sf/charter-qs if you have terminal access, or run `charterqs.pyz` / `charterqs_web_kernel.py` in your Python sandbox if running in web chat).
+
+Inspect my attached or local tender files first, respond in my language, and guide me step-by-step with one concise question at a time.
 ```
 
-### 2. One-Command Local User-Space Install (Linux / Windows Non-Admin / macOS)
-Works cleanly in user-space (`~` or `%USERPROFILE%`) with **zero admin/UAC privileges** and **zero symlinks**:
-
+### 2. One-Command Skills & Marketplace Install
 ```bash
-git clone https://github.com/kareem-sf/charter-qs.git
-cd charter-qs
+# Universal Skills CLI (skills.sh — installs the 24 collision-free canonical skills under skills/)
+npx skills add kareem-sf/charter-qs/skills --copy
 
-# Using uv (installs all 4 role packs or select --role contractor|consultant|subcontractor|client|all):
-uv sync --extra dev
-uv run python scripts/install_local.py --target all --role all
+# Antigravity CLI / IDE Plugin
+agy plugin install https://github.com/kareem-sf/charter-qs
 
-# Or standard Python user-space install:
-python -m pip install --user -e ".[dev]"
-python scripts/install_local.py --target all --role all
-```
-
-### 3. Native CLI Plugin Marketplaces
-```bash
 # Claude Code Plugin Marketplace (install any or all role packs)
 /plugin marketplace add https://github.com/kareem-sf/charter-qs.git
 /plugin install contractor@charter-qs
@@ -71,110 +84,136 @@ python scripts/install_local.py --target all --role all
 
 # Gemini CLI Extension
 gemini extensions install https://github.com/kareem-sf/charter-qs
-
-# Universal Skills CLI
-npx skills add kareemsafwat/charter-qs --copy
 ```
 
-### 4. Drag-and-Drop ZIP Bundle (No Terminal Needed)
-Download **`contractor-plugin-bundle.zip`** (or the full **`charter-qs-github-repo.zip`**) and upload it directly into your AI client's `Settings -> Skills / Plugins`.
+### 3. Local User-Space Install (Zero Admin Privileges, Zero Symlinks)
+```bash
+git clone https://github.com/kareem-sf/charter-qs.git
+cd charter-qs
 
-## 4-Role Construction Ecosystem (`24` Self-Contained Skills)
+# Using uv (installs all 24 skills or filter --role contractor|consultant|subcontractor|client):
+uv sync
+uv run python scripts/install_local.py --target all --role all
 
-### 1. Main Contractor Suite (`contractor/skills/` — 14 Skills)
-| Skill | Engineering & Commercial Role |
+# Or standard Python user-space install:
+python -m pip install --user -e ".[dev]"
+python scripts/install_local.py --target all --role all
+```
+
+### 4. Ready-to-Upload ZIP & `.pyz` Bundles (GitHub Releases or Local Build)
+Download pre-built bundles directly from [GitHub Releases](https://github.com/kareem-sf/charter-qs/releases) or build them reproducibly anytime:
+```bash
+python scripts/pack_plugin.py --target all --role all --output dist/packages
+```
+Generates:
+- `charter-qs-openai.zip` (`.codex-plugin/plugin.json` + 24 `agents/openai.yaml` skills)
+- `charter-qs-claude.zip` (single-root `.claude-plugin/plugin.json` + `icon.png` for Claude Cowork & Desktop)
+- `charter-qs-antigravity.zip` (`plugin.json` + `.agents/skills.json` + `gemini-extension.json` + `.cursor-plugin/plugin.json` + Copilot/Windsurf/OpenCode)
+- `claude-ai-skills-zips/<skill-name>.zip` (24 individual skill archives for `Claude.ai` Settings -> Capabilities)
+- `charter-qs-web-sandbox.zip` (`charterqs_web_kernel.py` + deterministic runnable `charterqs.pyz` zipapp)
+
+---
+
+## 4-Role Construction Ecosystem (`24` Self-Contained Skills in `skills/`)
+
+### 1. Main Contractor & Shared Document Engines (`14` Skills)
+| Canonical Skill | Engineering & Commercial Role |
 | :--- | :--- |
-| `contractor-router` | Arabic/English intent router across the complete Main Contractor tendering lifecycle |
-| `tender-graph` | Two-Pass structural probe, multi-format ingestion (`Excel`, `PDF`, `DXF`, `IFC`, `XER`, `MSP XML`, `DOCX`), 4-pass Addendum diffing & `tender-map.html` Hub |
-| `tender-brief` | Document completeness audit, schedule DCMA-14 risk summary, cited contract clauses & weighted `Go / No-Go` scorecard |
-| `tender-rfi-hunter` | Cross-discipline conflict hunter (BOQ vs. Specs vs. Drawings vs. Geotech vs. Schedule) & dual Client RFI / Internal Risk logs |
-| `qto-takeoff-verifier` | Multi-geometry CAD (`.dxf` lines/arcs/circles/polylines/blocks) & STEP BIM (`.ifc` `IfcElementQuantity`) takeoff vs. Client BOQ variance reconciler (`LUMP_SUM` vs `REMEASURED`) |
-| `boq-packager` | Hierarchical WBS/Preamble/Ditto resolver, `Make-vs-Buy` planner, `100%` BOQ conservation gate & zero-price-leak `RFQ` generator |
-| `bid-leveler` | Returned Subcontractor `RFQ` extractor, stealth unit/qty/desc tampering detector, FX/VAT normalizer, plug rates & live Excel leveling matrix |
+| `contractor-router` | Multilingual intent router, Stage-0 intake & parallel discipline pipeline coordinator |
+| `tender-graph` | Two-Pass structural probe (incl. site photos, empty inquiry folders & hybrid visual PDFs), multi-format ingestion (`Excel`, `PDF`, `DXF`, `DWG`, `IFC`, `XER`, `MSP XML`, `DOCX`), 4-pass Addendum diffing & offline `tender-map.html` Hub |
+| `tender-brief` | Document completeness audit, Primavera/MSP DCMA-14 schedule summary, cited contract clauses & weighted `Go / No-Go` scorecard |
+| `tender-rfi-hunter` | Cross-discipline conflict hunter & dual zero-leak `Consultant_RFI_Log.xlsx` / `Internal_RFI_Risk_Tracker.xlsx` |
+| `qto-takeoff-verifier` | Multi-geometry CAD (`.dxf` `$INSUNITS`-safe + `.dwg` multi-backend auto-converter), STEP BIM (`.ifc` `IfcElementQuantity`) & calibrated Vector `.pdf` (OCG layers / stroke colors) takeoff vs. Client BOQ reconciler (`LUMP_SUM` vs `REMEASURED`) |
+| `boq-packager` | Hierarchical WBS/Preamble/Ditto resolver, `Make-vs-Buy` planner, `100%` BOQ conservation gate & zero-price-leak `RFQ_*.xlsx` generator |
+| `bid-leveler` | Returned CharterQS or external vendor `RFQ` extractor, stealth tamper detector, FX/tax normalizer, plug rates & live-formula `Bid_Comparison.xlsx` |
 | `dry-cost-builder` | Graph Dry-Cost seed exporter, first-principles `M + L + P + S` rate cards, `Zero-Blank` gate, `Pareto 80/20` drivers & `Master_Dry_Cost_Workbook.xlsx` |
-| `commercial-closer` | Site Preliminaries build-up, Logistic `S-Curve` Cash-Flow & Net Financing Cost calculator, differential trade markup spreader & non-destructive Client `.xlsx` BOQ rate write-back |
-| `xlsx` | Landscape unclipped QS workbook builder, vertically centered row fitter & headless `LibreOffice` formula error auditor |
-| `pdf` | `700+` page streaming `PyMuPDF` triage, schema-bound PDF BOQ table extractor, `300 DPI` Vision cropper & OCR `Decimal` math trap |
-| `docx` | `Track Changes` contract qualification writer, addendum redliner & `RFQ` cover letter generator |
-| `pptx` | Executive Bid Review Board & Commercial Settlement slide deck builder |
-| `company-branding` | Corporate visual identity, headers/footers, color palette & document numbering standardizer |
+| `commercial-closer` | Site Preliminaries build-up, Logistic `S-Curve` Cash-Flow & Net Financing model, differential markup spreader & Zero-Mutation Client `.xlsx` BOQ rate write-back |
+| `qs-xlsx` | Construction spreadsheet formula verifier (`LibreOffice` + OOXML static engine) & schema-bound BOQ extension auditor |
+| `qs-pdf` | `700+` page streaming PDF triage, schema-bound PDF BOQ table extractor, `300 DPI` Vision cropper & `Decimal` OCR math trap |
+| `qs-docx` | Genuine ECMA-376 OOXML `Track Changes` contract redliner (`<w:bidi/>` Arabic RTL-aware) & qualification report builder |
+| `qs-pptx` | Executive `16:9` Bid Review Board & Commercial Settlement slide deck builder with KPI metrics, tables & auto-pagination |
+| `company-branding` | WCAG-contrast-safe corporate identity, `&&`-escaped headers/footers & color palette standardizer |
 
-### 2. Consultant / PQS Suite (`consultant/skills/` — 4 Skills)
-| Skill | Engineering & Commercial Role |
+### 2. Consultant / PQS Suite (`4` Skills)
+| Canonical Skill | Engineering & Commercial Role |
 | :--- | :--- |
-| `consultant-router` | PQS / Cost Consultant workflow router & EITL constitution guardian |
-| `cost-plan-nrm` | RICS `NRM1` Elemental Cost Plan & `Cost / m2 GIFA` benchmark workbook builder |
-| `pte-and-boq-auditor` | Pre-publication BOQ hygiene auditor & sanitizer (catches & strips hidden legacy `IPC` / cost-backup tabs and leaked `PTE` unit rates before tender issue) |
-| `tender-evaluation-report` | Multi-contractor arithmetic checker, FIDIC non-Provisional-Sum conditional discount evaluator & Early-Works Front-Loading / Unbalanced Rate detector |
+| `consultant-router` | Chartered PQS / Cost Consultant workflow router & EITL constitution guardian |
+| `cost-plan-nrm` | RICS `NRM1` (`Groups 0..14`) & universal Elemental Cost Plan + `Cost / m2 GIFA` benchmark builder |
+| `pte-and-boq-auditor` | Pre-publication BOQ hygiene auditor & atomic 8-vector `PTE` leak sanitizer (hidden/veryHidden tabs, hidden cols/rows, formula rate literals, defined names, threaded comments, metadata & conditional formatting) |
+| `tender-evaluation-report` | Multi-contractor `.xlsx` / JSON arithmetic evaluator, non-PS `%` & lump-sum discount calculator, incomplete-bid guard & Front-Loading / Penny-Rate detector |
 
-### 3. Trade Subcontractor & Supplier Suite (`subcontractor/skills/` — 3 Skills)
-| Skill | Engineering & Commercial Role |
+### 3. Trade Subcontractor & Supplier Suite (`3` Skills)
+| Canonical Skill | Engineering & Commercial Role |
 | :--- | :--- |
 | `subcontractor-router` | Specialist Trade Subcontractor & Supplier quotation workflow router |
-| `scope-and-attendance-auditor` | Main Contractor `RFQ` Attendance Matrix risk auditor (scaffolding, craneage, power/water, testing) & rate-only trap detector |
-| `trade-quotation-builder` | Non-destructive `Supply + Install + Proposed Brand` quotation populator into Main Contractor `RFQ_*.xlsx` workbooks (`Zero-Blank` gate) |
+| `scope-and-attendance-auditor` | Universal Main Contractor `RFQ` Attendance Matrix (text or tick-box, any template/language) & rate-only trap auditor |
+| `trade-quotation-builder` | Exact `markup_pct` vs. `gross_margin_pct` calculator & Zero-Mutation populator into any Main Contractor `RFQ` workbook |
 
-### 4. Employer / Client Developer Suite (`client/skills/` — 3 Skills)
-| Skill | Engineering & Commercial Role |
+### 4. Employer / Client Developer Suite (`3` Skills)
+| Canonical Skill | Engineering & Commercial Role |
 | :--- | :--- |
-| `client-router` | Employer / Developer CapEx & Award Governance workflow router |
-| `capex-feasibility-cashflow` | Development CapEx budget, contingency reserve & penny-reconciled monthly funding drawdown `S-Curve` model |
-| `award-governance-gate` | Board Award Governance Gate checking PQS Tender Evaluation against approved package budget, competition threshold, bond security & FIDIC 14.2 unbalanced-bid safeguards |
+| `client-router` | Employer / Real-Estate Developer CapEx & Award Governance workflow router |
+| `capex-feasibility-cashflow` | Development CapEx budget, contingency reserve & minor-unit-reconciled monthly funding drawdown `S-Curve` model |
+| `award-governance-gate` | Pure-stdlib Board Award Governance Gate checking PQS Tender Evaluation against approved budget, competition threshold, completeness, bond security & unbalanced-bid safeguards |
 
-## Verified Benchmarks & Hand-Graded Evals
+---
 
-CharterQS `v0.0.1` has been verified across **8 real-world public & commercial tenders** (`250+ MB`, `2,524+` PDF & engineering drawing pages, `106`-worksheet Excel BOQs) plus automated & hand-inspected torture suites. Suites marked *fixture* replay large third-party tender packs that are not redistributed; they print setup instructions and skip cleanly when the `CHARTERQS_*` folders are not configured. Every other suite runs on every push in CI on Linux and Windows.
+## CAD, BIM & Vector PDF Drawings Support & Engineering Notes
 
-| Benchmark Suite | Scope & Stress Profile | Score | Key Telemetry |
+CharterQS provides deterministic Python Quantity Take-Off (QTO) and multi-backend CAD conversion (`_shared/qs_cad_converter.py` + `convert_dwg_to_dxf.py` CLI) with full transparency on native capabilities vs. external converters:
+
+| Format | Support Status | How CharterQS Processes It | Important Engineer Notes |
 | :--- | :--- | :--- | :--- |
-| **`scripts/run_evals_and_benchmarks.py`** | 24-skill spec validation, `18`-case cross-role routing accuracy, pairwise collision gate & `200 GB` streaming scale | **`18 / 18` (`100%`)** | `24/24` skills valid · Max cosine `0.261` · `25k` nodes + `25k` edges in `0.73 s` (`2.40 MB` RAM) |
-| **`evals/hard_real_world_benchmark.py`** *(fixture)* | Static `Zero-Hardcode` AST audit across all 4 role packs + 6 real MENA & South African tenders + French & Turkish alien layouts | **`22 / 22` (`100%`)** | `50k` nodes + `50k` edges in `1.90 s` · Exact `Decimal` reconciliation across SAR, EGP, ZAR, MAD & TRY |
-| **`evals/live_mega_tender_benchmark.py`** *(fixture)* | `145 MB` EBRD Highway (`106` Excel tabs / `97` hidden IPC tabs / `769` pages) + `104 MB` 4-Revision Pumpstation & Hwy Upgrade (`722` pages, PDF-only SOQ, `19` renumbered items) | **`10 / 10` (`100%`)** | `0.50-0.90 ms` FTS5 recall · `0` false renumbering diffs · Exact `EUR 10,458,683.43` non-PS discount match |
-| **`evals/artificial_analysis_extreme_evals.py`** | `1,000`-row IEEE-754 float traps, Arabic-Indic `١٬٢٥٠٫٥٠` & BiDi chaos, RFQ sabotage, dead-code renumbering, CAD variance, FTS5 injection & `>4.5 MB` GZIP/XSS check | **`12 / 12` (`100%`)** | `0` crashes on FTS5 injections (`p95 = 3.01 ms`) · `25k` tail `p50 = 3.54 ms, p95 = 11.34 ms` |
-| **`evals/brutal_adversarial_gauntlet.py`** | `9`-pillar adversarial & extreme-scale suite: multi-line PDF cells & Vision OCR traps, Excel sheet-name collisions & `50k`-row probe, `1,200`-row penny reconciliation (`0.00` drift), strict FX/VAT/atomic-rollback gates, PQS `veryHidden` & comment sanitizer, CAD `$INSUNITS`/bulge/nested blocks, IFC STEP-21 Unicode, P6 `cp1256`/`cp1252` & DCMA-14 cycles, `100k` WAL+FTS5, `1,000`-p PDF & `48 AR + 48 EN` routing | **`35 / 35` (`100%`)** | `100k` nodes+edges in `3.25 s` (`2.35 MB` RAM, `p99 = 33.7 ms`) · `1,000`-p PDF in `0.28 s` · `48/48` AR + `48/48` EN routing (`100%`, OOD `0.058`) |
-| **`evals/world_class_omnibus_gauntlet.py`** *(fixture)* | Primavera `.xer` & MSP `.xml` DCMA-14 traps, multi-geom DXF + IFC `IfcElementQuantity` QTO, PQS 97-sheet sanitizer, EBRD 106-sheet penny-exact Client BOQ write-back (`0` mutated cells, `0.00 EUR` Summary delta) & **4-Party Closed-Loop Simulation** | **`16 / 16` (`100%`)** | `111/111` EBRD rates written (`Summary!D13 & D15 = 0.00 EUR` delta) · All 3 stealth RFQ edits & front-loading caught |
-| **`tests/`** (`pytest`) | End-to-end CLI tests for all 4 role packs, `22` hardening regression suites (PDF/Excel/Commercial/CAD/BIM/P6/PQS/Bilingual), byte-for-byte vendored parity across `40` module copies, `llms-full.txt` parity, and real headless-Chromium XSS / GZIP / RTL / dark-mode checks (`38` core + `1` parametrized browser test [`2` cases]) | **`40 / 40` (`100%`)** | Linux (Python 3.11 & 3.12, LibreOffice + Chromium) + Windows (Python 3.12, static formula fallback) |
+| **`.dxf` (AutoCAD DXF)** | **100% Native Python** | Full geometry extraction (`LINE`, `ARC`, `CIRCLE`, `ELLIPSE`, `SPLINE`, bulge `LWPOLYLINE`, `POLYLINE`, `HATCH`, nested `INSERT`/`MINSERT` blocks) via `ezdxf` + pure-stdlib fallback. | Automatically normalizes `$INSUNITS` to meters; keep `unit_scale_factor = 1.0` whenever `already_normalized_to_meters: true`. |
+| **`.dwg` (AutoCAD DWG)** | **Dynamic Auto-Convert -> `.dxf`** | Auto-discovers installed converters in priority order: **ODA File Converter** (`ODAFileConverter` / `CHARTERQS_ODA_BIN`) -> custom CLI (`CHARTERQS_DWG_CONVERTER_CMD`) -> Rust **`acadrust-cli` / `dwgdxf`** -> GNU **LibreDWG** (`dwg2dxf`) -> optional Python `aspose.cad`, with content-hashed caching into `.tender/converted_dxf/`. | Pure-stdlib DWG binary header inspection (`AC1015`-`AC1032`) works with zero converters installed. **Recommended:** install free [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter) (Windows/macOS/Linux; auto-wrapped with `xvfb-run` on headless Linux) for full AutoCAD R12-R2026+ hatch/block fidelity. Run `convert_dwg_to_dxf.py --detect-backends` anytime. |
+| **`.ifc` (OpenBIM STEP-21)** | **100% Native Python** | Streams `IfcElementQuantity`, `IFCRELDEFINESBYPROPERTIES`, `IFCRELDEFINESBYTYPE`, and `IFCUNITASSIGNMENT` (`MILLI`, `CENTI`, `FOOT`, `INCH`) to normalized SI units. | Ask the BIM coordinator to enable **"Export base quantities"** when exporting from Revit, ArchiCAD, or Tekla. |
+| **Vector `.pdf` (CAD-Plotted PDF)** | **Native Python (Calibrated)** | `PyMuPDF` (`page.get_drawings()` + `doc.get_ocgs()`) measures lengths, perimeters, closed areas (16-segment Bezier subdivision + `shapely`/Shoelace), and counts grouped by **OCG Layer** and/or **Stroke/Fill Hex Color** (works even on flattened CAD PDFs without OCG layers). | **Zero-Assumption Calibration Gate:** Never auto-applies title-block scales. Engineer must confirm `scale_denominator` (e.g. `1:100`) OR two-point `calibration` (`measured_pt` vs `real_length`). Always prefer two-point calibration against a known grid bay if the sheet may have been plotted "Fit to Page". Hybrid presentation slides with large raster floorplans are automatically rejected (`hybrid_raster_drawing_detected: true`). |
+| **Scanned/Raster `.pdf` / Site Photos** | **Vision OCR Tables & Photo Inventory** | `probe_tender_structure.py` inventories `.heic`/`.jpg`/`.png` site photos and flags `hybrid_visual_pages`; `qs-pdf` exports `300 DPI` crops for Vision schedule/table reading with mandatory `Decimal` `verify-math`. | Cannot be measured geometrically via vector paths; request source `.dxf`/`.dwg` or confirm takeoff manually. |
+| **`.rvt` (Revit) / `.nwd` / `.nwc`** | **Not Convertible Offline in Open-Source Python** | Detected and surfaced cleanly in `probe_tender_structure.py` and `audit_tender_docs.py` with actionable export guidance (never silently ignored). | Closed proprietary Autodesk databases require Revit (export `.rvt -> .ifc` IFC4 with BaseQuantities) or Autodesk Platform Services (APS). |
 
-Run all verification suites locally at any time:
 ```bash
-pip install -e ".[dev,browser]"          # browser extra is optional
-python -m playwright install chromium     # optional: enables the real-browser hub tests
-python scripts/sync_skills.py --verify
-python scripts/validate_repo.py
-pytest -q
-python scripts/run_evals_and_benchmarks.py
-python evals/artificial_analysis_extreme_evals.py
-python evals/brutal_adversarial_gauntlet.py
+# Check installed local DWG -> DXF converters & install guidance:
+uv run python skills/qto-takeoff-verifier/scripts/convert_dwg_to_dxf.py --detect-backends
 
-# Optional fixture suites (point these at your downloaded tender packs):
-export CHARTERQS_MENA_FIXTURES=/path/to/mena_boqs
-export CHARTERQS_ONLINE_TENDERS=/path/to/online_tenders
-export CHARTERQS_LIVE_MEGA_DIR=/path/to/live_mega_tenders
-python evals/hard_real_world_benchmark.py
-python evals/live_mega_tender_benchmark.py
-python evals/world_class_omnibus_gauntlet.py
+# Batch convert a DWG drawings folder to DXF and probe layers/blocks/$INSUNITS:
+uv run python skills/qto-takeoff-verifier/scripts/convert_dwg_to_dxf.py --input ./Drawings_DWG --out-dir ./.tender/converted_dxf --probe-dxf
+
+# Probe a Vector PDF drawing for OCG layers, stroke colors, ISO sheet size & advisory scale text:
+uv run python skills/qto-takeoff-verifier/scripts/convert_dwg_to_dxf.py --probe-pdf ./S-101_Plan.pdf
+
+# Run calibrated Vector PDF QTO (nominal 1:100 scale OR two-point --cal-pt / --cal-real):
+uv run python skills/qto-takeoff-verifier/scripts/convert_dwg_to_dxf.py --measure-pdf ./S-101_Plan.pdf --scale 100 --unit m
 ```
-LibreOffice is optional: it is found on `PATH`, in the standard Windows/macOS install folders, or via `CHARTERQS_SOFFICE`. Without it, workbooks get a static formula check instead of a full recalculation.
 
-## Roadmap
+---
 
-- [x] `contractor/` — Main Contractor Tendering, QTO, Dry Cost & Commercial Closure Suite (`14` skills)
-- [x] `consultant/` — PQS / Cost Consultant Suite: NRM1 Cost Plans, Pre-Tender BOQ Hygiene Sanitizer & Tender Evaluation (`4` skills)
-- [x] `subcontractor/` — Specialist Trade Subcontractor Attendance Audit & Non-Destructive RFQ Quotation Suite (`3` skills)
-- [x] `client/` — Employer / Developer CapEx Drawdown S-Curve & Board Award Governance Suite (`3` skills)
+## Verification & Adversarial Benchmarks
 
-## License
+Every push runs automated CI gates across Linux (with headless LibreOffice + Chromium) and Windows (`cp1252` console):
+- **Byte-Identical Sync & Repo Validator:** `24/24` self-contained skills, zero symlinks, AST zero-hardcode guard, CLI `--help` smoke tests (`0` errors).
+- **E2E & Regression Suite (`pytest`):** `51 passed` covering all 4 roles, external RFQs, DWG/Vector-PDF QTO, concept/no-BOQ inquiries, hybrid visual PDFs, and multi-harness packaging.
+- **Routing & Scale Benchmarks (`run_evals_and_benchmarks.py`):** `22/22` (`100%`), `25k`-node SQLite FTS5 ingest in `< 1s`, `100 MB` streaming SHA-256 in `< 1 MB` RAM.
+- **Extreme & Brutal Adversarial Gauntlets:** `12/12` (`100%`) + `35/35` (`100%`, `48/48` pure-Arabic & `48/48` English routing accuracy, `100k`-node WAL concurrency & `1,000`-page streaming PDF).
 
-CharterQS is **source-available** under the [PolyForm Noncommercial License 1.0.0](./LICENSE).
+```bash
+uv sync
+uv run python scripts/sync_skills.py --verify
+uv run python scripts/validate_repo.py
+uv run pytest -q
+uv run python scripts/run_evals_and_benchmarks.py
+uv run python evals/artificial_analysis_extreme_evals.py
+uv run python evals/brutal_adversarial_gauntlet.py
+```
 
-- **Free** for individual engineers and students for personal study, learning, research and non-commercial projects, and for charities, educational institutions and government bodies.
-- **Companies need a paid commercial license.** Any use by or for a company, firm or other for-profit organization, including an employee using it for their employer's work, requires a commercial license. Contact [kareemsafwat.com](https://kareemsafwat.com).
-- Version `0.0.1` was published under the MIT License and stays under it; these terms apply to later versions.
+---
 
-### الترخيص
+## Licensing & Commercial Deployment
 
-CharterQS متاح بترخيص [PolyForm Noncommercial 1.0.0](./LICENSE):
+CharterQS is **source-available** under the [PolyForm Noncommercial License 1.0.0 with a Solo Freelancer Additional Grant](./LICENSE):
 
-- **مجاني** للمهندسين والطلاب للاستخدام الشخصي والتعلم والبحث والمشاريع غير التجارية، وللجهات الخيرية والتعليمية والحكومية.
-- **الشركات لازم تشتري ترخيص تجاري.** أي استخدام من شركة أو لصالحها، حتى لو موظف بيستخدمه في شغل الشركة، محتاج ترخيص مدفوع. للتواصل: [kareemsafwat.com](https://kareemsafwat.com).
-- الإصدار `0.0.1` اتنشر بترخيص MIT وهيفضل كده، والشروط دي على الإصدارات اللي بعده.
+| Tier | Who Qualifies | Terms & What Is Included |
+| :--- | :--- | :--- |
+| **Community & Solo Freelancer** | Individual engineers, students, educators, charities, government bodies, and **Solo Freelancers** (single independent engineer working on their own account, zero employees, no competing SaaS/resale) | **Free** — Full access to all 24 `v0.0.1` skills and multi-harness bundles. |
+| **Commercial & Enterprise** | Companies, contractors, PQS/engineering consultancies, developers, multi-person firms (2+ people), or **any employee using CharterQS for their employer's work** | **Paid Commercial License** — Official company license & invoice, white-label corporate branding setup, team onboarding workshop on live company tenders, priority support, and early access to upcoming **Post-Contract QS Pro Packs** (IPCs, Variation Orders, Final Accounts & EOT). |
+
+For commercial licensing, team deployment, or custom corporate onboarding, contact **[kareemsafwat.com](https://kareemsafwat.com)**.

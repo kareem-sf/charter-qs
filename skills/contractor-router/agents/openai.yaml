@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Contractor Router
+  short_description: Main Contractor tendering router and EITL workflow guide
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $contractor-router to inspect our uploaded tender files and
+    guide our Main Contractor bid step by step.
+policy:
+  allow_implicit_invocation: true

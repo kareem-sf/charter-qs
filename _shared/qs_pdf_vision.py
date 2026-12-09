@@ -2,31 +2,56 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#     "pymupdf>=1.24.0",
+#     "pymupdf>=1.24.0,<2.0.0",
 #     "pdfplumber>=0.11.0",
+#     "pypdf>=4.0.0",
 # ]
 # ///
-"""CharterQS v2.0 — Zero-Hardcode Streaming PDF Structural Probe, Vision Crop Exporter & Math Verifier.
+"""CharterQS Zero-Hardcode Streaming PDF Structural Probe, Vision Crop Exporter & Math Verifier.
 
-Zero hardcoded annex or language regexes:
+Zero hardcoded annex or language regexes, with cascading multi-backend resilience:
+- Backends: `pymupdf` (`fitz`) -> fallback to `pdfplumber` / `pypdf` (+ Poppler `pdftoppm` for PNG crops)
+  so air-gapped sandboxes missing C-extensions never crash.
 - `probe_pdf_structure`: Streams any PDF to expose TOC bookmarks, vector vs. scanned page distribution,
-  front-matter text, and evenly sampled page headers so the Agent understands the document's own structure.
-- `triage_and_extract_pdf`: Streams 700+ page PDFs in ~1.5s, preserving full vector text per page for
+  front-matter text, and evenly sampled page headers/tables.
+- `triage_and_extract_pdf`: Streams 700+ page PDFs, preserving full untruncated vector text per page for
   100% SQLite FTS5 indexing while exporting crisp PNG crops strictly for scanned/drawing pages.
-- `verify_vision_quote_math`: Deterministic `Decimal` check (`Qty * Rate == Amount` & `Sum == Total`).
+- `verify_vision_quote_math`: Deterministic fail-closed `Decimal` check honoring ISO-4217 0/2/3-dp currencies.
 """
 
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from dataclasses import asdict, dataclass
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from qs_excel_engine import ParsedBOQRow, to_decimal
+from qs_core_math import (
+    ParsedBOQRow,
+    is_caps_banner,
+    quantize_dec,
+    resolve_currency_decimals,
+    to_decimal,
+)
 
 _LINE_BREAK_RE = re.compile(r"(?:\r\n|\r|\n|\u2028|\u2029|\x0b|\x0c)")
+
+
+def _load_fitz() -> Any | None:
+    try:
+        import pymupdf as fitz
+
+        return fitz
+    except ImportError:
+        try:
+            import fitz  # type: ignore[no-redef]
+
+            return fitz
+        except ImportError:
+            return None
 
 
 def _split_raw_lines(val: Any) -> list[str]:
@@ -49,18 +74,11 @@ def _to_single_line_decimal(
 
 
 def _is_caps_banner(text: str) -> bool:
-    """Pure structural check for ALL-CAPS section banners (zero linguistic hardcodes)."""
-    cased_chars = [ch for ch in text if ch.isalpha() and (ch.isupper() or ch.islower())]
-    return bool(cased_chars) and (sum(1 for ch in cased_chars if ch.isupper()) / len(cased_chars) >= 0.78)
+    return is_caps_banner(text)
 
 
 class PDFBOQParseResult(list):
-    """Backwards-compatible `list[ParsedBOQRow]` carrying top-level pricing-readiness gate metadata.
-
-    Iterating, indexing, slicing, and `len()` behave identically to `list[ParsedBOQRow]`, while
-    downstream pricing tools/agents can check `.pricing_ready`, `.unverified_qty_rows_count`,
-    `.unverified_qty_rows`, or `.to_dict()` before allowing pricing.
-    """
+    """Backwards-compatible `list[ParsedBOQRow]` carrying top-level pricing-readiness gate metadata."""
 
     def __init__(
         self,
@@ -162,31 +180,120 @@ class PDFTriageResult:
         return asdict(self)
 
 
+def _iter_pdf_pages_fallback(pdf_path: Path) -> tuple[int, list[list[Any]], list[str]]:
+    """Fallback PDF text & outline reader using `pypdf` or `pdfplumber` when `pymupdf` is absent."""
+    try:
+        import pypdf
+
+        reader = pypdf.PdfReader(str(pdf_path))
+        texts = [(p.extract_text() or "").strip() for p in reader.pages]
+        toc: list[list[Any]] = []
+        try:
+            for item in getattr(reader, "outline", []) or []:
+                if not isinstance(item, list) and hasattr(item, "title"):
+                    pno = reader.get_destination_page_number(item) + 1
+                    toc.append([1, str(item.title), pno])
+        except Exception:
+            pass
+        return len(texts), toc, texts
+    except ImportError:
+        pass
+
+    try:
+        import pdfplumber
+
+        with pdfplumber.open(str(pdf_path)) as pl:
+            texts = [(p.extract_text() or "").strip() for p in pl.pages]
+            return len(texts), [], texts
+    except ImportError:
+        pass
+
+    if shutil.which("pdftotext"):
+        proc = subprocess.run(
+            ["pdftotext", str(pdf_path), "-"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+        raw_pages = (proc.stdout or "").split("\x0c")
+        if raw_pages and not raw_pages[-1].strip():
+            raw_pages.pop()
+        texts = [p.strip() for p in raw_pages]
+        return len(texts), [], texts
+
+    raise RuntimeError(
+        "[DEPENDENCY_MISSING] PDF reading requires `pymupdf`, `pypdf`, `pdfplumber`, or `pdftotext`."
+    )
+
+
 def probe_pdf_structure(
     pdf_path: Path,
     min_chars_for_text: int = 45,
     front_pages_limit: int = 4,
-    sampled_headers_limit: int = 20,
+    sampled_headers_limit: int = 24,
 ) -> dict[str, Any]:
-    """Pass 1: Pure structural probe of any PDF (Zero linguistic regexes)."""
-    import pymupdf as fitz
-
+    """Pass 1: Pure structural probe of any PDF (Zero linguistic regexes, cascading backend support)."""
     pdf_path = Path(pdf_path)
-    doc = fitz.open(str(pdf_path))
-    total = len(doc)
-    toc = doc.get_toc()[:80]
+    fitz = _load_fitz()
     scanned_pages: list[int] = []
     vector_pages: list[int] = []
-    ruled_page_scores: list[tuple[int, int]] = []  # (drawing_items_count, page_num)
+    hybrid_visual_pages: list[int] = []
+    ruled_page_scores: list[tuple[int, int]] = []
     front_previews: list[dict[str, Any]] = []
     sampled_headers: list[dict[str, Any]] = []
-    step = max(1, total // max(1, sampled_headers_limit))
 
-    try:
-        for idx in range(total):
+    if fitz is not None:
+        doc = fitz.open(str(pdf_path))
+        total = len(doc)
+        toc = doc.get_toc()
+        step = max(1, total // max(1, sampled_headers_limit))
+        try:
+            for idx in range(total):
+                pnum = idx + 1
+                page = doc[idx]
+                txt = (page.get_text("text") or "").strip()
+                if len(txt) < min_chars_for_text:
+                    scanned_pages.append(pnum)
+                    continue
+                vector_pages.append(pnum)
+                try:
+                    p_area = max(1.0, float(page.rect.width) * float(page.rect.height))
+                    for img_inf in page.get_image_info() or []:
+                        bb = img_inf.get("bbox")
+                        if bb and len(bb) == 4:
+                            i_area = abs(float(bb[2]) - float(bb[0])) * abs(float(bb[3]) - float(bb[1]))
+                            if (i_area / p_area) >= 0.20:
+                                hybrid_visual_pages.append(pnum)
+                                break
+                except Exception:
+                    pass
+                if len(front_previews) < front_pages_limit:
+                    front_previews.append({"page": pnum, "preview": txt[:650]})
+                if idx % step == 0 and len(sampled_headers) < sampled_headers_limit:
+                    lines = [ln.strip() for ln in txt.splitlines() if ln.strip()][:3]
+                    sampled_headers.append({"page": pnum, "top_lines": lines})
+                try:
+                    cdrw = page.get_cdrawings()
+                    if cdrw:
+                        d_score = sum(
+                            1
+                            for d in cdrw
+                            for it in d.get("items", ())
+                            if it and it[0] in ("l", "re")
+                        )
+                        if d_score >= 12:
+                            ruled_page_scores.append((d_score, pnum))
+                except Exception:
+                    pass
+        finally:
+            doc.close()
+    else:
+        total, toc, all_texts = _iter_pdf_pages_fallback(pdf_path)
+        step = max(1, total // max(1, sampled_headers_limit))
+        for idx, txt in enumerate(all_texts):
             pnum = idx + 1
-            page = doc[idx]
-            txt = (page.get_text("text") or "").strip()
             if len(txt) < min_chars_for_text:
                 scanned_pages.append(pnum)
                 continue
@@ -196,25 +303,7 @@ def probe_pdf_structure(
             if idx % step == 0 and len(sampled_headers) < sampled_headers_limit:
                 lines = [ln.strip() for ln in txt.splitlines() if ln.strip()][:3]
                 sampled_headers.append({"page": pnum, "top_lines": lines})
-            # Fast C-speed ruled-vector density signal (catches BOQ tables even with 0 bookmarks)
-            try:
-                cdrw = page.get_cdrawings()
-                if cdrw:
-                    d_score = sum(
-                        1
-                        for d in cdrw
-                        for it in d.get("items", ())
-                        if it and it[0] in ("l", "re")
-                    )
-                    if d_score >= 12:
-                        ruled_page_scores.append((d_score, pnum))
-            except Exception:
-                pass
-    finally:
-        doc.close()
 
-    # Lightweight Pass-1 ruled-table header preview on small PDFs, TOC-bookmarked pages,
-    # or bookmarkless PDFs via vector-grid density + evenly spaced / tail fallback (capped <= 16 pages).
     table_previews: list[dict[str, Any]] = []
     try:
         scanned_set = set(scanned_pages)
@@ -236,9 +325,7 @@ def probe_pdf_structure(
                 if len(cand_pages) >= 16:
                     break
 
-            # Build bookmarkless / empty-TOC fallback list (capped <= 16 pages)
             if ruled_page_scores:
-                # Top-12 densest ruled-vector pages (restored to ascending page order)
                 top_ruled = sorted(
                     p for _, p in sorted(ruled_page_scores, key=lambda x: (-x[0], x[1]))[:12]
                 )
@@ -247,11 +334,10 @@ def probe_pdf_structure(
                         fallback_pages.append(p)
             if vector_pages and len(fallback_pages) < 16:
                 slots = 16 - len(fallback_pages)
-                # Cover evenly spaced + late-document pages
                 n_vec = len(vector_pages)
                 ev_step = max(1, n_vec // max(1, slots))
                 sampled_vec = vector_pages[::ev_step][: max(1, slots - 2)]
-                tail_vec = vector_pages[-min(4, n_vec):]
+                tail_vec = vector_pages[-min(4, n_vec) :]
                 for p in (*sampled_vec, *tail_vec):
                     if p not in fallback_pages:
                         fallback_pages.append(p)
@@ -276,11 +362,7 @@ def probe_pdf_structure(
                     )
                     sample_rows = [
                         [
-                            (
-                                " / ".join(_split_raw_lines(c))[:60]
-                                if c is not None
-                                else None
-                            )
+                            (" / ".join(_split_raw_lines(c))[:60] if c is not None else None)
                             for c in row[:10]
                         ]
                         for row in tabs[0][:4]
@@ -314,12 +396,28 @@ def probe_pdf_structure(
         "total_pages": total,
         "vector_pages_count": total - len(scanned_pages),
         "scanned_pages_count": len(scanned_pages),
-        "scanned_page_numbers": scanned_pages[:100],
+        "scanned_page_numbers": scanned_pages,
+        "hybrid_visual_pages": hybrid_visual_pages,
         "toc_bookmarks": toc,
         "front_matter_previews": front_previews,
         "sampled_page_headers": sampled_headers,
         "sampled_tables_preview": table_previews,
     }
+
+
+def _render_crop_pdftoppm(pdf_path: Path, pnum: int, dpi: int, crop_file: Path) -> bool:
+    if not shutil.which("pdftoppm"):
+        return False
+    prefix = crop_file.with_suffix("")
+    try:
+        proc = subprocess.run(
+            ["pdftoppm", "-png", "-r", str(dpi), "-f", str(pnum), "-l", str(pnum), "-singlefile", str(pdf_path), str(prefix)],
+            capture_output=True,
+            timeout=30,
+        )
+        return proc.returncode == 0 and crop_file.exists()
+    except Exception:
+        return False
 
 
 def triage_and_extract_pdf(
@@ -329,89 +427,143 @@ def triage_and_extract_pdf(
     dpi: int = 220,
     extract_ruled_tables: bool = False,
     max_scanned_crops: int = 40,
-    max_chars_per_page: int = 5000,
+    max_chars_per_page: int | None = None,
 ) -> PDFTriageResult:
-    """Stream through massive PDFs at C-speed via PyMuPDF; preserve vector text for 100% FTS5 indexing."""
-    import pymupdf as fitz
-
+    """Stream through massive PDFs; preserve FULL vector text for 100% FTS5 indexing."""
+    pdf_path = Path(pdf_path)
     if crops_dir is None:
         crops_dir = pdf_path.parent / "_vision_crops" / pdf_path.stem
 
-    doc = fitz.open(str(pdf_path))
-    toc = doc.get_toc()[:120]
+    fitz = _load_fitz()
     pages_info: list[PageTriageInfo] = []
     scanned_crops: list[dict[str, Any]] = []
     extracted_tables: list[dict[str, Any]] = []
 
     plumber_doc = None
-    if extract_ruled_tables and len(doc) <= 80:
-        import pdfplumber
+    if extract_ruled_tables:
+        try:
+            import pdfplumber
 
-        plumber_doc = pdfplumber.open(str(pdf_path))
+            plumber_doc = pdfplumber.open(str(pdf_path))
+        except ImportError:
+            plumber_doc = None
 
-    try:
-        for idx in range(len(doc)):
-            pnum = idx + 1
-            page = doc[idx]
-            text = (page.get_text("text") or "").strip()
-            char_count = len(text)
+    if fitz is not None:
+        doc = fitz.open(str(pdf_path))
+        toc = doc.get_toc()
+        try:
+            for idx in range(len(doc)):
+                pnum = idx + 1
+                page = doc[idx]
+                text = (page.get_text("text") or "").strip()
+                char_count = len(text)
+                t_count = 0
 
-            t_count = 0
-            if char_count >= min_chars_for_text:
-                mode = "VECTOR_TEXT"
-                crop_path_str = ""
-                if plumber_doc is not None and idx < len(plumber_doc.pages):
-                    tables = plumber_doc.pages[idx].extract_tables() or []
-                    t_count = len(tables)
-                    for t_i, tbl in enumerate(tables):
-                        cleaned = [[(c or "").strip() for c in row] for row in tbl if row and any(c for c in row)]
-                        if cleaned:
-                            extracted_tables.append(
-                                {
-                                    "page": pnum,
-                                    "table_index": t_i + 1,
-                                    "has_multiline_cells": any(
-                                        len(_split_raw_lines(c)) > 1 for row in cleaned for c in row
-                                    ),
-                                    "rows": cleaned[:120],
-                                }
-                            )
-            else:
-                mode = "SCANNED_NEEDS_VISION"
-                crop_path_str = ""
-                if len(scanned_crops) < max_scanned_crops:
-                    crops_dir.mkdir(parents=True, exist_ok=True)
-                    rect = page.rect
-                    max_dim = max(rect.width, rect.height)
-                    eff_dpi = min(dpi, max(120, int(3200 * 72 / max(1.0, max_dim))))
-                    crop_file = crops_dir / f"page_{pnum:04d}_{eff_dpi}dpi.png"
-                    pix = page.get_pixmap(dpi=eff_dpi, alpha=False)
-                    pix.save(str(crop_file))
-                    crop_path_str = str(crop_file)
-                    scanned_crops.append(
-                        {
-                            "page": pnum,
-                            "image_path": crop_path_str,
-                            "width_px": pix.width,
-                            "height_px": pix.height,
-                            "dpi": eff_dpi,
-                        }
+                if char_count >= min_chars_for_text:
+                    mode = "VECTOR_TEXT"
+                    crop_path_str = ""
+                    if plumber_doc is not None and idx < len(plumber_doc.pages):
+                        tables = plumber_doc.pages[idx].extract_tables() or []
+                        t_count = len(tables)
+                        for t_i, tbl in enumerate(tables):
+                            cleaned = [[(c or "").strip() for c in row] for row in tbl if row and any(c for c in row)]
+                            if cleaned:
+                                extracted_tables.append(
+                                    {
+                                        "page": pnum,
+                                        "table_index": t_i + 1,
+                                        "has_multiline_cells": any(
+                                            len(_split_raw_lines(c)) > 1 for row in cleaned for c in row
+                                        ),
+                                        "rows": cleaned,
+                                    }
+                                )
+                else:
+                    mode = "SCANNED_NEEDS_VISION"
+                    crop_path_str = ""
+                    if len(scanned_crops) < max_scanned_crops:
+                        crops_dir.mkdir(parents=True, exist_ok=True)
+                        rect = page.rect
+                        max_dim = max(rect.width, rect.height)
+                        eff_dpi = min(dpi, max(120, int(3200 * 72 / max(1.0, max_dim))))
+                        crop_file = crops_dir / f"page_{pnum:04d}_{eff_dpi}dpi.png"
+                        pix = page.get_pixmap(dpi=eff_dpi, alpha=False)
+                        pix.save(str(crop_file))
+                        crop_path_str = str(crop_file)
+                        scanned_crops.append(
+                            {
+                                "page": pnum,
+                                "image_path": crop_path_str,
+                                "width_px": pix.width,
+                                "height_px": pix.height,
+                                "dpi": eff_dpi,
+                            }
+                        )
+
+                pages_info.append(
+                    PageTriageInfo(
+                        page_number=pnum,
+                        char_count=char_count,
+                        mode=mode,
+                        crop_image_path=crop_path_str,
+                        extracted_text=text[:max_chars_per_page] if max_chars_per_page else text,
+                        tables_count=t_count,
                     )
-
-            pages_info.append(
-                PageTriageInfo(
-                    page_number=pnum,
-                    char_count=char_count,
-                    mode=mode,
-                    crop_image_path=crop_path_str,
-                    extracted_text=text[:max_chars_per_page],
-                    tables_count=t_count,
                 )
-            )
-    finally:
-        if plumber_doc is not None:
-            plumber_doc.close()
-        doc.close()
+        finally:
+            if plumber_doc is not None:
+                plumber_doc.close()
+            doc.close()
+    else:
+        try:
+            _, toc, all_texts = _iter_pdf_pages_fallback(pdf_path)
+            for idx, text in enumerate(all_texts):
+                pnum = idx + 1
+                char_count = len(text)
+                t_count = 0
+                if char_count >= min_chars_for_text:
+                    mode = "VECTOR_TEXT"
+                    crop_path_str = ""
+                    if plumber_doc is not None and idx < len(plumber_doc.pages):
+                        tables = plumber_doc.pages[idx].extract_tables() or []
+                        t_count = len(tables)
+                        for t_i, tbl in enumerate(tables):
+                            cleaned = [[(c or "").strip() for c in row] for row in tbl if row and any(c for c in row)]
+                            if cleaned:
+                                extracted_tables.append(
+                                    {
+                                        "page": pnum,
+                                        "table_index": t_i + 1,
+                                        "has_multiline_cells": any(
+                                            len(_split_raw_lines(c)) > 1 for row in cleaned for c in row
+                                        ),
+                                        "rows": cleaned,
+                                    }
+                                )
+                else:
+                    mode = "SCANNED_NEEDS_VISION"
+                    crop_path_str = ""
+                    if len(scanned_crops) < max_scanned_crops:
+                        crops_dir.mkdir(parents=True, exist_ok=True)
+                        crop_file = crops_dir / f"page_{pnum:04d}_{dpi}dpi.png"
+                        if _render_crop_pdftoppm(pdf_path, pnum, dpi, crop_file):
+                            crop_path_str = str(crop_file)
+                            scanned_crops.append(
+                                {"page": pnum, "image_path": crop_path_str, "dpi": dpi}
+                            )
+                pages_info.append(
+                    PageTriageInfo(
+                        page_number=pnum,
+                        char_count=char_count,
+                        mode=mode,
+                        crop_image_path=crop_path_str,
+                        extracted_text=text[:max_chars_per_page] if max_chars_per_page else text,
+                        tables_count=t_count,
+                    )
+                )
+        finally:
+            if plumber_doc is not None:
+                plumber_doc.close()
 
     return PDFTriageResult(
         file_name=pdf_path.name,
@@ -432,26 +584,22 @@ def verify_vision_quote_math(
     printed_grand_total: Any = None,
     tolerance: str = "0.05",
     *,
+    currency: str | None = None,
+    currency_decimals: int | str | None = None,
     stated_subtotal: Any = None,
     stated_vat: Any = None,
     stated_grand_total: Any = None,
     stated_total: Any = None,
 ) -> dict[str, Any]:
-    """Deterministic fail-closed Decimal math verification for Vision-transcribed quotes.
-
-    Closes all false-OK holes:
-    - Empty `items` returns `status="unverifiable"` (or `"verification_failed"` if stated totals conflict/unparseable).
-    - Any line missing/unparseable `quantity`, `unit_rate`/`rate`, or `amount`/`total` is recorded in
-      `unverifiable_lines` and NEVER returns `"ok"`.
-    - Any provided subtotal / VAT / grand total that is unparseable or mismatches computed totals
-      (across every combination of subtotal, VAT, and grand total) returns `"verification_failed"`.
-    """
+    """Deterministic fail-closed Decimal math verification for Vision-transcribed quotes."""
     try:
         tol = Decimal(str(tolerance))
     except InvalidOperation as exc:
         raise ValueError(f"Invalid tolerance value: {tolerance!r}") from exc
     if tol < Decimal("0"):
         raise ValueError(f"Tolerance must be non-negative: {tolerance!r}")
+
+    dp = resolve_currency_decimals(currency, currency_decimals)
 
     eff_sub_raw = printed_subtotal if printed_subtotal is not None else stated_subtotal
     eff_vat_raw = printed_vat if printed_vat is not None else stated_vat
@@ -462,7 +610,7 @@ def verify_vision_quote_math(
     )
 
     items_list = list(items) if items else []
-    computed_sum = Decimal("0.00")
+    computed_sum = quantize_dec(Decimal("0"), dp)
     line_errors: list[dict[str, Any]] = []
     unverifiable_lines: list[dict[str, Any]] = []
     verified_lines_count = 0
@@ -515,13 +663,13 @@ def verify_vision_quote_math(
                 }
             )
             if amt is not None:
-                computed_sum += amt.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                computed_sum += quantize_dec(amt, dp)
             elif qty is not None and rate is not None:
-                computed_sum += (qty * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                computed_sum += quantize_dec(qty * rate, dp)
             continue
 
-        expected = (qty * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        actual = amt.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        expected = quantize_dec(qty * rate, dp)
+        actual = quantize_dec(amt, dp)
         if abs(expected - actual) > tol:
             line_errors.append(
                 {
@@ -557,22 +705,22 @@ def verify_vision_quote_math(
             summary_errors.append(f"Provided printed grand total ({eff_grand_raw!r}) is unparseable.")
 
     if sub_dec is not None:
-        sub_q = sub_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        sub_q = quantize_dec(sub_dec, dp)
         if abs(computed_sum - sub_q) > tol:
             summary_errors.append(
                 f"Sum of transcribed lines ({computed_sum}) != printed subtotal ({sub_dec})."
             )
 
     if grand_dec is not None:
-        grand_q = grand_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        grand_q = quantize_dec(grand_dec, dp)
         if sub_dec is not None and vat_dec is not None:
-            expected_grand = (sub_dec + vat_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            expected_grand = quantize_dec(sub_dec + vat_dec, dp)
             if abs(expected_grand - grand_q) > tol:
                 summary_errors.append(
                     f"Printed subtotal ({sub_dec}) + VAT ({vat_dec}) != printed grand total ({grand_dec})."
                 )
         elif sub_dec is not None and vat_dec is None:
-            sub_q = sub_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            sub_q = quantize_dec(sub_dec, dp)
             if abs(sub_q - grand_q) > tol:
                 summary_errors.append(
                     f"Printed subtotal ({sub_dec}) != printed grand total ({grand_dec}) with no VAT provided."
@@ -582,7 +730,7 @@ def verify_vision_quote_math(
                     f"Sum of transcribed lines ({computed_sum}) != printed grand total ({grand_dec})."
                 )
         elif sub_dec is None and vat_dec is not None:
-            expected_grand = (computed_sum + vat_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            expected_grand = quantize_dec(computed_sum + vat_dec, dp)
             if abs(expected_grand - grand_q) > tol:
                 summary_errors.append(
                     f"Sum of transcribed lines ({computed_sum}) + VAT ({vat_dec}) != printed grand total ({grand_dec})."
@@ -603,6 +751,7 @@ def verify_vision_quote_math(
     return {
         "status": status,
         "verified": status == "ok",
+        "currency_decimals": dp,
         "items_count": len(items_list),
         "verified_lines_count": verified_lines_count,
         "computed_lines_sum": str(computed_sum),
@@ -612,35 +761,49 @@ def verify_vision_quote_math(
     }
 
 
+def _detect_table_spacer_cols(tbl: list[list[Any]], expected_cols: int) -> set[int]:
+    """Identify column indices that are completely empty/None across ALL rows of `tbl`.
+
+    Prevents per-row spacer stripping from dropping a legitimate blank `code` cell on sub-items
+    and left-shifting `description`, `unit`, and `quantity` into the wrong columns!
+    """
+    if not tbl or expected_cols <= 0:
+        return set()
+    max_len = max(len(r) for r in tbl)
+    if max_len <= expected_cols:
+        return set()
+    drops_needed = max_len - expected_cols
+    empty_all_rows: list[int] = []
+    for c_idx in range(max_len):
+        if all((c_idx >= len(r) or r[c_idx] is None or not str(r[c_idx]).strip()) for r in tbl):
+            empty_all_rows.append(c_idx)
+    # Prefer trailing/interior table-wide spacer columns so leading columns stay stable
+    chosen = sorted(reversed(empty_all_rows))[:drops_needed]
+    return set(chosen)
+
+
+def _matches_pdf_subtotal_banner(cells_text_low: str, subtotal_phrases: list[str], has_amount: bool) -> bool:
+    for sp in subtotal_phrases:
+        if not sp:
+            continue
+        if cells_text_low.startswith(sp) or cells_text_low.endswith(sp):
+            return True
+        if has_amount and len(cells_text_low) <= 100 and re.search(rf"(?:^|[\s\-:/(]){re.escape(sp)}(?:$|[\s\-:/)])", cells_text_low):
+            return True
+    return False
+
+
 def parse_pdf_boq_with_schema(
     pdf_path: Path,
     pdf_schema: dict[str, Any],
     *,
     return_report: bool = False,
 ) -> PDFBOQParseResult | dict[str, Any]:
-    """Pass 2: Zero-Hardcode Schema-Bound PDF Schedule of Quantities / BOQ Table Extractor.
-
-    Extracts structured `ParsedBOQRow` items from vector PDF tables using the Agent-synthesized
-    `pdf_boq_schemas[file_name]` contract (page-scoped zones, column indices, spacer compaction,
-    and heading-driven discipline rules), enabling full graph connectivity and Addendum diffing
-    even when a client issues BOQs exclusively as PDFs.
-
-    Safety invariants:
-    - Inspects raw cell newlines BEFORE collapsing whitespace so multi-line numeric cells
-      (e.g. `"360\\n360"`) are NEVER concatenated into inflated numbers (`360360`).
-    - Cleanly splits 1-to-1 aligned multi-line sub-rows inheriting the parent `item_code`, and
-      fails closed (`quantity=None`, `MULTILINE_CELL_UNVERIFIED` / `UNVERIFIED_PDF_QTY`) when
-      multi-line cells are ambiguous or unaligned.
-    - Propagates active parent `item_code` to blank-code sub-rows under the same heading.
-    - Never misclassifies unreadable/corrupt PDF quantity tokens as `RATE_ONLY`; classifies them
-      as `MEASURED_ITEM` with `quantity=None` and `UNREADABLE_PDF_QTY` / `UNVERIFIED_PDF_QTY`.
-    - Merges continuation specification rows (description text with blank code/qty/unit) into
-      the preceding item instead of dropping them.
-    - Returns a backwards-compatible `PDFBOQParseResult(list[ParsedBOQRow])` exposing top-level
-      gate attributes (`pricing_ready`, `unverified_qty_rows_count`, `unverified_qty_rows`, and
-      `.to_dict()`), or the dict directly when `return_report=True`.
-    """
-    import pdfplumber
+    """Pass 2: Zero-Hardcode Schema-Bound PDF Schedule of Quantities / BOQ Table Extractor."""
+    try:
+        import pdfplumber as _pdfplumber  # type: ignore[import-not-found]
+    except ImportError:
+        _pdfplumber = None
 
     pdf_path = Path(pdf_path)
     sections = pdf_schema.get("sections") or []
@@ -657,6 +820,12 @@ def parse_pdf_boq_with_schema(
     expected_cols = int(pdf_schema.get("expected_cols") or 0)
     compact_spacers = bool(pdf_schema.get("compact_null_spacers", True))
     merge_continuations = bool(pdf_schema.get("merge_continuation_rows", True))
+    amt_dp = resolve_currency_decimals(
+        pdf_schema.get("currency") or sem.get("currency"),
+        pdf_schema.get("currency_decimals") if "currency_decimals" in pdf_schema else sem.get("currency_decimals"),
+    )
+    ext_tol = max(Decimal("0.05"), (Decimal(10) ** (-amt_dp)) * Decimal("5")) if amt_dp > 0 else Decimal("1")
+
     skip_col0 = {
         str(x).strip().lower()
         for x in (pdf_schema.get("skip_col0_tokens") or sem.get("skip_col0_tokens") or [])
@@ -745,8 +914,8 @@ def parse_pdf_boq_with_schema(
         rate_low = rate_raw.strip().lower()
 
         is_explicit_ro = (not force_multiline_qty_unverified) and (
-            (qty_low in ro_tokens)
-            or (rate_low in ro_tokens and (not qty_raw.strip() or qty_low in null_tokens or qty_low in ro_tokens))
+            (bool(qty_low) and qty_low in ro_tokens)
+            or (bool(rate_low) and rate_low in ro_tokens and (not qty_raw.strip() or qty_low in null_tokens or qty_low in ro_tokens))
         )
         is_null_qty = (not force_multiline_qty_unverified) and (
             (not qty_raw.strip()) or (qty_low in null_tokens)
@@ -795,6 +964,13 @@ def parse_pdf_boq_with_schema(
                 if tag not in row_anomalies:
                     row_anomalies.append(tag)
 
+        # Priced PDF BOQ Extension Math Audit (Qty * Rate == Amount)
+        if qty_dec is not None and qty_dec != Decimal("0") and rate_dec is not None and rate_dec != Decimal("0") and amt_dec is not None:
+            exp_amt = quantize_dec(qty_dec * rate_dec, amt_dp)
+            act_amt = quantize_dec(amt_dec, amt_dp)
+            if abs(exp_amt - act_amt) > ext_tol:
+                row_anomalies.append(f"MATH_MISMATCH:{exp_amt}!={act_amt}")
+
         desc_low = desc_v.lower()
         if any(p in desc_low for p in prov_phrases):
             kind = "PROVISIONAL_SUM"
@@ -823,11 +999,16 @@ def parse_pdf_boq_with_schema(
             if sub_index is not None
             else f"PDFBOQ:{pdf_path.stem}:P{pno}:R{r_counter}"
         )
+        unique_row_num = (
+            pno * 100000 + r_counter * 100 + (sub_index or 0)
+            if sub_index is not None
+            else pno * 1000 + r_counter
+        )
 
         row_obj = ParsedBOQRow(
             master_boq_id=boq_id,
             sheet_name=zone,
-            row_number=pno * 1000 + r_counter,
+            row_number=unique_row_num,
             row_kind=kind,
             item_code=item_code,
             raw_description=desc_v,
@@ -867,10 +1048,10 @@ def parse_pdf_boq_with_schema(
 
         return row_obj
 
-    with pdfplumber.open(str(pdf_path)) as pdf:
-        total_p = len(pdf.pages)
+    def _run_sections_over_pages(total_p: int, get_page_tables: Any) -> None:
+        nonlocal multiline_split_rows_count
         for sec in sections:
-            zone = str(sec.get("zone_name") or pdf_path.stem).strip()
+            zone = str(sec.get("zone_name") or sec.get("zone") or pdf_path.stem).strip()
             p_start = max(1, int(sec.get("start_page", 1)))
             p_end = min(total_p, int(sec.get("end_page", total_p)))
             cur_disc = str(sec.get("default_discipline") or "General").strip()
@@ -881,21 +1062,15 @@ def parse_pdf_boq_with_schema(
             last_item_row: ParsedBOQRow | None = None
 
             for pno in range(p_start, p_end + 1):
-                tables = pdf.pages[pno - 1].extract_tables() or []
+                tables = get_page_tables(pno - 1) or []
                 r_counter = 0
                 for tbl in tables:
+                    spacer_cols = _detect_table_spacer_cols(tbl, expected_cols) if (compact_spacers and expected_cols > 0) else set()
                     for raw_r in tbl:
                         r_counter += 1
                         r = list(raw_r)
-                        if compact_spacers and expected_cols > 0 and len(r) > expected_cols:
-                            compacted: list[Any] = []
-                            drops_needed = len(r) - expected_cols
-                            for cell in r:
-                                if cell is None and drops_needed > 0:
-                                    drops_needed -= 1
-                                    continue
-                                compacted.append(cell)
-                            r = compacted
+                        if spacer_cols and len(r) > expected_cols:
+                            r = [cell for c_idx, cell in enumerate(r) if c_idx not in spacer_cols]
 
                         def _raw(idx: int | None) -> Any:
                             if idx is None or idx < 0 or idx >= len(r):
@@ -931,20 +1106,18 @@ def parse_pdf_boq_with_schema(
                         unit_v = " ".join(unit_lines)
                         ref_v = " ".join(ref_lines)
 
-                        # Optional subtotal row filter (only when configured in schema):
-                        # Match as substring across ANY populated cell (handles RTL / merged banners in col 0/1)
-                        if subtotal_phrases and not qty_lines:
+                        # Safe subtotal banner filter: never delete RATE_ONLY items or parent clauses mentioning "total"!
+                        if subtotal_phrases and not qty_lines and not rate_lines and not unit_lines and not c0:
                             all_cells_low = " ".join(_clean_cell(r[i]).lower() for i in non_empty_indices)
-                            if any(sp in all_cells_low for sp in subtotal_phrases):
+                            if _matches_pdf_subtotal_banner(all_cells_low, subtotal_phrases, has_amount=bool(amt_lines)):
                                 last_item_row = None
                                 continue
 
-                        # Single-populated-cell row: distinguish subtotal banner vs continuation spec line vs section heading
                         if len(non_empty_indices) == 1:
                             only_idx = non_empty_indices[0]
                             only_txt = _clean_cell(r[only_idx])
                             h_low = only_txt.lower()
-                            if subtotal_phrases and any(sp in h_low for sp in subtotal_phrases):
+                            if subtotal_phrases and _matches_pdf_subtotal_banner(h_low, subtotal_phrases, has_amount=False):
                                 last_item_row = None
                                 continue
                             matches_disc_rule = any(
@@ -952,11 +1125,16 @@ def parse_pdf_boq_with_schema(
                                 for dr in disc_rules
                                 if str(dr.get("heading_contains") or "").strip()
                             )
+                            # Unicameral section-heading structural cues (e.g. "أولاً:", "ثانياً -", "1.0 - ...")
+                            looks_like_section_title = bool(
+                                re.match(r"^(?:[IVXLCDM]+|\d+(?:\.\d+)?|[أ-ي]{2,8})\s*[:\-–—]", only_txt)
+                            )
                             is_continuation_candidate = (
                                 merge_continuations
                                 and only_idx == desc_i
                                 and not matches_disc_rule
                                 and not _is_caps_banner(only_txt)
+                                and not looks_like_section_title
                                 and (
                                     (last_item_row is not None and last_item_row.sheet_name == zone)
                                     or bool(active_parent_desc)
@@ -1003,7 +1181,6 @@ def parse_pdf_boq_with_schema(
                         if not desc_v:
                             continue
 
-                        # Multi-cell continuation specification row (e.g. ref_col + desc_col, blank code/qty/unit/rate/amt)
                         if (
                             not c0
                             and not unit_lines
@@ -1017,7 +1194,6 @@ def parse_pdf_boq_with_schema(
                                 active_parent_desc = f"{active_parent_desc} {desc_v}".strip()
                             continue
 
-                        # Parent clause row (explicit code + description, blank unit/qty/rate/amt): preserve as parent context
                         if (
                             c0
                             and not unit_lines
@@ -1030,7 +1206,6 @@ def parse_pdf_boq_with_schema(
                             last_item_row = None
                             continue
 
-                        # Inspect multi-line numeric cells BEFORE collapsing whitespace!
                         has_multiline_num = (
                             len(qty_lines) > 1 or len(rate_lines) > 1 or len(amt_lines) > 1
                         )
@@ -1139,7 +1314,6 @@ def parse_pdf_boq_with_schema(
                                         multiline_split_rows_count += 1
                                 continue
 
-                            # Ambiguous / unaligned multi-line numeric cell -> FAIL CLOSED!
                             if c0:
                                 eff_code = c0
                                 inherited_code = ""
@@ -1186,7 +1360,6 @@ def parse_pdf_boq_with_schema(
                                 last_item_row = emitted
                             continue
 
-                        # Normal single-line numeric row
                         if c0:
                             eff_code = c0
                             inherited_code = ""
@@ -1215,6 +1388,34 @@ def parse_pdf_boq_with_schema(
                         )
                         if emitted is not None:
                             last_item_row = emitted
+
+    if _pdfplumber is not None:
+        with _pdfplumber.open(str(pdf_path)) as pdf:
+            _run_sections_over_pages(len(pdf.pages), lambda idx: pdf.pages[idx].extract_tables())
+    else:
+        try:
+            fitz_mod = _load_fitz()
+        except RuntimeError:
+            fitz_mod = None
+        if fitz_mod is None:
+            raise RuntimeError(
+                "[DEPENDENCY_MISSING] PDF BOQ table extraction requires `pdfplumber` or `pymupdf`."
+            )
+        doc = fitz_mod.open(str(pdf_path))
+        try:
+            import contextlib
+            import io
+
+            def _fitz_tables(idx: int) -> list[list[list[Any]]]:
+                ft = getattr(doc[idx], "find_tables", None)
+                if ft is None:
+                    return []
+                with contextlib.redirect_stdout(io.StringIO()):
+                    found = ft()
+                return [t.extract() for t in getattr(found, "tables", [])]
+            _run_sections_over_pages(len(doc), _fitz_tables)
+        finally:
+            doc.close()
 
     result = PDFBOQParseResult(
         rows_out,

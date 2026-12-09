@@ -55,6 +55,7 @@
       "id": "R08",
       "prompt": "Recalculate formulas and audit this spreadsheet .xlsx workbook for #REF! errors and financial color coding.",
       "expected_top_skills": [
+        "qs-xlsx",
         "xlsx"
       ]
     },
@@ -62,6 +63,7 @@
       "id": "R09",
       "prompt": "Triage this 400-page tender PDF, export 300-DPI crops for scanned pages, and run Post-Vision Decimal math verification on the supplier quote table.",
       "expected_top_skills": [
+        "qs-pdf",
         "pdf",
         "bid-leveler"
       ]
@@ -70,6 +72,7 @@
       "id": "R10",
       "prompt": "Generate a Word .docx contract qualification letter with OOXML tracked-change redlines on the Particular Conditions.",
       "expected_top_skills": [
+        "qs-docx",
         "docx"
       ]
     },
@@ -77,6 +80,7 @@
       "id": "R11",
       "prompt": "Create a widescreen executive PowerPoint .pptx presentation for our Tender Adjudication and Bid Review committee meeting.",
       "expected_top_skills": [
+        "qs-pptx",
         "pptx"
       ]
     },
@@ -130,6 +134,38 @@
       "prompt": "As the Real-Estate Developer and Employer, model our total project CapEx budget and monthly funding drawdown S-curve including advance recovery and retention.",
       "expected_top_skills": [
         "capex-feasibility-cashflow",
+        "client-router"
+      ]
+    },
+    {
+      "id": "R19",
+      "prompt": "Prepare a preliminary RICS NRM1 Elemental Cost Plan and cost per square meter GIFA benchmark for a 12,000 m2 office building at RIBA Stage 2.",
+      "expected_top_skills": [
+        "cost-plan-nrm",
+        "consultant-router"
+      ]
+    },
+    {
+      "id": "R20",
+      "prompt": "Before publishing our draft unpriced BOQ to tenderers, audit and strip hidden legacy IPC tabs, confidential Pre-Tender Estimate rates, and duplicate item codes.",
+      "expected_top_skills": [
+        "pte-and-boq-auditor",
+        "consultant-router"
+      ]
+    },
+    {
+      "id": "R21",
+      "prompt": "Audit this Main Contractor RFQ attendance matrix to see whether scaffolding, craneage, temporary power, and testing are shifted onto us as the subcontractor.",
+      "expected_top_skills": [
+        "scope-and-attendance-auditor",
+        "subcontractor-router"
+      ]
+    },
+    {
+      "id": "R22",
+      "prompt": "Run the Employer Board Award Governance Gate over the PQS tender award recommendation to check budget headroom, minimum compliant bidders, and performance bond adequacy before issuing the LOA.",
+      "expected_top_skills": [
+        "award-governance-gate",
         "client-router"
       ]
     }

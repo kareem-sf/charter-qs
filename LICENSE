@@ -1,10 +1,20 @@
 Required Notice: Copyright (c) 2026 Kareem Safwat (https://kareemsafwat.com)
 
-Commercial use (any use by or for a company, firm, or other for-profit organization)
-requires a separate paid commercial license from Kareem Safwat. Contact: https://kareemsafwat.com
+Commercial use (any use by or for a company, firm, consultancy, contractor, or other
+for-profit organization of two or more people, or any employee using this software for
+their employer's work) requires a separate paid commercial license from Kareem Safwat.
+Contact: https://kareemsafwat.com
 
-Version 0.0.1 of this software was published under the MIT License; these terms apply to
-later versions.
+## Additional Grant — Solo Freelancer Exception
+
+Notwithstanding the commercial-use restrictions of the PolyForm Noncommercial License
+1.0.0 below, the licensor grants a royalty-free license to **Solo Freelancers**
+(individual independent engineers working strictly on their own account as a single
+natural person with zero employees or staff, not incorporated as a multi-person firm,
+and not acting as an employee of a company) to use this software directly in their own
+independent client engagements, PROVIDED THAT they do not redistribute, white-label,
+package, or host this software (or any derivative work) as a competing commercial
+software product, API, or SaaS offering.
 
 # PolyForm Noncommercial License 1.0.0
 

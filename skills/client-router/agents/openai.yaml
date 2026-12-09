@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Client & Developer Router
+  short_description: Employer & Developer CapEx and award governance router
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $client-router to guide our Employer CapEx budget drawdown modeling
+    and Board contract award governance review.
+policy:
+  allow_implicit_invocation: true

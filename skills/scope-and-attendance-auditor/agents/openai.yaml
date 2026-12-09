@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS RFQ Attendance Auditor
+  short_description: Subcontractor RFQ attendance matrix & rate-only trap auditor
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $scope-and-attendance-auditor to probe and audit our received
+    Main Contractor RFQ for subcontractor attendance costs and rate-only traps.
+policy:
+  allow_implicit_invocation: true

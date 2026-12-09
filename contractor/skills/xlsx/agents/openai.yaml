@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Excel Formula Engine
+  short_description: Construction & QS Excel formula recalculator and BOQ auditor
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: 'Use $xlsx to probe, recalculate, and audit our construction
+    .xlsx workbook for #REF! formula errors and BOQ extension mismatches.'
+policy:
+  allow_implicit_invocation: true

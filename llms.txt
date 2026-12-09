@@ -1,40 +1,41 @@
 # CharterQS v0.0.1 (Chartered-Grade Quantity Surveying & Construction Tendering Ecosystem)
 
-> Open-source Engineer-in-the-Loop (EITL) AI skill & plugin ecosystem (`24` self-contained skills) covering all 4 construction roles: Main Contractor (`contractor/`), Consultant / PQS (`consultant/`), Subcontractor (`subcontractor/`), and Client / Employer (`client/`). Zero LLM assumptions, deterministic `Decimal` Python math, scalable from 1 BOQ sheet to 200 GB mega-projects.
+> Source-available Engineer-in-the-Loop (EITL) AI skill & plugin ecosystem (`24` self-contained skills in `skills/`) covering all 4 construction roles: Main Contractor (`14`), Consultant / PQS (`4`), Trade Subcontractor (`3`), and Client / Employer (`3`). Runs 100% inside the AI harness (zero external GUI), engineered for volatile MENA & global markets (live quotes + first-principles M+L+P+S, zero static price books), deterministic `Decimal` Python math, universal multi-harness plugin manifests, scalable from 1 concept PDF + site photos to 200 GB mega-projects.
 
-> **CharterQS v0.0.1 Zero-Hardcode Architecture:** Zero hardcoded column names, units, sheet names, or language regexes in Python. Every workflow runs **Pass 1 (`probe_tender_structure.py`)** -> **Agent LLM Schema Synthesis (`TenderIngestionContract` JSON)** -> **Pass 2 (`Decimal` + `CPM DCMA-14` + `CAD/IFC QTO` + `SQLite FTS5` + `LibreOffice`)**.
+> **CharterQS v0.0.1 Zero-Hardcode Two-Pass Architecture:** Zero hardcoded column names, units, sheet names, currency lists, or language regexes in Python. Every workflow runs **Pass 1 (`probe_tender_structure.py` / `--probe-only`)** -> **Agent LLM Schema Synthesis (`TenderIngestionContract` / `WorkbookSchemaContract` JSON)** -> **Pass 2 (`Decimal` + `CPM DCMA-14` + `CAD/IFC QTO` + `SQLite FTS5` + `LibreOffice/OOXML`)**.
 
-## Quick AI Bootstrap (When User Pastes Repo URL in ChatGPT / Claude / Gemini)
-- Read [AGENTS.md](AGENTS.md) first, enforce 1-question-at-a-time EITL in the user's language (Arabic or English), never assume missing facts, and execute deterministic Python scripts in your built-in sandbox.
+## Quick AI Bootstrap (Local CLI, IDE Plugins, or Web Chat Sandboxes)
+- Read [AGENTS.md](AGENTS.md) first, enforce 1-question-at-a-time EITL in the user's native language, never assume missing facts, and execute deterministic Python scripts.
+- In air-gapped Web Code Interpreters (ChatGPT / Claude.ai / Gemini Web), use the single-file micro-kernel [web/charterqs_web_kernel.py](web/charterqs_web_kernel.py) (stdlib `probe` & `parse-boq`, plus atomic `openpyxl` `writeback`) or `charterqs.pyz`.
 
-## 1. Main Contractor Skills (`contractor/skills/` - 14 Skills)
-- [contractor-router](contractor/skills/contractor-router/SKILL.md): Plain-language Arabic/English Main Contractor router & EITL guardian.
-- [tender-graph](contractor/skills/tender-graph/SKILL.md): Multi-format ingestion (Excel, PDF, DXF, IFC, Primavera XER, MS Project XML, DOCX) -> SQLite FTS5 + Minimalist Monochrome `tender-map.html`.
-- [tender-brief](contractor/skills/tender-brief/SKILL.md): Completeness gate, schedule DCMA-14 risk summary, citation-locked fact sheet & EITL Go/No-Go scorecard.
-- [tender-rfi-hunter](contractor/skills/tender-rfi-hunter/SKILL.md): Cross-discipline conflict hunter & separated Consultant vs Internal RFI logs.
-- [qto-takeoff-verifier](contractor/skills/qto-takeoff-verifier/SKILL.md): CAD `.dxf` + BIM `.ifc` (`IfcElementQuantity`) takeoff vs. Client BOQ variance reconciler (`REMEASURED` vs `LUMP_SUM`).
-- [boq-packager](contractor/skills/boq-packager/SKILL.md): Hierarchical BOQ parser (`Ditto`/Preambles), Make-vs-Buy planner & sanitized zero-leak RFQ generator.
-- [bid-leveler](contractor/skills/bid-leveler/SKILL.md): Returned `RFQ_*.xlsx` quote extractor, stealth tampering detector, Plug-Rates & live-formula Bid Comparison Matrix.
-- [dry-cost-builder](contractor/skills/dry-cost-builder/SKILL.md): Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Pareto 80/20 & `Master_Dry_Cost_Workbook.xlsx`.
-- [commercial-closer](contractor/skills/commercial-closer/SKILL.md): Site Preliminaries, Logistic S-Curve Financing Cost, differential markup spreader & non-destructive Client `.xlsx` BOQ rate write-back.
-- [xlsx](contractor/skills/xlsx/SKILL.md): Landscape unclipped QS spreadsheet authoring & headless LibreOffice formula verification.
-- [pdf](contractor/skills/pdf/SKILL.md): Schema-bound PDF BOQ table extraction, 300-DPI Vision prep & OCR Decimal math verification.
-- [docx](contractor/skills/docx/SKILL.md): Tender Briefs, Cover Letters & OOXML Tracked-Change Contract Redlines.
-- [pptx](contractor/skills/pptx/SKILL.md): Executive Tender Adjudication slide deck builder.
-- [company-branding](contractor/skills/company-branding/SKILL.md): Corporate visual identity across tender deliverables.
+## 1. Main Contractor & Shared Document Engines (`skills/` - 14 Skills)
+- [contractor-router](skills/contractor-router/SKILL.md): Multilingual Main Contractor router & EITL guardian.
+- [tender-graph](skills/tender-graph/SKILL.md): Multi-format ingestion (Excel, PDF, DXF, DWG auto-converted, IFC, Primavera XER, MS Project XML, DOCX) -> SQLite FTS5 + offline 6-tab `tender-map.html`.
+- [tender-brief](skills/tender-brief/SKILL.md): Completeness gate, schedule DCMA-14 risk summary, citation-locked fact sheet & EITL Go/No-Go scorecard.
+- [tender-rfi-hunter](skills/tender-rfi-hunter/SKILL.md): Cross-discipline conflict hunter & separated zero-leak Consultant vs. Internal RFI logs.
+- [qto-takeoff-verifier](skills/qto-takeoff-verifier/SKILL.md): CAD `.dxf`/`.dwg` (`$INSUNITS`-safe + multi-backend DWG converter), BIM `.ifc` (`IfcElementQuantity`) & calibrated Vector `.pdf` (OCG layers / stroke colors) takeoff vs. Client BOQ variance reconciler (`REMEASURED` vs `LUMP_SUM`).
+- [boq-packager](skills/boq-packager/SKILL.md): Hierarchical BOQ parser (`Ditto`/Preambles), Make-vs-Buy planner, 100% conservation gate & sanitized zero-leak RFQ generator.
+- [bid-leveler](skills/bid-leveler/SKILL.md): Returned CharterQS or external vendor `RFQ` extractor, stealth tampering detector, FX/tax normalizer, Plug-Rates & live-formula Bid Comparison Matrix.
+- [dry-cost-builder](skills/dry-cost-builder/SKILL.md): Graph Dry-Cost seed exporter, first-principles `M+L+P+S` rate cards, Pareto 80/20 & `Master_Dry_Cost_Workbook.xlsx`.
+- [commercial-closer](skills/commercial-closer/SKILL.md): Site Preliminaries, Logistic S-Curve Financing Cost, differential markup spreader & Zero-Mutation Client `.xlsx` BOQ rate write-back.
+- [qs-xlsx](skills/qs-xlsx/SKILL.md): Construction QS spreadsheet formula verifier (`LibreOffice` + OOXML static engine) & schema-bound BOQ auditor.
+- [qs-pdf](skills/qs-pdf/SKILL.md): 700+ page streaming PDF triage, schema-bound PDF BOQ table extraction, 300-DPI Vision prep & OCR `Decimal` math verification.
+- [qs-docx](skills/qs-docx/SKILL.md): Tender Briefs, Cover Letters & genuine OOXML Tracked-Change Contract Redlines (`<w:bidi/>` RTL-aware).
+- [qs-pptx](skills/qs-pptx/SKILL.md): Executive 16:9 Tender Adjudication slide deck builder with metrics, tables & overflow pagination.
+- [company-branding](skills/company-branding/SKILL.md): WCAG-safe corporate visual identity across tender deliverables.
 
-## 2. Consultant / PQS Skills (`consultant/skills/` - 4 Skills)
-- [consultant-router](consultant/skills/consultant-router/SKILL.md): Cost Consultant / PQS workflow router.
-- [cost-plan-nrm](consultant/skills/cost-plan-nrm/SKILL.md): RICS NRM1 Elemental Cost Plan & `Cost / m2 GIFA` benchmark workbook builder.
-- [pte-and-boq-auditor](consultant/skills/pte-and-boq-auditor/SKILL.md): Pre-publication BOQ hygiene auditor & hidden-IPC / rate-leak sanitizer.
-- [tender-evaluation-report](consultant/skills/tender-evaluation-report/SKILL.md): Multi-contractor arithmetic check, non-PS conditional discount math & Front-Loading detector.
+## 2. Consultant / PQS Skills (`skills/` - 4 Skills)
+- [consultant-router](skills/consultant-router/SKILL.md): Chartered Cost Consultant / PQS workflow router.
+- [cost-plan-nrm](skills/cost-plan-nrm/SKILL.md): RICS NRM1 (`Groups 0..14`) & universal Elemental Cost Plan + `Cost / m2 GIFA` benchmark workbook builder.
+- [pte-and-boq-auditor](skills/pte-and-boq-auditor/SKILL.md): Pre-publication BOQ hygiene auditor & atomic 8-vector PTE leak sanitizer.
+- [tender-evaluation-report](skills/tender-evaluation-report/SKILL.md): Multi-contractor `.xlsx`/JSON arithmetic check, non-PS `%` & lump-sum discount math & Front-Loading / Penny-Rate detector.
 
-## 3. Subcontractor Skills (`subcontractor/skills/` - 3 Skills)
-- [subcontractor-router](subcontractor/skills/subcontractor-router/SKILL.md): Trade Subcontractor & Supplier quotation router.
-- [scope-and-attendance-auditor](subcontractor/skills/scope-and-attendance-auditor/SKILL.md): Main Contractor RFQ Attendance Matrix & zero-qty risk auditor.
-- [trade-quotation-builder](subcontractor/skills/trade-quotation-builder/SKILL.md): Non-destructive Supply + Install + Brand populator into Main Contractor `RFQ_*.xlsx` files.
+## 3. Trade Subcontractor Skills (`skills/` - 3 Skills)
+- [subcontractor-router](skills/subcontractor-router/SKILL.md): Trade Subcontractor & Supplier quotation router.
+- [scope-and-attendance-auditor](skills/scope-and-attendance-auditor/SKILL.md): Universal Main Contractor RFQ Attendance Matrix (text or tick-box) & rate-only trap auditor.
+- [trade-quotation-builder](skills/trade-quotation-builder/SKILL.md): Exact `markup_pct` vs. `gross_margin_pct` calculator & Zero-Mutation populator into any Main Contractor `RFQ` workbook.
 
-## 4. Client / Employer Skills (`client/skills/` - 3 Skills)
-- [client-router](client/skills/client-router/SKILL.md): Employer / Developer CapEx & governance router.
-- [capex-feasibility-cashflow](client/skills/capex-feasibility-cashflow/SKILL.md): Development CapEx budget & penny-exact monthly funding drawdown S-Curve model.
-- [award-governance-gate](client/skills/award-governance-gate/SKILL.md): Board Award Governance Gate checking budget, competition, bond security & FIDIC 14.2 unbalanced-bid safeguards.
+## 4. Client / Employer Skills (`skills/` - 3 Skills)
+- [client-router](skills/client-router/SKILL.md): Employer / Developer CapEx & governance router.
+- [capex-feasibility-cashflow](skills/capex-feasibility-cashflow/SKILL.md): Development CapEx budget & minor-unit-exact monthly funding drawdown S-Curve model.
+- [award-governance-gate](skills/award-governance-gate/SKILL.md): Pure-stdlib Board Award Governance Gate checking budget, competition, completeness, bond security & unbalanced-bid safeguards.

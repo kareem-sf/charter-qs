@@ -1,8 +1,7 @@
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "charter-qs-contractor",
   "version": "0.0.1",
-  "description": "Chartered-grade Quantity Surveying & Main Contractor Tendering skills and deterministic Python tools.",
+  "description": "Zero-hardcode Engineer-in-the-Loop Main Contractor tendering, CAD/BIM QTO, BOQ packaging, bid leveling, dry cost estimation, S-curve commercial closure, and visual tender knowledge graph suite.",
   "author": {
     "name": "Kareem Safwat",
     "url": "https://kareemsafwat.com"
@@ -11,10 +10,10 @@
   "repository": "https://github.com/kareem-sf/charter-qs",
   "license": "PolyForm-Noncommercial-1.0.0",
   "keywords": [
-    "construction",
     "quantity-surveying",
-    "boq",
+    "construction",
     "tendering",
-    "estimation"
+    "boq",
+    "contractor"
   ]
 }

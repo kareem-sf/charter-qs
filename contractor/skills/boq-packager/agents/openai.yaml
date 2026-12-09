@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS BOQ Packager & RFQ
+  short_description: Hierarchical BOQ parser, Make-vs-Buy & sanitized RFQ bundler
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $boq-packager to probe and parse our Client BOQ, confirm Make-vs-Buy
+    and site attendance, and export sanitized RFQ packages.
+policy:
+  allow_implicit_invocation: true

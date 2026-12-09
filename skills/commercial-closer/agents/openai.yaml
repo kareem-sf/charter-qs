@@ -1,0 +1,11 @@
+interface:
+  display_name: CharterQS Commercial Closer
+  short_description: Prelims, S-curve financing, markup & Client BOQ write-back
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $commercial-closer to calculate site preliminaries, S-curve
+    cash-flow financing, spread OH&P markup, and write selling rates back into the
+    Client BOQ.
+policy:
+  allow_implicit_invocation: true

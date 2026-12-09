@@ -7,8 +7,9 @@
 
 Usage:
     uv run --no-project scripts/query_graph.py --db .tender/tender_graph.db --search "acoustic ceiling"
+    uv run --no-project scripts/query_graph.py --db .tender/tender_graph.db --search "chiller" --discipline MEP --node-type BOQ_ITEM
     uv run --no-project scripts/query_graph.py --db .tender/tender_graph.db --node BOQ-BILL02AR-R0014
-    uv run --no-project scripts/query_graph.py --db .tender/tender_graph.db --orphans
+    uv run --no-project scripts/query_graph.py --db .tender/tender_graph.db --orphans --limit 50
 """
 
 from __future__ import annotations
@@ -28,6 +29,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Query SQLite FTS5 Tender Knowledge Graph.")
     parser.add_argument("--db", required=True, help="Path to tender_graph.db")
     parser.add_argument("--search", help="BM25 full-text query (Arabic or English)")
+    parser.add_argument("--discipline", default="", help="Optional discipline filter for --search")
+    parser.add_argument("--node-type", default="", help="Optional node_type filter for --search (e.g. BOQ_ITEM, SPEC_SECTION)")
     parser.add_argument("--node", help="Inspect exact node_id and all 1-hop edges")
     parser.add_argument("--orphans", action="store_true", help="List BOQ items lacking Spec/Drawing links")
     parser.add_argument("--stats", action="store_true", help="Return graph summary metrics")
@@ -42,7 +45,12 @@ def main() -> None:
     db = TenderGraphDB(db_path)
     out: dict[str, object] = {}
     if args.search:
-        out["search_results"] = db.search_fts(args.search, limit=args.limit)
+        out["search_results"] = db.search_fts(
+            args.search,
+            limit=args.limit,
+            discipline=args.discipline or "",
+            node_type=args.node_type or "",
+        )
     if args.node:
         row = db.conn.execute("SELECT * FROM nodes WHERE node_id = ?", (args.node,)).fetchone()
         edges = [
@@ -54,7 +62,7 @@ def main() -> None:
         out["node"] = dict(row) if row else None
         out["connected_edges"] = edges
     if args.orphans:
-        out["orphan_boq_items"] = db.find_orphan_boq_items()[: args.limit]
+        out["orphan_boq_items"] = db.find_orphan_boq_items(limit=args.limit)
     if args.stats or not out:
         out["summary"] = db.summary_stats()
 

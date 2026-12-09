@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Consultant & PQS Router
+  short_description: Cost Consultant and Chartered PQS pre-contract workflow router
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $consultant-router to guide our PQS pre-contract cost planning,
+    BOQ hygiene audit, and tender evaluation workflow.
+policy:
+  allow_implicit_invocation: true

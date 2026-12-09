@@ -1,10 +1,19 @@
 {
   "name": "charter-qs-client",
   "version": "0.0.1",
-  "description": "Employer & Real-Estate Developer Commercial Governance Suite: CapEx Drawdown Cash-Flow Modeling and Board Award Governance Gates.",
+  "description": "Zero-hardcode Employer & Real-Estate Developer Governance suite: CapEx Drawdown S-Curve Cash-Flow Modeling and Board Award Governance Gates.",
   "author": {
-    "name": "Kareem Safwat"
+    "name": "Kareem Safwat",
+    "url": "https://kareemsafwat.com"
   },
+  "homepage": "https://github.com/kareem-sf/charter-qs",
+  "repository": "https://github.com/kareem-sf/charter-qs",
   "license": "PolyForm-Noncommercial-1.0.0",
-  "skills": "./skills/"
+  "keywords": [
+    "quantity-surveying",
+    "construction",
+    "capex",
+    "developer",
+    "governance"
+  ]
 }

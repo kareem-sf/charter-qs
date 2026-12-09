@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Elemental Cost Plan
+  short_description: RICS NRM1 & universal Elemental Cost Plan + GIFA benchmark
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $cost-plan-nrm to build a live-formula Elemental Cost Plan workbook
+    with cascading markups and Cost/m2 GIFA benchmarks.
+policy:
+  allow_implicit_invocation: true

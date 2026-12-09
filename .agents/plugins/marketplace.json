@@ -1,11 +1,11 @@
 {
   "name": "charter-qs",
   "interface": {
-    "displayName": "CharterQS Construction Tendering & Quantity Surveying Ecosystem"
+    "displayName": "CharterQS"
   },
   "plugins": [
     {
-      "name": "contractor",
+      "name": "charter-qs-contractor",
       "source": {
         "source": "local",
         "path": "./contractor"
@@ -14,10 +14,10 @@
         "installation": "AVAILABLE",
         "authentication": "NONE"
       },
-      "category": "Engineering"
+      "category": "Productivity"
     },
     {
-      "name": "consultant",
+      "name": "charter-qs-consultant",
       "source": {
         "source": "local",
         "path": "./consultant"
@@ -26,10 +26,10 @@
         "installation": "AVAILABLE",
         "authentication": "NONE"
       },
-      "category": "Engineering"
+      "category": "Productivity"
     },
     {
-      "name": "subcontractor",
+      "name": "charter-qs-subcontractor",
       "source": {
         "source": "local",
         "path": "./subcontractor"
@@ -38,10 +38,10 @@
         "installation": "AVAILABLE",
         "authentication": "NONE"
       },
-      "category": "Engineering"
+      "category": "Productivity"
     },
     {
-      "name": "client",
+      "name": "charter-qs-client",
       "source": {
         "source": "local",
         "path": "./client"
@@ -50,7 +50,7 @@
         "installation": "AVAILABLE",
         "authentication": "NONE"
       },
-      "category": "Engineering"
+      "category": "Productivity"
     }
   ]
 }

@@ -2,9 +2,9 @@
 """CharterQS 3-Tier Evaluation, Routing Collision & 200GB-Scale Streaming Benchmark Suite.
 
 Runs:
-1. Tier 1: Structural Spec, Sync, Symlink & Version Parity Validation
-2. Tier 2: Deterministic Stemmed TF-IDF Skill Routing Accuracy & Pairwise Collision Check
-3. Tier 3: High-Scale Streaming Benchmark (25,000 Knowledge Graph Nodes + 100 MB Streaming SHA-256 + Peak RAM Audit)
+1. Tier 1: Structural Spec, Sync, CLI Startup, Multi-Harness Manifest & Version Parity Validation
+2. Tier 2: Deterministic Stemmed TF-IDF Skill Routing Accuracy (22 Cross-Role Cases) & Pairwise Collision Check
+3. Tier 3: High-Scale Streaming Benchmark (25,000 Knowledge Graph Nodes + 100 MB Streaming SHA-256 + 3-Round Warm Median FTS5 Latency + Peak RAM Audit)
    AND generates a rich Demo Visual Tender Knowledge Base (`tender-map.html`)!
 """
 
@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import statistics
 import sys
 import tempfile
 import time
@@ -53,18 +54,25 @@ def run_routing_evals() -> dict[str, object]:
     docs: dict[str, list[str]] = {}
     descriptions_only: dict[str, list[str]] = {}
 
-    all_sdirs = [
-        sdir
-        for role in ("contractor", "consultant", "subcontractor", "client")
-        for sdir in sorted((REPO_ROOT / role / "skills").iterdir())
-        if sdir.is_dir() and (sdir / "SKILL.md").exists()
-    ]
+    canonical_root = REPO_ROOT / "skills"
+    if canonical_root.is_dir():
+        all_sdirs = [
+            sdir
+            for sdir in sorted(canonical_root.iterdir())
+            if sdir.is_dir() and (sdir / "SKILL.md").exists()
+        ]
+    else:
+        all_sdirs = [
+            sdir
+            for role in ("contractor", "consultant", "subcontractor", "client")
+            for sdir in sorted((REPO_ROOT / role / "skills").iterdir())
+            if sdir.is_dir() and (sdir / "SKILL.md").exists()
+        ]
     for sdir in all_sdirs:
         raw = (sdir / "SKILL.md").read_text(encoding="utf-8-sig")
         parts = raw.split("---\n", 2)
         fm = yaml.safe_load(parts[1])
         desc = fm["description"]
-        # Routing corpus uses frontmatter name + description + H1/H2 headers
         headers = " ".join(line for line in parts[2].splitlines() if line.startswith("#"))
         docs[sdir.name] = tokenize(f"{sdir.name.replace('-', ' ')} {desc} {headers}")
         descriptions_only[sdir.name] = tokenize(desc)
@@ -87,7 +95,6 @@ def run_routing_evals() -> dict[str, object]:
     skill_vecs = {k: tfidf_vec(v) for k, v in docs.items()}
     desc_vecs = {k: tfidf_vec(v) for k, v in descriptions_only.items()}
 
-    # Pairwise collision audit
     max_pair_sim = 0.0
     max_pair = ("", "")
     names = sorted(desc_vecs.keys())
@@ -127,7 +134,6 @@ def run_scale_benchmarks() -> dict[str, object]:
     with tempfile.TemporaryDirectory() as tmp:
         tpath = Path(tmp)
 
-        # 1. Benchmark streaming 64KB SHA-256 hashing over a 100 MB synthetic BIM/CAD binary file (verifying O(1) RAM)
         big_file = tpath / "mega_model_100mb.ifc"
         chunk = b"0" * (1024 * 1024)
         with big_file.open("wb") as fh:
@@ -141,7 +147,6 @@ def run_scale_benchmarks() -> dict[str, object]:
         _, peak_hash_bytes = tracemalloc.get_traced_memory()
         tracemalloc.stop()
 
-        # 2. Benchmark SQLite WAL + FTS5 ingestion & BM25 query on 25,000 tender nodes + 25,000 edges
         db_path = tpath / "scale_bench.db"
         tracemalloc.start()
         t1 = time.perf_counter()
@@ -177,9 +182,15 @@ def run_scale_benchmarks() -> dict[str, object]:
         db.upsert_edges(gen_edges())
         ingest_25k_sec = round(time.perf_counter() - t1, 3)
 
-        t2 = time.perf_counter()
-        hits = db.search_fts("chilled water firestopping zone 14", limit=25)
-        fts_query_ms = round((time.perf_counter() - t2) * 1000, 3)
+        # Warm cache once + measure median over 3 warm rounds for CI noise immunity
+        db.search_fts("chilled water firestopping zone 14", limit=25)
+        round_latencies: list[float] = []
+        hits: list[dict[str, object]] = []
+        for _ in range(3):
+            t2 = time.perf_counter()
+            hits = db.search_fts("chilled water firestopping zone 14", limit=25)
+            round_latencies.append((time.perf_counter() - t2) * 1000.0)
+        fts_query_ms = round(statistics.median(round_latencies), 3)
         _, peak_db_bytes = tracemalloc.get_traced_memory()
         tracemalloc.stop()
         db.close()
@@ -228,7 +239,8 @@ def build_showcase_demo_html(out_html: Path) -> dict[str, object]:
         db.record_eitl_decision("tender-brief", "final_verdict", "Go/No-Go Review", "CONDITIONAL GO (80/100)")
         db.close()
 
-        render_script = REPO_ROOT / "contractor" / "skills" / "tender-graph" / "scripts" / "render_tender_map.py"
+        canonical_render = REPO_ROOT / "skills" / "tender-graph" / "scripts" / "render_tender_map.py"
+        render_script = canonical_render if canonical_render.exists() else REPO_ROOT / "contractor" / "skills" / "tender-graph" / "scripts" / "render_tender_map.py"
         proc = subprocess.run(
             [
                 sys.executable,
@@ -275,12 +287,16 @@ def main() -> None:
         "live_demo_map": demo_info,
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    if tier1["status"] != "ok" or not tier2["collision_gate_passed"] or tier2["top2_routing_accuracy_pct"] < 90.0:
+    if (
+        tier1["status"] != "ok"
+        or not tier2["collision_gate_passed"]
+        or tier2["top2_routing_accuracy_pct"] < 90.0
+        or float(tier3["sqlite_fts5_bm25_query_latency_ms"]) > 50.0
+    ):
         sys.exit(1)
 
 
 if __name__ == "__main__":
-    # Emit UTF-8 regardless of the OS console code page (e.g. cp1252 on Windows).
     for _stream in (sys.stdout, sys.stderr):
         if hasattr(_stream, "reconfigure"):
             _stream.reconfigure(encoding="utf-8", errors="replace")

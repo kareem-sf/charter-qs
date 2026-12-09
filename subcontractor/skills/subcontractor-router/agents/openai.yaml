@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Subcontractor Router
+  short_description: Trade Subcontractor & Supplier RFQ risk and quotation router
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $subcontractor-router to audit our received Main Contractor
+    RFQ for attendance traps and build our compliant Supply + Install quotation.
+policy:
+  allow_implicit_invocation: true

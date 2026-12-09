@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS PDF & Vision Math Engine
+  short_description: 700+ page tender PDF triage, SOQ parser & Vision math check
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $qs-pdf to triage our tender PDF, export 300-DPI scanned page
+    crops, extract PDF BOQ tables, and verify OCR quote arithmetic.
+policy:
+  allow_implicit_invocation: true

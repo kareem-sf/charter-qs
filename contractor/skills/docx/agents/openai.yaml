@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Contract Word & Redliner
+  short_description: Construction Word .docx builder & OOXML tracked-change redliner
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $docx to generate a formatted Word contract qualification
+    report with genuine OOXML tracked-change redlines and validate its XML.
+policy:
+  allow_implicit_invocation: true

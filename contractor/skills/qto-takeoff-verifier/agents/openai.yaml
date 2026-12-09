@@ -1,0 +1,11 @@
+interface:
+  display_name: CharterQS CAD & BIM QTO Verifier
+  short_description: CAD DXF & BIM IFC quantity takeoff vs Client BOQ verifier
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $qto-takeoff-verifier to probe our CAD DXF drawings and BIM
+    IFC model, extract exact quantities, and reconcile variances against the Client
+    BOQ.
+policy:
+  allow_implicit_invocation: true

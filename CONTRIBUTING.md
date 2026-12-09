@@ -4,17 +4,18 @@ Contributions from Quantity Surveyors, Tendering Leads, Commercial Managers, and
 
 ## Repository Invariants
 
-1. **Zero-Assumption & EITL:** Every skill must inspect documents deterministically first and ask one clear Engineer-in-the-Loop question at a time for missing or internal company facts.
-2. **Python Does All Math:** Never allow an LLM to compute sums or write static numbers where Excel formulas belong. Use `Decimal` in Python and verify `.xlsx` files via `recalc_and_validate_xlsx.py`.
-3. **Self-Contained Skills (No Symlinks):** Edit shared Python helpers in `_shared/`, then run `python3 scripts/sync_skills.py` before committing so Windows users and single-skill installers receive real files.
-4. **Validation Before PR:**
+1. **Zero-Hardcode & EITL:** Every skill must probe documents deterministically first (`probe_tender_structure.py` or `--probe-only`) and ask one clear Engineer-in-the-Loop question at a time for genuinely ambiguous mappings or internal company parameters. Never hardcode column letters, worksheet names, currency lists, or tax rates.
+2. **Python `Decimal` Does All Math:** Never allow an LLM to compute sums mentally or write static numbers where Excel formulas belong. Use `_shared/qs_core_math.py` (`Decimal` + `ROUND_HALF_UP` + `resolve_currency_decimals`) and verify `.xlsx` files via `recalculate_and_verify_xlsx`.
+3. **Canonical `skills/` + Self-Contained Sync (Zero Symlinks):**
+   - Edit shared engines in `_shared/` (`qs_core_math.py`, `qs_excel_engine.py`, `qs_pdf_vision.py`, `qs_schedule_engine.py`, `qs_graph_db.py`, `qs_cad_converter.py`, `schema-contract-spec.md`).
+   - Edit canonical skills under `skills/<24-skills>/` (or canonical scripts, then run `uv run python scripts/sync_skills.py`), which synchronizes all vendored modules, companion CLIs, `<role>/skills/` marketplace mirrors, `CLAUDE.md` / `GEMINI.md` parity with `AGENTS.md`, and `llms.txt` / `llms-full.txt`.
+4. **Full Verification Gate Before PR:**
    ```bash
-   python3 scripts/sync_skills.py --verify
-   python3 scripts/validate_repo.py
-   python3 -m pytest -q
-   python3 scripts/run_evals_and_benchmarks.py
-   python3 evals/artificial_analysis_extreme_evals.py
+   uv run python scripts/sync_skills.py --verify
+   uv run python scripts/validate_repo.py
+   uv run pytest -q
+   uv run python scripts/run_evals_and_benchmarks.py
+   uv run python evals/artificial_analysis_extreme_evals.py
+   uv run python evals/brutal_adversarial_gauntlet.py
    ```
-   CI runs the same gates on Linux (Python 3.11 and 3.12) and Windows (Python 3.12). `sync_skills.py --verify` fails if any vendored copy drifts from `_shared/`, so always run `python3 scripts/sync_skills.py` after editing a shared module.
-5. **Money Is Decimal, Rounding Is Explicit:** Use `Decimal` with `quantize(..., rounding=ROUND_HALF_UP)` for every amount and percentage. Convert to `float` only when writing a finished value into an Excel cell, and embed percentages in formulas as exact decimal text (`f"{pct:f}"`).
-6. **Cross-Platform I/O:** Use `pathlib.Path`, pass `encoding="utf-8"` (or `"utf-8-sig"` for user files) to every text read and write and to `subprocess.run(..., text=True)`, and keep CLI entry points emitting UTF-8 so Arabic output survives a Windows cp1252 console.
+5. **Cross-Platform & Air-Gapped Resilience:** Always use `pathlib.Path`, explicit `encoding="utf-8"` / `"utf-8-sig"`, UTF-8 stdout/stderr reconfiguration for Windows `cp1252`, and graceful fallbacks when optional native binaries (`soffice`, `dwg2dxf`, `pdftoppm`) are absent.

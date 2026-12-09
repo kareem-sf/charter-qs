@@ -3,10 +3,10 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""CharterQS v2.1 — Render Full-Detail, Connected, Searchable & Versioned Tender Intelligence Hub HTML.
+"""CharterQS v0.0.1 — Render Full-Detail, Connected, Searchable & Versioned Tender Intelligence Hub HTML.
 
 Zero text truncation: exports 100% of nodes, edges, file_manifest, revisions, file_revisions,
-revision_diffs, scanned_pages, and eitl_decisions into a standalone offline HTML application.
+revision_diffs, scanned_pages, and eitl_decisions into a standalone 100% offline air-gapped HTML application.
 Automatically switches to native browser GZIP (`DecompressionStream('gzip')`) when raw JSON exceeds 4.5 MB.
 """
 
@@ -23,6 +23,26 @@ from pathlib import Path
 _SCRIPT_SAFE_JSON = str.maketrans(
     {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u2028", "\u2029": "\\u2029"}
 )
+
+_PRIORITIZED_NODES_SQL = """
+SELECT * FROM nodes
+ORDER BY CASE node_type
+    WHEN 'SYSTEM_SCOPE' THEN 1
+    WHEN 'DOCUMENT' THEN 2
+    WHEN 'PACKAGE' THEN 3
+    WHEN 'VENDOR' THEN 4
+    WHEN 'RFI' THEN 5
+    WHEN 'CONTRACT_CLAUSE' THEN 6
+    WHEN 'BOQ_SECTION' THEN 7
+    WHEN 'BOQ_ITEM' THEN 8
+    WHEN 'SPEC_SECTION' THEN 9
+    WHEN 'DRAWING' THEN 10
+    WHEN 'SCHEDULE_ACTIVITY' THEN 11
+    WHEN 'BIM_ELEMENT' THEN 12
+    ELSE 13
+END, node_id
+LIMIT ?
+"""
 
 
 def render_map(
@@ -44,11 +64,15 @@ def render_map(
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
 
-    # Export 100% UNTRUNCATED node bodies & metadata!
-    nodes = [dict(r) for r in conn.execute("SELECT * FROM nodes LIMIT ?", (max_nodes,)).fetchall()]
-    if not nodes:
+    nodes_total_in_db = int(conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0])
+    if nodes_total_in_db == 0:
+        conn.close()
         print("[FAIL] Graph DB has zero nodes; run ingest_tender.py first.", file=sys.stderr)
         sys.exit(2)
+
+    # Export 100% UNTRUNCATED node bodies & metadata ordered by commercial priority so BIM never starves BOQ/RFIs!
+    nodes = [dict(r) for r in conn.execute(_PRIORITIZED_NODES_SQL, (max_nodes,)).fetchall()]
+    nodes_truncated = nodes_total_in_db > len(nodes)
 
     node_ids = {n["node_id"] for n in nodes}
     edges = [
@@ -58,7 +82,6 @@ def render_map(
     ]
     manifest = [dict(r) for r in conn.execute("SELECT * FROM file_manifest ORDER BY file_path").fetchall()]
 
-    # Graceful table reads if opening an older DB
     def _safe_query(sql: str) -> list[dict[str, object]]:
         try:
             return [dict(r) for r in conn.execute(sql).fetchall()]
@@ -69,19 +92,31 @@ def render_map(
     file_revisions = _safe_query("SELECT * FROM file_revisions ORDER BY id")
     revision_diffs = _safe_query("SELECT * FROM revision_diffs ORDER BY diff_id")
     eitl = _safe_query("SELECT * FROM eitl_decisions ORDER BY decision_id")
+    db_scanned_rows = _safe_query(
+        "SELECT node_id, source_file, source_locator FROM nodes WHERE node_type='DOCUMENT_PAGE' AND tracking_stage='PENDING_VISION' ORDER BY node_id"
+    )
     conn.close()
 
     if scanned_pages is None:
-        scanned_pages = []
-        for n in nodes:
-            if n.get("node_type") == "DOCUMENT_PAGE" and n.get("tracking_stage") == "PENDING_VISION":
-                scanned_pages.append({"file": n.get("source_file", ""), "page": n.get("source_locator", ""), "node_id": n["node_id"]})
+        scanned_pages = [
+            {
+                "file": str(r.get("source_file", "")),
+                "page": str(r.get("source_locator", "")),
+                "node_id": str(r["node_id"]),
+            }
+            for r in db_scanned_rows
+        ]
         if not scanned_pages:
             crops_dir = db_path.parent / "vision_crops"
             if crops_dir.exists():
                 for png in sorted(crops_dir.rglob("*.png")):
                     pnum_str = png.stem.split("_")[1] if "_" in png.stem else "1"
-                    scanned_pages.append({"file": f"{png.parent.name}.pdf", "page": int(pnum_str) if pnum_str.isdigit() else pnum_str})
+                    scanned_pages.append(
+                        {
+                            "file": f"{png.parent.name}.pdf",
+                            "page": int(pnum_str) if pnum_str.isdigit() else pnum_str,
+                        }
+                    )
 
     payload = {
         "project_meta": {
@@ -89,7 +124,11 @@ def render_map(
             "db_source": db_path.name,
             "latest_revision": revisions[-1]["revision_code"] if revisions else "REV-00",
             "latest_revision_label": revisions[-1]["revision_label"] if revisions else "Baseline",
+            "nodes_total_in_db": nodes_total_in_db,
+            "nodes_truncated": nodes_truncated,
         },
+        "nodes_total_in_db": nodes_total_in_db,
+        "nodes_truncated": nodes_truncated,
         "revisions": revisions,
         "file_revisions": file_revisions,
         "revision_diffs": revision_diffs,
@@ -112,7 +151,9 @@ def render_map(
         gz_b64 = base64.b64encode(gzip.compress(raw_bytes, compresslevel=6)).decode("ascii")
         boot_payload_script = f'window.__CHARTER_DATA_RAW__ = null;\nwindow.__CHARTER_DATA_GZIP_B64__ = "{gz_b64}";'
 
-    html_text = template_path.read_text(encoding="utf-8").replace("__TENDER_GRAPH_PAYLOAD_SCRIPT__", boot_payload_script)
+    html_text = template_path.read_text(encoding="utf-8").replace(
+        "__TENDER_GRAPH_PAYLOAD_SCRIPT__", boot_payload_script
+    )
 
     out_html.parent.mkdir(parents=True, exist_ok=True)
     out_html.write_text(html_text, encoding="utf-8")
@@ -120,6 +161,8 @@ def render_map(
         "status": "ok",
         "output_html": str(out_html),
         "nodes_rendered": len(nodes),
+        "nodes_total_in_db": nodes_total_in_db,
+        "nodes_truncated": nodes_truncated,
         "edges_rendered": len(edges),
         "revisions_rendered": len(revisions),
         "diffs_rendered": len(revision_diffs),
@@ -144,8 +187,8 @@ def main() -> None:
         print(json.dumps(res, ensure_ascii=False, indent=2))
     else:
         print(
-            f"[OK] Rendered {res['output_html']} ({res['nodes_rendered']} nodes, {res['edges_rendered']} links, "
-            f"{res['revisions_rendered']} revisions, {res['diffs_rendered']} diffs, {res['size_kb']} KB)"
+            f"[OK] Rendered {res['output_html']} ({res['nodes_rendered']}/{res['nodes_total_in_db']} nodes, "
+            f"{res['edges_rendered']} links, {res['revisions_rendered']} revisions, {res['diffs_rendered']} diffs, {res['size_kb']} KB)"
         )
 
 

@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Bid Leveler
+  short_description: Vendor quote extractor, tamper detector & bid leveling matrix
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $bid-leveler to extract returned vendor quotes, detect unit/quantity
+    tampering, normalize FX and taxes, and build Bid_Comparison.xlsx.
+policy:
+  allow_implicit_invocation: true

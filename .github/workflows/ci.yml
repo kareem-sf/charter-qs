@@ -63,6 +63,9 @@ jobs:
       - name: Brutal adversarial & extreme-scale gauntlet (35 cases across 9 pillars)
         run: python evals/brutal_adversarial_gauntlet.py
 
+      - name: Verify multi-harness plugin & web-sandbox packaging (deterministic charterqs.pyz)
+        run: python scripts/pack_plugin.py --target all --role all --output "$RUNNER_TEMP/charterqs_dist"
+
       - name: Optional real-tender benchmarks skip cleanly without fixtures
         run: |
           for f in evals/hard_real_world_benchmark.py evals/live_mega_tender_benchmark.py evals/world_class_omnibus_gauntlet.py; do

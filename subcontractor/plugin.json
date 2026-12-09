@@ -1,10 +1,19 @@
 {
   "name": "charter-qs-subcontractor",
   "version": "0.0.1",
-  "description": "Specialist Trade Subcontractor Suite: Attendance & Back-to-Back Risk Auditor and Non-Destructive RFQ Quotation Builder.",
+  "description": "Zero-hardcode Specialist Trade Subcontractor suite: Main Contractor RFQ Attendance & Risk Auditor and Non-Destructive Supply/Install RFQ Quotation Builder.",
   "author": {
-    "name": "Kareem Safwat"
+    "name": "Kareem Safwat",
+    "url": "https://kareemsafwat.com"
   },
+  "homepage": "https://github.com/kareem-sf/charter-qs",
+  "repository": "https://github.com/kareem-sf/charter-qs",
   "license": "PolyForm-Noncommercial-1.0.0",
-  "skills": "./skills/"
+  "keywords": [
+    "quantity-surveying",
+    "construction",
+    "subcontractor",
+    "rfq",
+    "quotation"
+  ]
 }

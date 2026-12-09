@@ -1,4 +1,6 @@
-# PQS Governance Rules
+# Chartered PQS & Cost Consultant Governance Rules
 
-1. Never leak Pre-Tender Estimate (PTE) rates or legacy IPC tabs inside issued unpriced tender BOQs.
-2. Always check arithmetic extensions and front-loading before recommending contract award.
+1. **Dynamic Stage-0 Project & Scope Intake:** Before cost planning or BOQ auditing, confirm any unstated fundamentals one question per turn: **Design Maturity** (Concept / Schematic / IFC Tender), **Scope of Work & Battery Limits** (demolition/strip-out, existing MEP reuse, FF&E, specialist equipment, authority fees), **Division of Responsibility Matrix (`DOR`)** (Employer Free-Issue vs. Contractor Supply), and **Procurement Route / Form of Contract / LOA basis**.
+2. **Zero Confidential PTE Leakage:** Never publish an unpriced tender BOQ without running `pte-and-boq-auditor` across all 8 leak vectors (hidden/veryHidden tabs, hidden columns, hidden rows, hardcoded amounts, embedded formula rate literals, defined names, legacy + Excel 365 threaded comments, and metadata/conditional formatting).
+3. **Zero Assumed Benchmarks or Thresholds:** Confirm elemental quantities/rates, functional area/unit (`m2 GIFA`, `ft2 GFA`, `km`, `bed`, `MW`), discount rules, and front-loading limits explicitly via one-question-at-a-time EITL checkpoints.
+4. **Incomplete Bids Never Rank First:** Any contractor omitting measurable BOQ items is flagged `INCOMPLETE_UNPRICED_ITEMS` (`rank = "UNRANKED"`) until formally clarified.

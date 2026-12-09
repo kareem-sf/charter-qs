@@ -1,10 +1,19 @@
 {
   "name": "consultant",
+  "displayName": "CharterQS - Consultant & PQS",
   "version": "0.0.1",
-  "description": "Chartered PQS & Cost Consultant Suite: NRM1 Cost Plans, Pre-Tender BOQ Hygiene & PTE, and Multi-Bidder Tender Evaluation Reports.",
+  "description": "Zero-hardcode Chartered PQS and Cost Consultant suite: Elemental Cost Plans, Pre-Tender BOQ Hygiene & PTE Leak Sanitizer, and Multi-Bidder Tender Evaluation Reports.",
   "author": {
-    "name": "Kareem Safwat"
+    "name": "Kareem Safwat",
+    "url": "https://kareemsafwat.com"
   },
   "license": "PolyForm-Noncommercial-1.0.0",
+  "keywords": [
+    "quantity-surveying",
+    "pqs",
+    "cost-plan",
+    "tender-evaluation"
+  ],
+  "defaultEnabled": true,
   "skills": "./skills/"
 }

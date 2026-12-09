@@ -1,0 +1,20 @@
+{
+  "name": "charter-qs",
+  "displayName": "CharterQS",
+  "version": "0.0.1",
+  "description": "Zero-hardcode Quantity Surveying and Construction Tendering ecosystem (24 self-contained skills across Main Contractor, Consultant/PQS, Subcontractor, and Client).",
+  "author": {
+    "name": "Kareem Safwat",
+    "url": "https://kareemsafwat.com"
+  },
+  "homepage": "https://github.com/kareem-sf/charter-qs",
+  "repository": "https://github.com/kareem-sf/charter-qs",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "logo": "assets/icon.svg",
+  "skills": "./skills/",
+  "suggestedPrompts": [
+    "Probe our tender files (BOQ, PDF specs, DXF/IFC, P6) and build an interactive tender-map.html hub.",
+    "Sanitize our PQS Pre-Tender Estimate BOQ for confidential leaks and evaluate competing contractor bids.",
+    "Model S-curve financing cash-flow, spread OH&P markup, and write final selling rates back to the Client BOQ."
+  ]
+}

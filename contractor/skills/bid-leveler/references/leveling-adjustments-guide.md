@@ -1,10 +1,10 @@
 # Apples-to-Apples Subcontractor & Supplier Bid Leveling Guide
 
-Never rank bidders by raw printed bottom lines. Verify and normalize every quote across six axes:
-
-1. **Arithmetic & Formula Check:** Recompute `Quantity * Unit Rate` and column totals using `Decimal` math to catch supplier calculation mistakes.
-2. **Tax & Currency Basis:** Strip VAT (`15%` KSA, `14%` Egypt, `5%` UAE) so all quotes sit Net Exclusive of VAT, and convert foreign currencies (`USD`, `EUR`) using the Engineer's hedged tender exchange rate.
-3. **Unit & Wastage Conversion:** Convert supplier packaging units (rolls, tons, drums, 6m bars, 12m pipes) to BOQ measurement units (`m2`, `m`, `kg`) including overlap, cutting waste, and accessories.
-4. **Missing / Excluded BOQ Lines (Plug Rates):** Populate blank or excluded items using the Engineer's chosen plug strategy (`MAX_PEER` conservative tender protection, `AVG_PEER`, or explicit Engineer plug rate).
-5. **Scope & Attendance Loadings:** Add monetary loadings for excluded scaffolding, cranage, delivery (`Ex-Works` vs. `DDP Site`), testing, spare parts, or BWIC.
-6. **Payment Terms & AVL Risk:** Price cash-flow cost if a bidder demands `40%-50%` advance payment against a `0%-10%` client advance, and flag any Non-AVL brand proposal.
+1. **Stealth RFQ Tampering Audit:** Check `stealth_rfq_tampering_alerts` from `extract_returned_rfq_quotes.py` for altered units, altered quantities, altered descriptions, or omitted rows. Never compare a vendor's altered unit without an Engineer-confirmed `unit_conversion_divisor`.
+2. **Tax Regime Adaptation (Recoverable VAT/GST vs. Non-Recoverable Tax):**
+   - For recoverable input VAT/GST (`15%` KSA, `5%` UAE, `14%` Egypt, `20%` UK/EU), set `"prices_include_vat": true` + `"vat_rate_pct"` when a quote is tax-inclusive so all bids level Net Exclusive of recoverable tax.
+   - For non-recoverable US state Sales Tax, Withholding Tax (WHT), or import Customs Duty, confirm with the Engineer whether the tax sits inside landed Dry Cost (`"prices_include_vat": false`, or explicit commercial loading).
+3. **Zero-Assumption FX, Zero-Rate & Plug Gates:**
+   - Foreign-currency bids require an explicit Engineer-confirmed `"fx_to_base"`.
+   - Explicit `"0"` unit rates are recorded in `zero_rate_items_log` (and require `"confirmed_zero_rate": true` whenever `"require_zero_rate_confirmation": true` is enabled in config), whereas blank unquoted cells are omitted from `quoted_items` and plugged.
+   - Unquoted items are plugged strictly via Engineer-confirmed `"plug_rate_strategy"` (`"MAX_PEER"`, `"AVG_PEER"`, or `"CUSTOM"` with `"custom_plug_rates"`).

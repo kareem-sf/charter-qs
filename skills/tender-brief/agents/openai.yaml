@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Tender Brief & Go/No-Go
+  short_description: Tender completeness audit, DCMA-14 summary & Go/No-Go matrix
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $tender-brief to audit our tender package completeness, extract
+    cited contract terms, and score our Go/No-Go decision.
+policy:
+  allow_implicit_invocation: true

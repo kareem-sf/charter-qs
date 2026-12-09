@@ -1,28 +1,20 @@
 {
   "name": "charter-qs",
   "owner": {
-    "name": "Kareem Safwat"
+    "name": "Kareem Safwat",
+    "url": "https://github.com/kareem-sf/charter-qs"
+  },
+  "metadata": {
+    "description": "Chartered-grade Quantity Surveying & Construction Tendering Ecosystem (24 Self-Contained Skills across 4 Construction Roles)",
+    "version": "0.0.1"
   },
   "plugins": [
     {
-      "name": "contractor",
-      "source": "./contractor",
-      "description": "Main Contractor Tendering & QS Suite (14 skills)"
-    },
-    {
-      "name": "consultant",
-      "source": "./consultant",
-      "description": "Cost Consultant & PQS Suite (4 skills)"
-    },
-    {
-      "name": "subcontractor",
-      "source": "./subcontractor",
-      "description": "Specialist Subcontractor Suite (3 skills)"
-    },
-    {
-      "name": "client",
-      "source": "./client",
-      "description": "Employer & Developer Governance Suite (3 skills)"
+      "name": "charter-qs",
+      "source": "./",
+      "description": "Unified 24-Skill CharterQS Ecosystem (Main Contractor, Consultant/PQS, Subcontractor, Client/Employer)",
+      "version": "0.0.1",
+      "category": "productivity"
     }
   ]
 }

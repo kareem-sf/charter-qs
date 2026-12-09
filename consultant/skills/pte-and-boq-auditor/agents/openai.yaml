@@ -1,0 +1,11 @@
+interface:
+  display_name: CharterQS Pre-Issue BOQ Sanitizer
+  short_description: Pre-publication BOQ hygiene auditor & 8-vector PTE leak scrubber
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $pte-and-boq-auditor to probe and audit our draft tender BOQ
+    for hidden tabs, leaked PTE rates, comments, and duplicate codes, and export a
+    sanitized unpriced BOQ.
+policy:
+  allow_implicit_invocation: true

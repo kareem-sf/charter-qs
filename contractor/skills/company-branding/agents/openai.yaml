@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Corporate Branding
+  short_description: Corporate visual identity, colors & headers for QS workbooks
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $company-branding to apply our corporate hex colors, bilingual
+    company name, and confidential header stamp to our generated QS workbooks.
+policy:
+  allow_implicit_invocation: true

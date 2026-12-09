@@ -1,16 +1,7 @@
-# Commercial RFI Triage Strategy for Main Contractors
+# Commercial RFI Triage & Zero-Leak Strategy
 
-Consultant responses to RFIs are circulated via Tender Addenda to **every competing bidder**. Never dump raw AI questions to the Consultant without commercial filtering.
+Consultant RFI answers broadcast to **every competing bidder**. Triage each discrepancy with the Engineer (EITL) into:
 
-## Three Disposition Buckets (Confirmed by Engineer via EITL)
-
-1. **`SEND_RFI` (Formal External Query to Consultant)**
-   - Use when: Lump-sum ambiguity exposes the Contractor to major unpriced risk, Spec Section or Approved Vendor List (AVL) is missing, or conflicting specs prevent obtaining supplier quotes.
-   - Wording Rule: Strictly neutral, courteous, zero mention of rates/margins/costs. Where two conflicting specs exist and one is commercially advantageous, phrase neutrally: *"Please confirm that [preferred spec reference] governs."*
-
-2. **`INTERNAL_NOTE` (Confidential Commercial Flag - Do NOT Send to Consultant)**
-   - Use when: Under a Re-measured contract, a BOQ quantity is understated relative to drawings (potential variation upside), or raising a public RFI would alert competitors to a value-engineering or sequencing advantage.
-   - Action: Store exclusively inside `Internal_RFI_Risk_Tracker.xlsx` and carry forward to `dry-cost-builder`.
-
-3. **`DISMISS` (Resolved via Precedence / Site Knowledge)**
-   - Use when: General Notes, BOQ Preambles, or Contract Order of Precedence already resolve the apparent discrepancy unambiguously.
+1. **`SEND_RFI` (External Consultant Query):** Lump-sum scope ambiguity, conflicting specs/drawings blocking vendor pricing, missing Spec/AVL/Geotech report, or unreadable PDF BOQ quantities. Must be 100% neutral with zero rates, cost exposures, margins, or strategy hints (`"agent_zero_leak_certified": true`).
+2. **`INTERNAL_NOTE` (Confidential Pricing Risk Tracker Only):** Re-measured BOQ quantity understatement with variation upside, or competitive VE insights that must not be broadcast to rivals.
+3. **`DISMISS`:** Resolved cleanly by Contract Order of Precedence or BOQ Preambles.

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128" role="img" aria-labelledby="charterqs-title">
+  <title id="charterqs-title">CharterQS</title>
+  <rect x="1.5" y="1.5" width="21" height="21" rx="4" fill="#18181B"/>
+  <path d="M6 7.5H18M6 12H14.5M6 16.5H11.5" stroke="#FAFAFA" stroke-width="1.75" stroke-linecap="round"/>
+  <path d="M15.25 14.25L18.5 17.5M18.5 14.25V17.5H15.25" stroke="#D97706" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="16.75" cy="11.75" r="1.35" fill="#D97706"/>
+</svg>

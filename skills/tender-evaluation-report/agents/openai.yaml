@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS PQS Tender Evaluation
+  short_description: Multi-contractor arithmetic, discount & front-loading evaluator
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $tender-evaluation-report to evaluate competing contractor BOQ
+    tenders against our PTE, check non-PS discounts, and detect unbalanced front-loading.
+policy:
+  allow_implicit_invocation: true

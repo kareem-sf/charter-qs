@@ -1,0 +1,11 @@
+interface:
+  display_name: CharterQS Board Award Governance
+  short_description: Employer Board award budget, bidder & bond governance gate
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $award-governance-gate to audit our PQS contract award recommendation
+    against approved CapEx budget, bidder count, security bond, and front-loading
+    safeguards.
+policy:
+  allow_implicit_invocation: true

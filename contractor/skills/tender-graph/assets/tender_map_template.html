@@ -4,9 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CharterQS — Project Intelligence</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   /* CharterQS Minimalist Monochrome Design Tokens */
   :root {
@@ -28,8 +25,8 @@
     --mod: #a16207;
     --mod-bg: #fefce8;
     --mark: #fef08a;
-    --font-sans: "Inter", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "Cascadia Mono", "Liberation Mono", Menlo, monospace;
+    --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "Noto Sans Arabic", "Cairo", "Tahoma", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --radius: 8px;
     --radius-sm: 5px;
   }
@@ -640,6 +637,7 @@
           <option value="SELF_PERFORM_PENDING" data-i18n="st_self">Self-perform</option>
           <option value="PACKAGED_RFQ" data-i18n="st_packaged">Packaged RFQ</option>
           <option value="QUOTED" data-i18n="st_quoted">Quoted</option>
+          <option value="STALE_QUOTE_NEEDS_RECHECK" data-i18n="st_stale_quote">Stale Quote (Recheck)</option>
           <option value="SUBMITTED_SELLING_RATE" data-i18n="st_submitted">Submitted Bid</option>
           <option value="PRICED_DRY_COST" data-i18n="st_priced">Priced (Dry Cost)</option>
           <option value="PROVISIONAL_SUM" data-i18n="st_prov">Provisional sums</option>
@@ -815,6 +813,8 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
   const adjOut = new Map(), adjIn = new Map();
   const diffsByEntity = new Map();
   const revRank = new Map();
+  let deletedAtRev = Object.create(null);
+  let detectedDp = 2;
   let searchDocs = [];
   let drawerHistory = [];
   let boqPage = 1;
@@ -902,6 +902,7 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
       st_submitted: "Submitted Bid",
       st_priced: "Priced",
       st_quoted: "Quoted",
+      st_stale_quote: "Stale Quote (Recheck)",
       st_packaged: "Packaged RFQ",
       st_self: "Self-perform",
       st_prov: "Provisional",
@@ -1011,6 +1012,7 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
       st_submitted: "سعر بيع نهائي",
       st_priced: "مسعر تكلفة جافة",
       st_quoted: "تم استلام عروض",
+      st_stale_quote: "عرض متأثر بملحق (إعادة تسعير)",
       st_packaged: "موزع بباكدج",
       st_self: "تنفيذ ذاتي",
       st_prov: "مبلغ احتياطي",
@@ -1066,18 +1068,36 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
   function highlightText(raw, query) {
-    const safe = esc(raw);
-    if (!query || query.trim().length < 2) return safe;
-    const toks = query.trim().split(/\s+/).filter(t => t.length >= 2).slice(0, 5);
-    if (!toks.length) return safe;
-    let out = safe;
-    for (const t of toks) {
-      const escapedTok = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      try { out = out.replace(new RegExp(`(${escapedTok})`, "gi"), "<mark>$1</mark>"); } catch (_) {}
+    const text = String(raw ?? "");
+    if (!query || query.trim().length < 2) return esc(text);
+    const toks = Array.from(
+      new Set(query.trim().split(/\s+/).filter(t => t.length >= 2))
+    ).slice(0, 5).sort((a, b) => b.length - a.length);
+    if (!toks.length) return esc(text);
+    const pattern = toks.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    let rx;
+    try {
+      rx = new RegExp(pattern, "gi");
+    } catch (_) {
+      return esc(text);
     }
+    let out = "";
+    let lastIdx = 0;
+    let m;
+    while ((m = rx.exec(text)) !== null) {
+      if (m[0].length === 0) {
+        rx.lastIndex++;
+        continue;
+      }
+      out += esc(text.slice(lastIdx, m.index));
+      out += `<mark>${esc(m[0])}</mark>`;
+      lastIdx = m.index + m[0].length;
+    }
+    out += esc(text.slice(lastIdx));
     return out;
   }
   function parseMeta(n) {
@@ -1085,17 +1105,63 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
     try { n._meta = JSON.parse(n.metadata_json || "{}"); } catch (_) { n._meta = {}; }
     return n._meta;
   }
+  function detectProjectDecimals(nodeList) {
+    let sawAnyPrice = false;
+    let maxFrac = 0;
+    for (let i = 0; i < nodeList.length; i++) {
+      const n = nodeList[i];
+      for (const raw of [n.total_amount, n.unit_rate]) {
+        if (raw === null || raw === undefined || raw === "") continue;
+        const s = String(raw).trim();
+        if (!s || Number.isNaN(Number(s))) continue;
+        sawAnyPrice = true;
+        const dot = s.indexOf(".");
+        if (dot !== -1) {
+          const flen = s.slice(dot + 1).replace(/[^0-9]/g, "").length;
+          if (flen > maxFrac) maxFrac = flen;
+        }
+      }
+    }
+    if (!sawAnyPrice) return 2;
+    if (maxFrac === 0) return 0;
+    if (maxFrac >= 3) return 3;
+    return 2;
+  }
+  function sumAmounts(list, field = "total_amount") {
+    const scale = Math.pow(10, detectedDp);
+    let totalMinor = 0;
+    for (let i = 0; i < list.length; i++) {
+      const v = Number(list[i][field]);
+      if (!Number.isNaN(v) && Number.isFinite(v)) {
+        totalMinor += Math.round(v * scale);
+      }
+    }
+    return totalMinor / scale;
+  }
   function fmtNum(v) {
     if (v === null || v === undefined || v === "") return "—";
-    const num = Number(v);
+    if (typeof v === "number") {
+      if (Number.isNaN(v)) return "—";
+      const dp = detectedDp;
+      return v.toLocaleString(undefined, { minimumFractionDigits: dp, maximumFractionDigits: Math.max(dp, detectedDp) });
+    }
+    const rawStr = String(v).trim();
+    const num = Number(rawStr);
     if (Number.isNaN(num)) return esc(v);
-    return num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    let dp = detectedDp;
+    const dotPos = rawStr.indexOf(".");
+    if (dotPos !== -1) {
+      const fracDigits = rawStr.slice(dotPos + 1).replace(/[^0-9]/g, "").length;
+      if (fracDigits > dp) dp = Math.min(6, fracDigits);
+    }
+    return num.toLocaleString(undefined, { minimumFractionDigits: dp, maximumFractionDigits: Math.max(dp, detectedDp) });
   }
   function stageTag(stage) {
     const map = {
       SUBMITTED_SELLING_RATE: ["dot-pos", "st_submitted"],
       PRICED_DRY_COST: ["dot-pos", "st_priced"],
       QUOTED: ["dot-pos", "st_quoted"],
+      STALE_QUOTE_NEEDS_RECHECK: ["dot-neg", "st_stale_quote"],
       PACKAGED_RFQ: ["", "st_packaged"],
       SELF_PERFORM_PENDING: ["", "st_self"],
       PROVISIONAL_SUM: ["dot-mod", "st_prov"],
@@ -1120,34 +1186,68 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
   function activeLinkCount(id) {
     return (adjOut.get(id)?.length || 0) + (adjIn.get(id)?.length || 0);
   }
+  function compareRev(a, b) {
+    const ca = String(a || "REV-00");
+    const cb = String(b || "REV-00");
+    if (ca === cb) return 0;
+    if (revRank.has(ca) && revRank.has(cb)) return revRank.get(ca) - revRank.get(cb);
+    return ca < cb ? -1 : 1;
+  }
   function isVisibleAtSelectedRev(n) {
-    if (selectedGlobalRev === "ALL") return true;
-    const maxR = revRank.get(selectedGlobalRev) ?? 9999;
-    const seenR = revRank.get(n.first_seen_rev || "REV-00") ?? 0;
-    return seenR <= maxR;
+    if (selectedGlobalRev === "ALL") {
+      return n.change_status !== "DELETED";
+    }
+    const firstRev = n.first_seen_rev || "REV-00";
+    if (compareRev(firstRev, selectedGlobalRev) > 0) return false;
+    const delRev = deletedAtRev[n.node_id] || "";
+    if (delRev && compareRev(delRev, selectedGlobalRev) <= 0) return false;
+    return true;
   }
 
   async function boot() {
-    if (window.__CHARTER_DATA_RAW__) {
-      DATA = window.__CHARTER_DATA_RAW__;
-    } else if (window.__CHARTER_DATA_GZIP_B64__) {
-      const bin = Uint8Array.from(atob(window.__CHARTER_DATA_GZIP_B64__), c => c.charCodeAt(0));
-      const ds = new DecompressionStream("gzip");
-      DATA = JSON.parse(await new Response(new Response(bin).body.pipeThrough(ds)).text());
+    try {
+      if (window.__CHARTER_DATA_RAW__) {
+        DATA = window.__CHARTER_DATA_RAW__;
+      } else if (window.__CHARTER_DATA_GZIP_B64__) {
+        if (typeof DecompressionStream === "undefined") {
+          throw new Error("Browser lacks native DecompressionStream('gzip') support required for >4.5 MB compressed payloads.");
+        }
+        const bin = Uint8Array.from(atob(window.__CHARTER_DATA_GZIP_B64__), c => c.charCodeAt(0));
+        const ds = new DecompressionStream("gzip");
+        DATA = JSON.parse(await new Response(new Response(bin).body.pipeThrough(ds)).text());
+      } else {
+        throw new Error("No embedded tender graph payload found.");
+      }
+      initApp();
+    } catch (err) {
+      const banner = document.getElementById("stale-pkg-banner");
+      if (banner) {
+        const msg = err && err.message ? err.message : String(err);
+        banner.innerHTML = `<div class="notice" role="alert"><div><div style="font-weight:600;color:var(--neg)">Payload Decompression Error</div><div style="font-size:12px;color:var(--ink-2);margin-top:2px">${esc(msg)}</div></div></div>`;
+      }
     }
-    initApp();
   }
 
   function initApp() {
     nodes = DATA.nodes || [];
     edges = DATA.edges || [];
     revisions = DATA.revisions || [];
-    diffs = DATA.revision_diffs || [];
+    diffs = DATA.revision_diffs || DATA.diffs || [];
     manifest = DATA.file_manifest || [];
     eitl = DATA.eitl_decisions || [];
 
     revisions.forEach((r, idx) => revRank.set(r.revision_code, idx));
     if (!revRank.has("REV-00")) revRank.set("REV-00", 0);
+
+    detectedDp = detectProjectDecimals(nodes);
+    deletedAtRev = Object.create(null);
+    diffs.forEach(d => {
+      if (d && d.diff_kind === "DELETED_ITEM" && d.entity_id && d.revision_code) {
+        if (!deletedAtRev[d.entity_id] || compareRev(d.revision_code, deletedAtRev[d.entity_id]) < 0) {
+          deletedAtRev[d.entity_id] = d.revision_code;
+        }
+      }
+    });
 
     nodes.forEach(n => {
       parseMeta(n);
@@ -1246,9 +1346,9 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
 
   // ---------------- VIEW 1: OVERVIEW ----------------
   function renderOverview() {
-    const boqActive = nodes.filter(n => n.node_type === "BOQ_ITEM" && n.change_status !== "DELETED" && isVisibleAtSelectedRev(n));
-    const totalVal = boqActive.reduce((a, n) => a + (Number(n.total_amount) || 0), 0);
-    const hasClientPrices = totalVal > 0.004;
+    const boqActive = nodes.filter(n => n.node_type === "BOQ_ITEM" && isVisibleAtSelectedRev(n));
+    const totalVal = sumAmounts(boqActive, "total_amount");
+    const hasClientPrices = totalVal > 0;
     const pricedCnt = boqActive.filter(n => ["SUBMITTED_SELLING_RATE", "PRICED_DRY_COST", "QUOTED", "PROVISIONAL_SUM"].includes(n.tracking_stage)).length;
     const packagedCnt = boqActive.filter(n => ["SUBMITTED_SELLING_RATE", "PACKAGED_RFQ", "SELF_PERFORM_PENDING", "QUOTED", "PRICED_DRY_COST", "PROVISIONAL_SUM"].includes(n.tracking_stage)).length;
     const pctPkg = boqActive.length ? Math.round((packagedCnt / boqActive.length) * 100) : 0;
@@ -1333,6 +1433,7 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
       ["SUBMITTED_SELLING_RATE", tr("st_submitted"), "var(--pos)"],
       ["PRICED_DRY_COST", tr("st_priced"), "var(--ink)"],
       ["QUOTED", tr("st_quoted"), "var(--pos)"],
+      ["STALE_QUOTE_NEEDS_RECHECK", tr("st_stale_quote"), "var(--neg)"],
       ["PACKAGED_RFQ", tr("st_packaged"), "var(--ink-2)"],
       ["SELF_PERFORM_PENDING", tr("st_self"), "var(--ink-3)"],
       ["PROVISIONAL_SUM", tr("st_prov"), "var(--mod)"],
@@ -1385,10 +1486,10 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
     const sysTbody = document.getElementById("sys-readiness-tbody");
     sysTbody.innerHTML = Array.from(sysMap.values()).filter(g => g.boq.length > 0 || g.docs > 0).map(g => {
       const cnt = g.boq.length;
-      const val = g.boq.reduce((a, x) => a + (Number(x.total_amount) || 0), 0);
+      const val = sumAmounts(g.boq, "total_amount");
       const tracked = g.boq.filter(x => x.tracking_stage !== "UNASSIGNED").length;
       const pct = cnt ? Math.round((tracked / cnt) * 100) : 0;
-      const amtCell = val > 0.004 ? fmtNum(val) : `<span style="color:var(--ink-3);font-weight:400">${esc(tr("lbl_unpriced_short"))}</span>`;
+      const amtCell = val > 0 ? fmtNum(val) : `<span style="color:var(--ink-3);font-weight:400">${esc(tr("lbl_unpriced_short"))}</span>`;
       const linkedLbl = curLang === "ar" ? `${g.docs} مرتبط` : `${g.docs} linked`;
       const qaLbl = g.qa ? `<span class="text-neg tnum" style="font-weight:500">${g.qa} ${curLang === "ar" ? "مرصود" : "flagged"}</span>` : `<span style="color:var(--ink-3)">${esc(tr("lbl_clean"))}</span>`;
       const chgLbl = g.changes ? `<span class="text-mod tnum" style="font-weight:500">${g.changes} ${curLang === "ar" ? "معدل" : "modified"}</span>` : `<span style="color:var(--ink-3)">—</span>`;
@@ -1435,7 +1536,7 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
 
     nodes.forEach(n => {
       if (n.system_code !== sid && n.discipline !== disc && !direct.has(n.node_id)) return;
-      if (n.node_type === "BOQ_SECTION" || (n.node_type === "BOQ_ITEM" && n.change_status !== "DELETED")) add("boq", n);
+      if (n.node_type === "BOQ_SECTION" || n.node_type === "BOQ_ITEM") add("boq", n);
       else if (n.node_type === "CONTRACT_CLAUSE") add("preambles", n);
       else if (n.node_type === "SPEC_SECTION" || (n.node_type === "DOCUMENT_PAGE" && n.tracking_stage !== "PENDING_VISION")) add("specs", n);
       else if (n.node_type === "DRAWING" || n.node_type === "BIM_ELEMENT") add("drws", n);
@@ -1543,9 +1644,10 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
     const qa = document.getElementById("boq-qa-filter").value;
     const showPreambles = document.getElementById("chk-show-preambles").checked;
 
+    const explicitlyShowsDeleted = selectedGlobalRev === "ALL" && (chg === "DELETED" || stg === "SUPERSEDED");
     const filtered = nodes.filter(n => {
       if (n.node_type !== "BOQ_ITEM") return false;
-      if (!isVisibleAtSelectedRev(n)) return false;
+      if (!explicitlyShowsDeleted && !isVisibleAtSelectedRev(n)) return false;
       if (sh !== "ALL" && n.zone_or_building !== sh) return false;
       if (disc !== "ALL" && n.discipline !== disc) return false;
       if (stg !== "ALL" && n.tracking_stage !== stg) return false;
@@ -1623,6 +1725,17 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
   }
 
   // ---------------- VIEW 4: DOCUMENTS & DRAWINGS (FULL PAGINATION, ZERO TRUNCATION) ----------------
+  function resolveManifestDocKey(f, knownSources) {
+    const normPath = String(f.file_path || "").replace(/\\/g, "/");
+    for (const ks of knownSources) {
+      const normKs = ks.replace(/\\/g, "/");
+      if (normKs && (normPath === normKs || normPath.endsWith("/" + normKs))) {
+        return ks;
+      }
+    }
+    return f.file_name || String(f.file_path || "").split(/[/\\]/).pop() || "";
+  }
+
   function renderDocumentsPane() {
     const listEl = document.getElementById("doc-files-list");
     const visManifest = manifest.filter(f => selectedGlobalRev === "ALL" || (revRank.get(f.last_revision || "REV-00") ?? 0) <= (revRank.get(selectedGlobalRev) ?? 9999));
@@ -1630,11 +1743,12 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
       listEl.innerHTML = `<div style="padding:16px;color:var(--ink-3)">${curLang === "ar" ? "لا توجد مستندات مفهرسة." : "No indexed documents."}</div>`;
       return;
     }
-    const fnames = visManifest.map(f => f.file_name || f.file_path.split("/").pop());
+    const knownSources = Array.from(new Set(nodes.map(n => String(n.source_file || "")).filter(Boolean)));
+    const fnames = visManifest.map(f => resolveManifestDocKey(f, knownSources));
     if (!selectedDocFile || !fnames.includes(selectedDocFile)) selectedDocFile = fnames[0];
 
-    listEl.innerHTML = visManifest.map(f => {
-      const fname = f.file_name || f.file_path.split("/").pop();
+    listEl.innerHTML = visManifest.map((f, idx) => {
+      const fname = fnames[idx];
       const isAct = fname === selectedDocFile ? "active" : "";
       const revMark = f.change_type === "MODIFIED_FILE" ? `<span class="mono text-mod">~${esc(f.last_revision)}</span>` : `<span class="mono" style="color:var(--ink-3)">${esc(f.last_revision || "REV-00")}</span>`;
       return `<div class="file-row ${isAct}" data-fname="${esc(fname)}">
@@ -1661,7 +1775,11 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
     const qRaw = document.getElementById("reader-search").value;
     const q = normText(qRaw);
     document.getElementById("reader-doc-title").textContent = selectedDocFile || "Documents";
-    const docNodes = nodes.filter(n => n.source_file === selectedDocFile && n.node_type !== "DOCUMENT");
+    const selBase = String(selectedDocFile || "").split(/[/\\]/).pop();
+    let docNodes = nodes.filter(n => n.source_file === selectedDocFile && n.node_type !== "DOCUMENT");
+    if (!docNodes.length && selBase) {
+      docNodes = nodes.filter(n => String(n.source_file || "").split(/[/\\]/).pop() === selBase && n.node_type !== "DOCUMENT");
+    }
     const matched = docNodes.filter(n => !q || normText(`${n.title} ${n.body} ${n.source_locator}`).includes(q));
 
     document.getElementById("reader-doc-meta").textContent = curLang === "ar"
@@ -1722,17 +1840,23 @@ __TENDER_GRAPH_PAYLOAD_SCRIPT__
           <th>${ar ? "الكود" : "Code"}</th>
           <th>${ar ? "الباكدج والنطاق" : "Package & Scope"}</th>
           <th class="num">${ar ? "البنود" : "Items"}</th>
+          <th class="num">${ar ? "الإجمالي" : "Amount"}</th>
           <th>${ar ? "الموردون / العروض" : "Vendors / Quotes"}</th>
           <th>${ar ? "حالة المزامنة" : "Sync State"}</th>
         </tr></thead>
         <tbody>${pkgs.map(p => {
-          const cnt = (adjIn.get(p.node_id) || []).filter(e => e.edge_type === "BELONGS_TO_PACKAGE").length;
+          const pkgEdges = (adjIn.get(p.node_id) || []).filter(e => e.edge_type === "BELONGS_TO_PACKAGE");
+          const pkgNodes = pkgEdges.map(e => nodeById.get(e.source_id)).filter(n => n && isVisibleAtSelectedRev(n));
+          const cnt = pkgNodes.length;
+          const pkgVal = sumAmounts(pkgNodes, "total_amount");
+          const pkgAmtCell = pkgVal > 0 ? fmtNum(pkgVal) : `<span style="color:var(--ink-3)">—</span>`;
           const vMatch = vendors.filter(v => v.package_code === p.package_code);
           const stale = p.status_flag === "STALE_PACKAGE";
           return `<tr class="row-link" data-id="${esc(p.node_id)}">
             <td class="mono" style="font-weight:500">${esc(p.package_code)}</td>
             <td><div style="font-weight:500">${esc(p.title)}</div><div style="font-size:12px;color:var(--ink-2)">${esc(p.body)}</div></td>
             <td class="num">${cnt}</td>
+            <td class="num">${pkgAmtCell}</td>
             <td>${vMatch.length ? vMatch.map(v => esc(v.title)).join(", ") : `<span style="color:var(--ink-3)">${esc(tr("lbl_awaiting_quotes"))}</span>`}</td>
             <td>${stale ? `<span class="tag"><span class="dot dot-neg"></span><span class="text-neg">${esc(tr("lbl_stale"))}</span></span>` : `<span class="tag"><span class="dot dot-pos"></span>${esc(tr("lbl_synced"))}</span>`}</td>
           </tr>`;

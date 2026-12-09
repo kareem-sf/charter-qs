@@ -1,30 +1,14 @@
 # Main Contractor Go / No-Go Scoring Rubric
 
-## Weighted Scoring Dimensions (100 Points Total)
+## Default Weighted Dimensions (100 Points Total; Customizable via `scoring_policy`)
 
-1. **Mandatory Eligibility & Classification Fit (30 pts)**
-   - `PASS` (30 pts): Contractor holds required grade/classification, similar project value track record, and valid statutory certificates.
-   - `JV_REQUIRED` (18 pts): Gap exists in classification or specialist scope; requires Joint Venture partner.
-   - `FAIL_DISQUALIFIER` (0 pts - Automatic `NO-GO`): Mandatory legal/technical disqualifier with no JV path.
+1. **`eligibility_fit` (30 pts):** `PASS` (30) | `JV_REQUIRED` (18, condition required) | `FAIL_DISQUALIFIER` (0, hard `NO-GO`).
+2. **`bonding_and_cashflow` (25 pts):** `STRONG` (25) | `TIGHT_FINANCING_COST` (14, condition required) | `BLOCKED` (0, hard `NO-GO`).
+3. **`bidding_time_capacity` (20 pts):** `SUFFICIENT` (20) | `EXTENSION_NEEDED` (11, condition required) | `IMPOSSIBLE` (0, hard `NO-GO`).
+4. **`execution_and_client` (25 pts):** `FAVORABLE` (25) | `NEUTRAL_FIRST_TIME` (16) | `HIGH_RISK` (5, condition required).
 
-2. **Bonding Capacity & Project Cash-Flow Appetite (25 pts)**
-   - `STRONG` (25 pts): Bank facility covers Bid/Performance Bonds and payment terms (Advance + Interim cycle) keep cash deficit manageable.
-   - `TIGHT_FINANCING_COST` (14 pts): Facility available, but negative cash flow requires adding financing charges in Preliminaries/Mark-up.
-   - `BLOCKED` (0 pts - Automatic `NO-GO`): Bonding line exhausted or unbankable payment risk.
-
-3. **Estimating Team Bandwidth & Submission Window (20 pts)**
-   - `SUFFICIENT` (20 pts): Sufficient working days for QTO check, market RFQs, and adjudication.
-   - `EXTENSION_NEEDED` (11 pts): Window too tight; proceeding is conditional on requesting a closing date extension.
-   - `IMPOSSIBLE` (0 pts - Automatic `NO-GO`): Unsafe timeframe that would force blind guessing.
-
-4. **Execution Capacity & Client/Consultant Track Record (25 pts)**
-   - `FAVORABLE` (25 pts): Site team available and Client/Consultant have reliable payment and approval history.
-   - `NEUTRAL_FIRST_TIME` (16 pts): First project with Client/Consultant; execution resources available.
-   - `HIGH_RISK` (5 pts): Known history of protracted payment delays, unfair deductions, or severe manpower shortage.
-
-## Verdict Thresholds
-
-- **Score >= 78 and zero conditions:** `GO`
-- **Score 52 to 77 (or conditions attached):** `CONDITIONAL GO`
-- **Score < 52 or any Hard Blocker:** `NO-GO`
-- **Core tender conditions missing and Engineer declines partial review:** `HOLD - INSUFFICIENT FACTS`
+## Verdicts
+- `GO`: Score `>= go_min_score` (default `78`), zero hard blockers, and zero conditional risk tiers.
+- `CONDITIONAL GO`: Score `>= conditional_min_score` (default `55`) with conditional tiers or explicit `mitigation_conditions_required: true`.
+- `NO-GO`: Score `< conditional_min_score` or any hard blocker (`FAIL_DISQUALIFIER`, `BLOCKED`, `IMPOSSIBLE`).
+- `HOLD - INSUFFICIENT FACTS`: `"critical_docs_missing": true` (or `"hold_insufficient_facts": true`) when mandatory tender files are missing and the Engineer pauses bidding.

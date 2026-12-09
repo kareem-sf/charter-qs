@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Employer CapEx Cashflow
+  short_description: Employer CapEx budget, contingency & monthly drawdown S-curve
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $capex-feasibility-cashflow to build our Development CapEx budget
+    and penny-reconciled monthly treasury funding drawdown S-curve.
+policy:
+  allow_implicit_invocation: true

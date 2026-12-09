@@ -1,5 +1,6 @@
 {
   "name": "charter-qs-subcontractor",
   "version": "0.0.1",
-  "description": "Specialist Trade Subcontractor Suite: Attendance & Back-to-Back Risk Auditor and Non-Destructive RFQ Quotation Builder."
+  "description": "Specialist Trade Subcontractor & Supplier Skills for Gemini CLI",
+  "contextFileName": "GEMINI.md"
 }

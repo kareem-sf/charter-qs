@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Adjudication Slide Deck
+  short_description: 16:9 Tender Adjudication & Bid Review PowerPoint .pptx builder
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $qs-pptx to build an executive 16:9 Tender Adjudication PowerPoint
+    deck summarizing Go/No-Go, Pareto cost drivers, and commercial settlement.
+policy:
+  allow_implicit_invocation: true

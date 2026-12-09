@@ -1,5 +1,5 @@
-# Construction Word Document & Contract Redlining Guide
+# Construction Word Document & OOXML Tracked-Change Redlining Guide
 
-- Use `build_and_validate_docx.py build --spec-json <spec.json> --out <output.docx>` to produce formatted Word deliverables (Tender Briefs, Commercial Cover Letters, Particular Condition Qualifications).
-- When proposing contract amendments, populate `redlines` entries (`clause_ref`, `original_text`, `proposed_text`) so genuine OOXML `<w:del>` and `<w:ins>` tracked changes are generated for legal/commercial review.
-- Always run `build_and_validate_docx.py validate --docx <output.docx>` before presenting the file.
+- Populate `sections` (`heading`, `paragraphs`, `bullets`, `table`) and `redlines` (`clause_ref`, `original_text`, `proposed_text`, `rationale`).
+- `build_and_validate_docx.py` assigns monotonically unique ECMA-376 `w:id` attributes across all `<w:del>` and `<w:ins>` revisions and auto-applies `<w:bidi/>` / `<w:bidiVisual/>` on Arabic RTL paragraphs and tables (`"direction": "auto" | "rtl" | "ltr"`).
+- Always confirm contractual or legal qualification wording with the Engineer (EITL) before finalizing.

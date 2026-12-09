@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Tender RFI Hunter
+  short_description: Cross-document clash hunter & zero-leak Consultant RFI logs
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $tender-rfi-hunter to hunt BOQ, spec, drawing, and schedule
+    contradictions and export a zero-leak Consultant RFI Log.
+policy:
+  allow_implicit_invocation: true

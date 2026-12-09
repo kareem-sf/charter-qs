@@ -1,5 +1,6 @@
 {
   "name": "charter-qs-client",
   "version": "0.0.1",
-  "description": "Employer & Real-Estate Developer Commercial Governance Suite: CapEx Drawdown Cash-Flow Modeling and Board Award Governance Gates."
+  "description": "Employer & Real-Estate Developer CapEx & Award Governance Skills for Gemini CLI",
+  "contextFileName": "GEMINI.md"
 }

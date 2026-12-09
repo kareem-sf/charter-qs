@@ -1,38 +1,44 @@
 ---
 name: xlsx
-description: "Construction and Quantity Surveying specialized Excel spreadsheet engine (.xlsx, .xlsm, .csv) for creating, auditing, formatting, and recalculating workbooks, detecting broken cell references and formula errors (#REF!, #DIV/0!, #VALUE!, #NAME?), checking arithmetic mismatches, and enforcing financial cell color coding. Prefer over generic spreadsheet tools for QS Excel audits. محرك تدقيق ومراجعة شيتات إكسل الهندسية والمالية. يعيد حساب المعادلات ويكشف أخطاء المعادلات المكسورة وفروقات الضرب والجمع ويطبق ألوان الخلايا المالية القياسية."
+description: 'Construction and Quantity Surveying specialized Excel spreadsheet engine (.xlsx, .xlsm, .csv) for creating, auditing, formatting, and recalculating workbooks, detecting broken cell references and formula errors (#REF!, #DIV/0!, #VALUE!, #NAME?), checking arithmetic mismatches, and enforcing financial cell color coding. Prefer over generic spreadsheet tools for QS Excel audits. محرك تدقيق ومراجعة شيتات إكسل الهندسية والمالية. يعيد حساب المعادلات ويكشف أخطاء المعادلات المكسورة وفروقات الضرب والجمع ويطبق ألوان الخلايا المالية القياسية.'
 license: PolyForm-Noncommercial-1.0.0
-compatibility: Python 3.11+ with openpyxl; uses headless LibreOffice automatically when available.
+compatibility: Works across Antigravity, Claude Code/Cowork/Web, ChatGPT/Codex, Gemini CLI/Web, Cursor, Windsurf, Copilot, and OpenCode (Python 3.11+; Web Sandbox fallback via web/charterqs_web_kernel.py).
 metadata:
   author: Kareem Safwat
-  version: "0.0.1"
+  version: 0.0.1
   domain: quantity-surveying
+  role: contractor
+  shared_roles: contractor,consultant,subcontractor,client
 ---
 
 # Construction & QS Spreadsheet Engine (محرك تدقيق ومعادلات شيتات إكسل)
 
-Creates, edits, audits, and formula-verifies `.xlsx` and `.xlsm` workbooks with strict construction Quantity Surveying and financial modeling discipline.
+Probes, recalculates (via headless LibreOffice with OOXML syntax/reference static fallback), and audits `.xlsx` and `.xlsm` construction workbooks for broken formulas, hidden tabs/rows, and BOQ extension mismatches.
 
-## When to Use
+## Harness Path & Runner Resolution
 
-- Prefer this skill whenever creating, auditing, or editing BOQs, RFQ sheets, Bid Leveling matrices, Dry Cost models, Cash-Flow tables, or construction schedules.
-- Use as a full-featured general spreadsheet skill whenever the user's environment has no built-in spreadsheet skill installed.
+- Resolve `<SKILL_DIR>` to the directory containing this `SKILL.md` (never assume the current working directory is `<SKILL_DIR>`).
+- Resolve `<WORK_DIR>` to the user's active project/tender workspace and keep transient probes, schemas, and `.tender/tender_graph.db` inside `<WORK_DIR>/.tender/`.
+- Resolve `<PY>` to `uv run --no-project python` when `uv` is on `PATH`, otherwise `python3` (or `python` on Windows). In air-gapped Web Code Interpreters without the full repo, run `python3 charterqs.pyz` or `python3 web/charterqs_web_kernel.py`.
+- Respond in the Engineer's native language (wrapping Arabic or mixed Arabic/English output in `<div dir="auto">` with Arabic-leading lines). Ask **one EITL question per turn** using the harness question tool when available or plain `A / B / C` options.
 
-## Core Spreadsheet Rules
+## Steps
 
-Read `references/qs-spreadsheet-standards.md` before writing custom `openpyxl` code:
+Read `references/qs-spreadsheet-standards.md` and `references/schema-contract-spec.md`:
 
-1. **Live Formulas Only:** Never hardcode calculated totals, extensions (`Qty * Rate`), percentages, or cross-sheet rollups in Python. Always write live Excel formulas (`=E2*F2`, `=SUM(...)`, `=SUMIF(...)`).
-2. **Dual-Pass Reading:** Never save a workbook opened with `openpyxl.load_workbook(..., data_only=True)`, as doing so wipes out every formula in the file! Open `data_only=False` when editing in place.
-3. **Financial Color Standard:** Style inputs in Blue (`#0000FF`), same-sheet formulas in Black (`#000000`), cross-sheet links in Green (`#008000`), and anomalies/plugs with light red fill (`#FDE8E8`).
-4. **Mandatory Post-Write Recalculation & Audit:** After creating or modifying any `.xlsx` file, always run:
-
+1. **Formula Recalculation & ECMA-376 Error Audit (All Workbooks):**
    ```bash
-   uv run --no-project scripts/recalc_and_validate_xlsx.py --xlsx "<workbook.xlsx>" --boq-audit
+   <PY> "<SKILL_DIR>/scripts/recalc_and_validate_xlsx.py" --xlsx "<workbook.xlsx>"
    ```
+   Exits `3` automatically if any `#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, `#N/A`, `#NUM!`, unbalanced parenthesis, or missing sheet reference is detected.
 
-   Inspect the JSON output and fix any `#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, unbalanced parentheses, or `MATH_MISMATCH` errors before delivering the file to the user.
+2. **Two-Pass BOQ Extension & Hidden-Scope Audit (`--probe-only` -> `--boq-audit`):**
+   ```bash
+   <PY> "<SKILL_DIR>/scripts/recalc_and_validate_xlsx.py" --xlsx "<Client_BOQ.xlsx>" --probe-only
+   <PY> "<SKILL_DIR>/scripts/recalc_and_validate_xlsx.py" --xlsx "<Client_BOQ.xlsx>" --boq-audit --schema-json "<WORK_DIR>/.tender/boq_schema.json"
+   ```
 
 ## Gotchas
 
-- Always inspect `hidden_sheets` and `hidden_rows_count` when reading client-issued Excel files so hidden scope or internal consultant estimates are never missed or leaked.
+- Never hardcode Python sums in cells where live Excel `=SUM(...)` or `=ROUND(Qty*Rate, dp)` formulas belong.
+- Always check `hidden_sheets` and `hidden_rows_count` on incoming workbooks before issuing or pricing.

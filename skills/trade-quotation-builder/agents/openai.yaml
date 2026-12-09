@@ -1,0 +1,11 @@
+interface:
+  display_name: CharterQS Trade Quotation Builder
+  short_description: Markup vs gross-margin calculator & Zero-Mutation RFQ populator
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $trade-quotation-builder to compute our Supply and Install selling
+    rates from confirmed dry costs and margin, and populate the Main Contractor RFQ
+    workbook non-destructively.
+policy:
+  allow_implicit_invocation: true

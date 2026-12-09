@@ -1,0 +1,10 @@
+interface:
+  display_name: CharterQS Dry Cost Builder
+  short_description: First-principles M+L+P+S rate cards, Pareto 80/20 & Dry Cost
+  icon_small: ./assets/icon.svg
+  icon_large: ./assets/icon.svg
+  brand_color: '#18181B'
+  default_prompt: Use $dry-cost-builder to export our BOQ dry-cost seed, build first-principles
+    M+L+P+S rate cards, and generate Master_Dry_Cost_Workbook.xlsx.
+policy:
+  allow_implicit_invocation: true

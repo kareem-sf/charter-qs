@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "charter-qs",
+  "version": "0.0.1",
+  "description": "Zero-hardcode Quantity Surveying and Construction Tendering ecosystem (24 self-contained skills across Main Contractor, Consultant/PQS, Subcontractor, and Client).",
+  "author": {
+    "name": "Kareem Safwat",
+    "url": "https://kareemsafwat.com"
+  },
+  "homepage": "https://github.com/kareem-sf/charter-qs",
+  "repository": "https://github.com/kareem-sf/charter-qs",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "keywords": [
+    "quantity-surveying",
+    "construction",
+    "tendering",
+    "boq",
+    "cost-estimation",
+    "primavera-p6",
+    "bim",
+    "cad"
+  ]
+}

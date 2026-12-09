@@ -1,15 +1,12 @@
-# Engineer-in-the-Loop (EITL) & Zero-Assumption Protocol
+# Engineer-in-the-Loop (EITL) & Universal Zero-Assumption Protocol
 
-## Four Non-Negotiable Rules
-
-1. **Zero Hallucinated Facts:** Never assume contract forms (such as FIDIC Red Book), advance payment percentages, retention percentages, wastage allowances, currency exchange rates, or company pre-qualification grades unless explicitly stated with a document citation (`[File - Page/Row]`) or confirmed by the Engineer in chat.
-
-2. **Extract First, Never Lazy-Ask:** Always run the relevant deterministic Python inspection script over uploaded files before asking any question. Never ask the Engineer a question whose answer is written inside the uploaded tender package.
-
-3. **One Question at a Time:** Non-technical tendering engineers dislike walls of 12 simultaneous questions. Ask one high-leverage checkpoint question per turn with concrete construction multiple-choice options (`A`, `B`, `C`, plus custom text) in the Engineer's own language (Arabic or English).
-
-4. **Source Provenance Tagging:** Separate every output table clearly into:
-   - `EXTRACTED_CODE` (verified deterministically from BOQ/CAD/IFC/PDF text)
-   - `VISION_OCR` (read visually from 300-DPI scanned page crop and math-checked)
-   - `ENGINEER_CONFIRMED` (internal contractor parameter confirmed via EITL)
-   - `PLUG_ESTIMATE` (temporary budgetary allowance flagged for adjudication review)
+1. **Zero Hallucinated Facts:** Never invent contract forms (FIDIC, NEC4, JCT, AIA, GTPL, bespoke), LOA terms, scope boundaries, responsibility matrices, advance/retention percentages, payment lags, cost of capital, wastage rates, crew outputs, plug rates, exchange rates, or tax recoverability. Every figure must carry an exact document citation (`[File - Page/Sheet/Row]`) or explicit Engineer confirmation.
+2. **Probe First, Never Lazy-Ask:** Run the Pass-1 structural probe (`probe_tender_structure.py` or `--probe-only`) over local/uploaded files before asking any question. Inspect `site_photos_summary` (existing-condition evidence such as strip-out/demolition or existing MEP), `empty_inquiry_folders` (missing BOQ/Drawings/Specs/Contract folders), `hybrid_visual_pages` (concept floorplans embedded as images inside text PDFs), and `project_maturity_signals`. Never ask for facts already written in the tender files.
+3. **Dynamic Stage-0 Project Intake (Ask ONLY What Is Missing From the Files, Strictly One Question Per Turn):**
+   - **Role & Design/Pricing Stage:** Main Contractor / PQS / Subcontractor / Client, and Concept Budgetary vs. Design-Build Turnkey vs. IFC Lump Sum vs. Remeasured vs. Value Engineering.
+   - **Scope of Work & Battery Limits:** Inclusions vs. exclusions (strip-out/demolition, existing MEP/kitchen reuse vs. replacement, mezzanine/upper levels, exterior facade/storefront, specialist equipment, loose FF&E, signage, authority approvals).
+   - **Division of Responsibility Matrix (`DOR` / Responsibility Matrix):** Client Free-Issue vs. Contractor Supply & Install, Landlord/Mall fit-out NOCs, Civil Defense/Municipality permits, design responsibility, temporary power/water, waste disposal, and site security.
+   - **LOA / Contractual & Commercial Basis:** Form of Contract / LOA draft, order of precedence, currency & VAT/tax recoverability, payment milestones, advance, retention, DLP, liquidated damages, and offer validity.
+4. **Adaptive No-BOQ / Concept Design Workflow:** When a tender arrives without a Client BOQ (e.g. Concept PDF + site visit photos), do NOT stall — confirm Scope/DOR/GIFA via EITL, raise Pre-Bid RFIs (`tender-rfi-hunter`), build an Elemental Cost Plan (`cost-plan-nrm`) or Contractor Concept BOQ, and package Qualifications, Exclusions & Responsibility Matrix into `qs-docx` and `qs-pptx`.
+5. **One Question Per Turn & Universal Language / RTL Formatting:** Use the host harness's structured question tool (`ask_question` / `AskUserQuestion` / `request_user_input`) when available, or concise `A / B / C` options in plain text -- strictly one high-leverage checkpoint per turn in the Engineer's own language. For Arabic or mixed Arabic/English responses, wrap content in `<div dir="auto">` ... `</div>` with blank lines inside the tag and begin paragraphs and bullets with an Arabic word (or prefix leading symbols/identifiers with `U+200F`).
+6. **Provenance Tagging:** Tag figures as `EXTRACTED_CODE`, `VISION_OCR` (verified via `verify-math`), `ENGINEER_CONFIRMED`, or `PLUG_ESTIMATE`.

@@ -1,7 +1,7 @@
-# Tender PDF Triage & Vision Verification Workflow
+# Tender PDF Triage, PDF-Only BOQ Parsing, Vector CAD Drawings & Vision Math Verification
 
-1. Run `pdf_triage_and_crop.py triage --pdf <file.pdf>` first on every PDF.
-2. Read `VECTOR_TEXT` pages and extracted `pdfplumber` tables directly from JSON output without wasting context tokens on page images.
-3. For any page flagged `SCANNED_NEEDS_VISION`, open the generated `300 DPI` PNG crop using the host agent's native Vision tool.
-4. Whenever transcribing numeric quote or schedule tables from scanned images, immediately run `pdf_triage_and_crop.py verify-math --json-file <transcribed.json>` to confirm `Qty * Rate == Line Amount` and `Sum(Lines) == Printed Total`.
-5. If a digit is blurred or math verification fails, crop closer or ask the Engineer (EITL) rather than guessing.
+1. Run `probe` or `triage` first on every PDF; read `VECTOR_TEXT` pages directly without wasting Vision tokens.
+2. Open ONLY `scanned_crops_for_llm_vision` PNGs (`300 DPI`) with the host Vision tool.
+3. For PDF-only Schedules of Quantities, synthesize a 0-based `PDFBOQSchemaContract` (`references/schema-contract-spec.md`) and run `parse-boq`, inspecting `pricing_ready` and `unverified_qty_rows`.
+4. After visually transcribing any numeric quote/table, run `verify-math` immediately -- exit code `3` catches any misread digit or supplier arithmetic error.
+5. **Calibrated Vector PDF Drawing QTO:** When a PDF contains CAD-plotted vector drawings (floor plans, MEP layouts, structural slabs), run `convert_dwg_to_dxf.py --probe-pdf "<drawing.pdf>"` to inspect ISO/ANSI sheet size, embedded OCG layers, stroke colors, and advisory scale text. Always confirm `scale_denominator` or two-point `calibration` (`measured_pt` vs `real_length` to guard against Fit-to-Page print scaling) with the Engineer before running `--measure-pdf` or `qto-takeoff-verifier`. Scanned raster PDFs (`vector_qto_eligible: false`) are never eligible for vector geometry takeoff.
